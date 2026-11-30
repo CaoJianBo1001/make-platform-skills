@@ -25,6 +25,8 @@ Desktop and tablet create, edit, and detail UIs use a right-side Drawer by defau
 
 新建／编辑默认 `60%`，全屏可扩至 `100%`，窄容器按原平台适配；详情选择不得把 `560px` 或 `960px` 套到新建/编辑。只有普通记录详情消费方案显式的 page／drawer／wide-drawer；缺省或 system 不构成改用固定宽度的授权。
 
+生成普通详情时按 [详情方案接线与验收](record-detail-acceptance.md) 将完整方案连接到真实容器，并核对实际面板；不能用官网预览或新建／编辑容器代替该项目的详情验收。
+
 - placement: right; use `placement="right"` for Drawer components and `side="right"` for shadcn/ui Sheet
 - default width: `60%`
 - narrow tablet containers: may use `100%`, but the surface still enters from the right

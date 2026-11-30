@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.96
+  version: 0.4.97
 ---
 
 # makeui
@@ -32,6 +32,8 @@ PRD 或本次迭代已提出分析指标、趋势、构成、排名或可视化�
 涉及 URL／链接字段的详情、只读值、手机卡片或审批展示时，按 [跨端链接字段](references/url-field-display.md) 保留安全 href、主题链接色及独立导航语义；复用共享字段注册表，不把链接压成普通文本。
 
 涉及手机表单、只读字段或候选反馈时，将 [公共验收工具](references/mobile-form-acceptance.md) 接入宿主真实组件测试及已有测试门禁；保留宿主技术栈，DOM 检查与真实浏览器几何验收分别记录。
+
+使用 MakeDesign 生成或修改普通记录详情时，按 [详情方案接线与验收](references/record-detail-acceptance.md) 将完整固定方案接到真实详情容器，并在生成 App 内比较所选容器与实际宽度。官网预览、交接字段或基座解析测试通过，均不能代替该项目接线及浏览器验收；新建／编辑、审批和手机继续沿原合同。
 
 存量项目涉及加载或访问反馈布局时，先检查提前返回分支，包含权限守卫、认证／Schema Provider、路由 fallback 及局部面板；不能只检查业务页面内部的 Spin。发现左上角裸文本或单行高度的加载容器时，按上述区域合同修复并验收，保留原授权与请求行为。
 
@@ -93,6 +95,7 @@ For mobile delivery, verify the actually installed package with [`scripts/verify
 | --- | --- |
 | 明确纳入公共组件主题、固定快照、值驱动更新和公开 API 门禁 | [公共组件语义主题](references/public-component-theme.md) |
 | New project design baseline, representative pages, layout precedence and visual acceptance | [页面设计基线与视觉验收](references/page-design-quality.md) |
+| 普通详情消费所选 page／drawer／wide-drawer，并验证生成 App 实际容器与宽度 | [详情方案接线与验收](references/record-detail-acceptance.md) |
 | UI scope, boundaries, shell defaults, dynamic routes | `references/principles.md` |
 | Frozen phone product standard and precedence over superseded proposals | `references/mobile-product-baseline.md` |
 | Mobile defaults, smooth desktop/mobile switching, mobile shell/navigation/workbench/task pages/pickers/list end state | `references/mobile-defaults.md` |
