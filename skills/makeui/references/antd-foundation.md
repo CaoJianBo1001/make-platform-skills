@@ -61,6 +61,17 @@
 
 示意中的 `Input` 为宿主显式导入的官方 AntD 控件；字段集合、规则和动作资格来自现有授权与 Controller，不能照抄示意变量生成新的业务逻辑。日期、选择、人员、Lookup、文件等按实际字段类型选适配器，不全部替换为 Input。
 
+普通记录详情放在上方同一 `MakeAppShell` 与 `MakeDesignProvider` 内，继承完整当前方案，并与新建／编辑分别传正确的 `mode`。例如：
+
+```tsx
+<MakeRecordSurface mode="detail" open={detailOpen} title={entity.name}
+  status={recordStatus} actions={authorizedDetailActions} onClose={closeDetail}>
+  <MakeDetailGrid items={authorizedDetailItems} />
+</MakeRecordSurface>
+```
+
+变量来自宿主原详情 Controller 和字段展示适配器，不新增请求或授权逻辑。根 `design` 保留 `choices.detailOpening` 与 `layout.structure.widths`，不能只传调色板，也不在详情外再包一层固定宽度 Drawer；否则会绕过所选容器。page 选择还须接回宿主路由与返回动作。按 [详情方案验收](record-detail-acceptance.md) 以原始固定方案为期望测量真实页面，不从实际 props 反推一份期望方案。
+
 ## 当前方案与展示解析
 
 单个 Provider 持有当前完整方案，不能按设计 ID 或主题给 Provider、Shell、业务 Controller 设置新的 `key`。下级默认通过 `useMakeDesign()` 继承，不能继续导入初始方案旧常量、缓存首个方案的派生值，或在方案切换时新建 Form、路由、页面树和请求状态。业务子节点的位置及 key 保持稳定；替换当前方案只更新展示，不清空表单草稿、数据、页签、权限或查询。测试中替换方案输入不等于为业务产品新增风格选择器。
