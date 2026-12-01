@@ -85,10 +85,11 @@ for (const [name, check, key, before, after] of [
 }
 
 test('the documented browser handoff uses the chosen entry, view, output and compatible control contract', () => {
-  assert.equal(design.match(/\[MakeDesign\]\(([^)]+)\)/)?.[1], 'https://test-make.qtech.cn/design/');
+  assert.equal(design.match(/\[MakeDesign\]\(([^)]+)\)/)?.[1], 'https://make.qfei.cn/design/');
   assert.match(design, /PRD\/DSL[\s\S]*复制方案链接/);
   assert.match(design, /query intact[^\n]*fragment with `#makeui`/);
   assert.match(design, /rendered JSON in `#makeui-handoff`/);
+  assert.match(design, /Keep the original origin of a valid returned plan, including a Test plan/);
   assert.match(design, /`controls\.asset`[^\n]*`controls\.contract`[^\n]*`asset\.contract`[^\n]*`makeui-controls\/v1`/);
   assert.match(design, /gallery link[^\n]*newly copied plan link[^\n]*branch pending/i);
 });
