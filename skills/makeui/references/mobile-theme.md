@@ -90,3 +90,30 @@ function PhoneView() {
 普通字段、选择 Sheet、日期 Sheet／区间日历、确认弹层及账户抽屉均按上述范围检查，包括 portaled 根节点的实际计算样式。长标签和多选不挤压操作；保存载荷、确认／取消草稿、焦点返回、跨端切换及同一 Controller 状态均保持。原移动页和两份 PC 方案的手机截图同时对照，不能只检查变色，也不能把 PC 的视觉变化误记为手机保真要求。
 
 分别验证构建后的 ESM、CJS 多子入口共享主题上下文，并运行宿主组件测试与真实浏览器检查。源码 DOM 通过不等于正式 npm 包或手机真机已经验收。
+
+### 同一次会话的方案更新回归
+
+在宿主已有浏览器套件装载真实手机编辑页，写入一项未保存输入，再打开实际候选 Sheet 并选中尚未确认的候选。保持相同手机容器宽度，从原手机基线依次应用固定方案 A、B、A。测试用已提交到项目的方案 JSON 驱动现有主题输入，适配器调用当前方案的正常解析与颜色投影。生产页面继续使用项目固定方案。
+
+将 [mobile-brand-switch-acceptance.mjs](../assets/record-page-patterns/mobile-brand-switch-acceptance.mjs)、[类型声明](../assets/record-page-patterns/mobile-brand-switch-acceptance.d.mts) 和共用的 [record-surface-acceptance.mjs](../scripts/record-surface-acceptance.mjs) 复制到同一宿主浏览器测试工具目录。由测试页在浏览器上下文调用，覆盖真实 `MobileFormActionBar` 主按钮、宿主链接、输入以及实际 Portal 内的确认按钮。
+
+```ts
+import { assertMobileBrandSwitch } from './mobile-brand-switch-acceptance.mjs';
+
+await assertMobileBrandSwitch({
+  plans: [
+    { design: savedPlanA, primary: '#6d35a8', onPrimary: '#ffffff', link: '#6d35a8' },
+    { design: savedPlanB, primary: '#943211', onPrimary: '#fcf0de', link: '#943211' },
+  ],
+  applyDesign: setFixtureDesign,
+  readTargets: locateMountedPhoneAndSheet,
+  readSession: readMountedEditSession,
+  settle: waitForCurrentThemeCommitAndStableLayout,
+});
+```
+
+上述方案、颜色及回调由宿主测试夹具提供。期望颜色应来自固定方案的原始语义，与实际组件、CSS 变量和被测投影函数独立。默认适配器使用方案主色作为链接色。`applyDesign(null)` 取得手机默认样式基线。门禁先记录当前会话和节点，从首次应用默认样式开始校验仍为同一挂载，并保留记录、输入、候选草稿和请求计数。每次调用 `settle` 等实际提交和布局稳定，并纳入既有请求观测窗口。
+
+`readTargets` 通过可访问名称或宿主拥有的引用返回 `{ host, action, link, field, portal, portalAction }`。真实候选 Sheet 位于宿主子树外，`portalAction` 定位该 Sheet 内的确定按钮。 `readSession` 返回当前 `{ recordId, draft, selection, requests }`，分别读取实际记录、可见输入、Sheet 当前选中候选和本轮相关业务请求计数。只保留一个请求计数时间点会漏掉延迟请求，应在主题提交及宿主正常防抖／请求窗口结束后取样。
+
+门禁对比三处实际计算品牌色、同一节点身份、可见性、非品牌文字、字体、圆角、阴影、表面、几何和会话快照。用正式移动包的保存按钮和候选 Sheet「确定」按钮覆盖公开主题合同，两处单层 1px 内描边都应随品牌色更新，描边几何及其他阴影保持原样。把方案 B 的确认色、描边色或链接故意固定为 A，或修改确认按钮的阴影层数，确认测试会失败。首次切换清掉候选或使其祖先全透明也应失败。单元测试中的模拟矩形只验证门禁，真实浏览器运行和手机真机结果分别记录。

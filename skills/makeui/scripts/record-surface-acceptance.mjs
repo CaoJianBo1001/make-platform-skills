@@ -35,15 +35,21 @@ function zeroOpacityFilter(value = '') {
   return false;
 }
 
-function visible(element) {
+/** 读取自身和 DOM 祖先的基本隐藏样式。矩形、裁剪和遮挡由调用方验收。 */
+export function isRecordElementVisible(element) {
   const ownStyle = computed(element);
-  ensure(!['hidden', 'collapse'].includes(ownStyle.visibility), '普通详情必须可见');
+  // 后代可以覆盖 visibility；目标计算值已包含继承。
+  if (['hidden', 'collapse'].includes(ownStyle.visibility)) return false;
   for (let current = element; current; current = current.parentElement) {
-    const style = computed(current);
-    ensure(style.display !== 'none' && style.opacity !== '0' && style.contentVisibility !== 'hidden'
-      && !zeroOpacityFilter(style.filter),
-      '普通详情及其祖先必须可见，不能使用隐藏缓存节点作为验收证据');
+    const style = current === element ? ownStyle : computed(current);
+    if (style.display === 'none' || style.opacity === '0' || style.contentVisibility === 'hidden'
+      || zeroOpacityFilter(style.filter)) return false;
   }
+  return true;
+}
+
+function visible(element) {
+  ensure(isRecordElementVisible(element), '普通详情及其祖先必须可见，不能使用隐藏缓存节点作为验收证据');
 }
 
 function geometry(element) {

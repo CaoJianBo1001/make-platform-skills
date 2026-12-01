@@ -43,11 +43,59 @@ const evidence = assertRecordDetailPresentation({
 
 宽度基于该应用 DOM 所属文档的视口计算，不能拿官网工具栏之外的预览宽度代替应用视口。现有 v1 合同在宽屏使用标准 560px／大抽屉 960px，并受 88vw 上限约束；方案提供有效对应宽度时使用该值。验收不重写运行时布局解析，也不将这些值套到新建、编辑或手机。
 
+## 从列表点击到返回的浏览器示例
+
+把 [浏览器验收示例](../assets/record-page-patterns/record-detail-browser-acceptance.mjs) 及其 [声明](../assets/record-page-patterns/record-detail-browser-acceptance.d.mts) 与上述普通详情门禁放到宿主同一个测试目录。由测试服务器提供模块，接入宿主已有的浏览器测试。下面示例用 Playwright 操作实际 UI，替换定位器和记录值以匹配生成项目。若已有测试框架，沿用其点击、定位、断言和测试入口。
+
+```js
+// originalDesign 是当前测试用例保存的完整方案，按 page／drawer／wide-drawer 分别运行。
+// 两条记录均在未筛选的首屏，只有合同 A 匹配本次查询。
+const query = '合同 A';
+const search = page.getByRole('searchbox', { name: '搜索记录' });
+const matching = page.getByRole('button', { name: '查看合同 A', exact: true });
+const excluded = page.getByRole('button', { name: '查看合同 B', exact: true });
+await expect(excluded).toBeVisible();
+await search.fill(query);
+await search.press('Enter');
+await expect(excluded).toBeHidden();
+await matching.click();
+
+// 定位宿主实际详情根及第一处业务标题或字段，等待记录值就绪。
+const detail = page.getByTestId('record-detail');
+const heading = detail.getByRole('heading', { name: query, exact: true });
+await expect(heading).toBeVisible();
+const moduleURL = new URL('/test-utils/record-detail-browser-acceptance.mjs', page.url()).href;
+await page.evaluate(async ({ moduleURL, design, surface, content }) => {
+  const { assertOpenedRecordDetail } = await import(moduleURL);
+  await assertOpenedRecordDetail({ design, presentation: 'desktop', surface, content });
+}, {
+  moduleURL,
+  design: originalDesign,
+  surface: await detail.elementHandle(),
+  content: await heading.elementHandle(),
+});
+
+if (originalDesign.choices.detailOpening === 'page') {
+  await page.getByRole('button', { name: '返回', exact: true }).click();
+} else {
+  await page.getByRole('dialog').getByRole('button', { name: '关闭', exact: true }).click();
+}
+await expect(detail).toBeHidden();
+// 宿主异步恢复列表时，先等待实际列表更新完成，再检查筛选结果。
+await expect(search).toHaveValue(query);
+await expect(matching).toBeVisible();
+await expect(excluded).toBeHidden();
+```
+
+使用真实承载区和正文节点。首次查正文前不要滚动容器或调用 `scrollIntoView`。示例只读 DOM，等待目标与祖先的有限动画结束、连续四帧几何稳定，再检查正文与初始视口相交，检查正文自身及其 DOM 祖先是否会隐藏内容，包括 `opacity: 0` 和 `filter: opacity(0)`。组件库提供公开完成回调时，可先等待该信号。减少动效时沿用几何等待。实际裁切、遮挡和键盘交互仍由宿主验收。返回列表后同时检查输入值和匹配／排除结果，确认查询仍然生效。
+
+新建与编辑使用各自的实际入口和面板。按 [Drawer 默认容器合同](drawer-layout.md#default-mode) 独立确定承载区相对当前视口的左右坐标 `expectedBounds: { left, right }`。视口承载时用实际视口边界，工作台列承载时测量该列用于布局的边界，不从 Drawer 本身反推。常规宽度为承载区宽度 × 0.6，已有全屏操作或既定窄平板全宽布局按承载区全宽。每次打开或切换后调用 `await assertRecordFormSize({ surface, expectedWidth, expectedBounds })`，核对宽度、承载区右侧对齐和水平不越界。手机全屏任务页仍按手机合同验收。
+
 ## 接入默认测试和重新生成
 
 在宿主既有测试框架挂载实际详情及当前主库样式；先用正确场景通过，再注入漏方案、固定 560px、错误容器或 CSS 覆盖，确认门禁会拒绝。DOM 替身可验证检查逻辑，但不算浏览器尺寸通过。
 
-真实浏览器至少覆盖所选普通详情、标准与大抽屉的差异、窄 PC／平板视口下的上限，以及页面路由和返回。关闭与重开后检查原记录、筛选、页签及滚动；切换测试方案不重建业务 Controller。手机另按冻结规范验收，不用 PC 像素门禁替代。
+把上述场景加入宿主已有的浏览器验收入口。覆盖所选普通详情、宽屏 560／960px、窄 PC／平板上限、整页的首屏正文与返回、适用的新建及编辑宽度。同一用例用“可见外壳、正文偏移到视口外”的反例确认首屏检查会失败。关闭与重开后检查原记录、筛选、页签及滚动。切换测试方案不重建业务 Controller。
 
 涉及生成规则修复时，从空目录重新生成 POC 与模板应用，核对其实际使用的 Skill 路径／版本、原始方案与复制资产，再运行上述验收。隔离项目可以替换 Service／权限边界并明确记录，不能冒充真实平台、审批写入或测试人员原项目已修复。官网发布、Skill 分发和已有 App 修改／重新部署分别报告。
 

@@ -75,6 +75,30 @@ import "@qfei-design/make-app-mobile/styles.css";
 - 宽度变化只切换展示组件，不重新创建 Controller，不重复同一查询请求，不清空表单草稿、筛选或滚动上下文。操作选择不属于可跨实例保留的业务草稿：desktop/tablet 切到手机卸载 CanvasTable 时，加载 [make-app-actions](../../make-app-actions/) 并按其 `selection-and-operation-snapshot.md` 清空 action selection、使预检失效并清理旧操作表面；返回桌面新实例从空选择开始，不恢复旧写目标。同一 CanvasTable 实例内的尺寸调整不额外清空选择。
 - tablet 默认保留桌面信息架构并把长导航改为覆盖层；不要自动套用手机底部 Tab，除非产品明确要求。
 
+普通编辑沿以下接法复用原表单实例。宿主的 `useRecordEditor` 按记录身份、当前授权和既有路由管理表单、查询及提交。两个宿主 View 使用同一编辑状态，宽度只参与选择 View。
+
+```tsx
+import { useContainerPresentationMode } from '@qfei-design/make-app-mobile/presentation';
+
+function RecordEditor({ recordId }: { recordId: string }) {
+  const editor = useRecordEditor(recordId);
+  const { containerRef, mode } = useContainerPresentationMode();
+  return (
+    <div ref={containerRef}>
+      {mode === 'mobile'
+        ? <PhoneRecordEditor editor={editor} />
+        : <DesktopRecordEditor editor={editor} />}
+    </div>
+  );
+}
+```
+
+把 [断点编辑验收](../assets/record-page-patterns/responsive-record-edit-acceptance.mjs) 和[声明](../assets/record-page-patterns/responsive-record-edit-acceptance.d.mts) 复制到测试目录。先在真实表单加载完成后应用查询并编辑一个字段。在 767px 的实际容器开始，`resize(width)` 调整测试容器并等待真实 View 切换，`read()` 从画面和请求监听读取记录 ID、已应用查询、当前输入、容器宽度以及普通业务读写次数。调用 `assertResponsiveRecordEdit({ resize, read, save, expected })`，`expected` 由用例预先提供 `recordId`、`query`、`draft`、完整预期请求体 `payload` 和需要比较的回读字段 `persisted`。将场景接入项目默认测试，真实浏览器核对断点与请求，模拟几何只用于验证断言。若项目有自定义断点，以项目实际断点编写等价测试。
+
+`save()` 通过真实保存按钮触发更新，返回 `{ recordId, payload, succeeded, readback: { recordId, fields } }`。从捕获到的实际写请求读取目标记录 ID 和最终 JSON，按响应的 HTTP 状态及业务结果设置 `succeeded`，再从 Service 新鲜读取已保存记录的 ID 和字段。验收检查一次写入、实际载荷、业务成功以及指定字段的回读值。测试数据至少包含本次修改值及需要保留的原值，预期值由用例独立提供。
+
+这里的草稿是当前编辑会话内的未保存输入。持久化业务草稿仍按明确的业务需求接入。切换前等待已有业务请求结束。每次切换后，在 `resize` 返回前观察或推进宿主已有的防抖与延迟任务，覆盖可能被推迟的重复请求。保存后的正常刷新按保存流程计数。
+
 ## 移动端应用壳层
 
 手机端默认壳层：
