@@ -22,6 +22,14 @@ const mobileVisualStandard = fs.readFileSync(
   path.join(repoRoot, 'skills/makeui/references/mobile-visual-standard.md'),
   'utf8',
 );
+const mobileDetailComponents = fs.readFileSync(
+  path.join(repoRoot, 'skills/makeui/references/mobile-detail-components.md'),
+  'utf8',
+);
+const mobileTheme = fs.readFileSync(
+  path.join(repoRoot, 'skills/makeui/references/mobile-theme.md'),
+  'utf8',
+);
 const mobileProductBaseline = fs.readFileSync(
   path.join(repoRoot, 'skills/makeui/references/mobile-product-baseline.md'),
   'utf8',
@@ -151,13 +159,42 @@ assert.match(
 );
 assert.match(
   mobileDefaults,
-  /corepack pnpm add @qfei-design\/make-app-mobile@0\.1\.14/,
-  'new mobile integrations must install the verified 0.1.14 artifact',
+  /corepack pnpm add @qfei-design\/make-app-mobile@0\.1\.16(?:\s|$)/,
+  'new mobile integrations must pin the verified formal 0.1.16 package',
 );
 assert.match(mobileDefaults, /最低 API 基线为 `0\.1\.7`/);
 assert.match(mobileDefaults, /0\.1\.9[^\n]*视觉/);
 assert.match(mobileDefaults, /package\.ai\.json/);
 assert.match(mobileDefaults, /PUBLIC_API\.md/);
+assert.match(mobileDefaults, /capabilities\.json/);
+assert.match(mobileDefaults, /0\.1\.14[^\n]*(起点|下限|已支持)/,
+  'keep the historically verified action-overflow capability floor distinct from the new install version');
+assert.match(mobileDefaults, /0\.1\.16[^\n]*(不降级|不为筛选降级)/,
+  'the historical filter minimum must not downgrade a new integration');
+assert.match(mobileTheme, /MakeMobileThemeProvider/);
+assert.match(mobileTheme, /pageHeaderSize[^\n]*fieldLabelSize[^\n]*controlTextSize/);
+const overflowGuide = mobileDetailComponents.split('## 单行与更多操作\n')[1]?.split('\n## ')[0];
+assert.ok(overflowGuide, 'retain the installed Skill single-row overflow guidance in the source');
+for (const invariant of [
+  /capabilities\.mobileFormActionOverflow/,
+  /最右侧[^\n]*“更多”/,
+  /第一个显式 primary[^\n]*原顺序/,
+  /只显示“更多”[^\n]*全部授权动作/,
+  /disabled[^\n]*loading|loading[^\n]*disabled/,
+  /选择只调用一次原回调/,
+  /不重建 Controller[^\n]*不清空/,
+  /--detail[^\n]*不验证/,
+  /真实浏览器[^\n]*320[^\n]*390[^\n]*767/,
+]) assert.match(overflowGuide, invariant);
+for (const [name, guide] of [
+  ['defaults', mobileDefaults], ['form controls', mobileFormControls], ['visual standard', mobileVisualStandard],
+]) {
+  assert.match(guide, /mobile-detail-components\.md#单行与更多操作/, name);
+  assert.doesNotMatch(guide, /多动作[^\n]*(或同一宿主 footer|或三个 Button|两个或三个 Button)/, name);
+}
+assert.doesNotMatch(mobileDetailComponents, /多动作底栏由包处理窄屏换行/);
+assert.match(mobileDetailComponents, /正式[^\n]*0\.1\.16[^\n]*URL|正式[^\n]*0\.1\.16[^\n]*链接/,
+  'URL-field styling must be described as part of the verified formal artifact');
 assert.match(
   mobileDefaults,
   /手机端[^\n]*(业务记录列表|对象列表)[^\n]*(默认|统一)[^\n]*卡片/,
@@ -253,7 +290,9 @@ assert.match(
   'phone attachment fields must use the package presentation while the host owns requests',
 );
 assert.match(mobileVisualStandard, /冻结 Make App 手机端的通用视觉与交互基线/);
-assert.match(mobileVisualStandard, /表单容器为白色平面[\s\S]{0,100}不加外层边框/);
+assert.match(mobileVisualStandard, /表单容器[^\n]*主题[^\n]*默认浅色[^\n]*白色[^\n]*不加外层边框/);
+assert.match(mobileVisualStandard, /边界当天可选[^\n]*仅禁用越界日期/);
+assert.doesNotMatch(mobileVisualStandard, /边界日禁用/);
 assert.match(mobileVisualStandard, /所有字段值内容靠右对齐/);
 assert.match(mobileVisualStandard, /calc\(100%\s*-\s*8px\)[\s\S]{0,100}(4px|4 px)/i);
 assert.match(mobileVisualStandard, /(清除|clear)[^\n]*(左侧|left)[^\n]*(确定|confirm)[^\n]*(右侧|right)/i);
@@ -262,7 +301,7 @@ assert.match(mobileVisualStandard, /MobileAttachmentField[^\n]*48px/);
 assert.match(mobileVisualStandard, /滚轮[^\n]*五行、每行 48px[^\n]*中线/);
 assert.match(mobileVisualStandard, /不使用浏览器原生 `select`/);
 assert.match(mobileVisualStandard, /MobileOptionPickerSheet[\s\S]{0,80}MobileDateField[\s\S]{0,40}MobileDateRangeField/);
-assert.match(readme, /@qfei-design\/make-app-mobile@\^0\.1\.9/);
+assert.match(readme, /@qfei-design\/make-app-mobile@0\.1\.16/);
 assert.doesNotMatch(readme, /@qfei-design\/make-app-mobile@\^0\.1\.[56]/);
 const filterRoutingRow = readme.split(/\r?\n/).find((line) => line.startsWith('| 筛选'));
 assert.ok(filterRoutingRow, 'README must keep a filter routing row');
@@ -274,6 +313,7 @@ assert.match(
   /`DateRange`[\s\S]{0,760}(反向|早于)[^\n]*(重置|reset)[^\n]*(开始|start)[\s\S]{0,300}(完整|complete)[^\n]*(确认|confirm)[\s\S]{0,220}\{\s*begin\s*,\s*end\s*\}/i,
   'phone DateRange must reset reverse selection and commit only a complete structured range',
 );
+assert.doesNotMatch(mobileFormControls, /`Date`、`DateTime`、`DateRange` 都必须读取 Schema 的 `begin`／`end`/);
 assert.doesNotMatch(
   mobileFormControls,
   /`Date`、`DateTime`、`Time` 使用受控原生输入|`DateRange` 使用开始 `begin` 和结束 `end` 两个上下／纵向堆叠/,
@@ -376,7 +416,7 @@ assert.match(
 );
 assert.match(
   listPageLayout,
-  /(手机卡片|phone card)[\s\S]{0,260}(扁平白底|flat white)[^\n]*(无边框|no border)[^\n]*(无阴影|no shadow)[\s\S]{0,220}(8[^\n]*12px|8–12px)[^\n]*(间隔|gap)/i,
+  /手机卡片[^\n]*主题[^\n]*扁平[^\n]*无边框[^\n]*无阴影[^\n]*8–12px[^\n]*间隔[^\n]*默认浅色[^\n]*白底[^\n]*灰底/,
   'phone record cards must use the flat separated standard',
 );
 assert.match(
@@ -653,7 +693,7 @@ assert.match(
 );
 assert.match(
   readme,
-  /@qfei-design\/make-app-mobile@\^0\.1\.9/,
+  /@qfei-design\/make-app-mobile@0\.1\.16/,
   'repository routing docs must expose the same mobile package baseline',
 );
 assert.doesNotMatch(
