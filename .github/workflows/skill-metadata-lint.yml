@@ -92,7 +92,9 @@ jobs:
             makeui_record_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
             node scripts/test-makeui-generated-page-acceptance.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-makeui-record-surface-acceptance.mjs --dependencies="$makeui_record_dependencies"
+            node scripts/test-makeui-mobile-brand-switch-acceptance.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-makeui-record-page-patterns.mjs --dependencies="$makeui_record_dependencies"
+            node --test skills/makeui/assets/record-page-patterns/*.test.mjs
             node scripts/test-makeui-record-search.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-host-mobile-record-value.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-makeui-field-label-association.mjs --dependencies="$makeui_record_dependencies"

@@ -20,6 +20,9 @@ const skill = flags.get('skill') ?? resolve(import.meta.dirname, '../skills/make
 const directory = join(skill, 'scripts');
 const filename = join(directory, 'record-surface-acceptance.mjs');
 const declaration = join(directory, 'record-surface-acceptance.d.mts');
+const browserAssets = join(skill, 'assets', 'record-page-patterns');
+const browserFilename = 'record-detail-browser-acceptance.mjs';
+const browserDeclaration = 'record-detail-browser-acceptance.d.mts';
 const { assertRecordDetailPresentation } = await import(pathToFileURL(filename));
 
 const design = (detailOpening = 'wide-drawer', widths) => ({
@@ -286,6 +289,157 @@ test('a fully copied script/declaration is portable and has no React, DOM global
   } finally { await rm(copy, { recursive: true, force: true }); }
 });
 
+test('the copied browser checks reject offscreen content and wait for the actual panel to settle', async (t) => {
+  const copy = await mkdtemp(join(tmpdir(), 'makeui detail browser '));
+  t.after(() => rm(copy, { recursive: true, force: true }));
+  await cp(filename, join(copy, 'record-surface-acceptance.mjs'));
+  await cp(join(browserAssets, browserFilename), join(copy, browserFilename));
+  const { assertOpenedRecordDetail, assertRecordFormSize } = await import(pathToFileURL(join(copy, browserFilename)));
+
+  // Simulated frames and rectangles exercise the adapter, not browser layout.
+  function mounted(fixtureOptions, onFrame = () => {}) {
+    const current = fixture(fixtureOptions);
+    const { Element, surface, document } = current;
+    const content = new Element(surface);
+    content.box = { left: surface.box.left + 20, right: surface.box.left + 220,
+      top: 150, bottom: 182, width: 200, height: 32 };
+    surface.contains = (element) => {
+      for (let current = element; current; current = current.parentElement) {
+        if (current === surface) return true;
+      }
+      return false;
+    };
+    let frameCount = 0;
+    Object.assign(document.defaultView, {
+      requestAnimationFrame: (callback) => setTimeout(() => {
+        onFrame(++frameCount, current);
+        callback();
+      }, 0),
+      cancelAnimationFrame: clearTimeout,
+      setTimeout,
+      clearTimeout,
+    });
+    return { ...current, content, input: { ...current.input, content } };
+  }
+
+  await t.test('a page with a visible wrapper but first business content below the initial viewport fails', async () => {
+    const current = mounted({ choice: 'page', dialog: false, width: 1000 });
+    assert.equal((await assertOpenedRecordDetail(current.input)).kind, 'page');
+    current.content.box = { ...current.content.box, top: 950, bottom: 982 };
+    assert.equal(assertRecordDetailPresentation(current.input).kind, 'page',
+      'container-only width checks cannot detect this failure');
+    await assert.rejects(assertOpenedRecordDetail(current.input), /首屏|视口/);
+  });
+
+  await t.test('the content belongs to the opened record and cannot be an unrelated visible element', async () => {
+    const current = mounted();
+    const unrelated = new current.Element(current.parent);
+    unrelated.box = current.content.box;
+    await assert.rejects(assertOpenedRecordDetail({ ...current.input, content: unrelated }), /正文|内容/);
+  });
+
+  await t.test('first business content must stay visible through its inner ancestors', async () => {
+    const current = mounted({ choice: 'page', dialog: false, width: 1000 });
+    const wrapper = new current.Element(current.surface);
+    current.content.parentElement = wrapper;
+    current.content.style.filter = 'opacity(0%)';
+    await assert.rejects(assertOpenedRecordDetail(current.input), /首屏.*可见/);
+    current.content.style.filter = '';
+    wrapper.style.filter = 'blur(1px) opacity(0)';
+    assert.equal(assertRecordDetailPresentation(current.input).kind, 'page');
+    await assert.rejects(assertOpenedRecordDetail(current.input), /首屏.*可见/);
+    wrapper.style.filter = 'opacity(.35)';
+    wrapper.style.opacity = '0';
+    await assert.rejects(assertOpenedRecordDetail(current.input), /首屏.*可见/);
+    wrapper.style.opacity = '1';
+    assert.equal((await assertOpenedRecordDetail(current.input)).kind, 'page');
+  });
+
+  await t.test('an ancestor entering animation with initially stable geometry must finish', async () => {
+    const current = mounted({}, (frame, { parent, surface }) => {
+      if (frame === 4) {
+        parent.getAnimations = () => [];
+        surface.box = rectangle(1256 - 960, 960);
+      }
+    });
+    current.surface.box = rectangle(1256, 960);
+    current.parent.getAnimations = () => [{
+      playState: 'running', effect: { getComputedTiming: () => ({ endTime: 400 }) },
+    }];
+    assert.equal((await assertOpenedRecordDetail(current.input)).actualWidth, 960);
+  });
+
+  await t.test('infinite decorative animation does not block reduced-motion geometry checks', async () => {
+    const current = mounted();
+    current.content.getAnimations = () => [{
+      playState: 'running', effect: { getComputedTiming: () => ({ endTime: Infinity }) },
+    }];
+    assert.equal((await assertOpenedRecordDetail({ ...current.input, timeoutMs: 300 })).actualWidth, 960);
+  });
+
+  await t.test('opening styles can be installed several frames after the drawer mounts', async () => {
+    const current = mounted({}, (frame, { surface }) => {
+      if (frame === 3) {
+        surface.box = rectangle(1256 - 960, 960);
+        current.content.box = { ...current.content.box, left: 320, right: 520 };
+      }
+    });
+    current.surface.box = rectangle(1256, 960);
+    current.content.box = { ...current.content.box, left: 1276, right: 1476 };
+    assert.equal((await assertOpenedRecordDetail(current.input)).actualWidth, 960);
+  });
+
+  await t.test('a finite animation that never finishes times out', async () => {
+    const current = mounted();
+    current.surface.getAnimations = () => [{
+      pending: true, playState: 'running', effect: { getComputedTiming: () => ({ endTime: 400 }) },
+    }];
+    await assert.rejects(assertOpenedRecordDetail({ ...current.input, timeoutMs: 25 }), /超时|稳定/);
+  });
+
+  await t.test('create and edit Drawer geometry is verified against its own container contract', async () => {
+    const normal = mounted({ width: 1256 * 0.6 });
+    const full = mounted({ width: 1256 });
+    const expectedBounds = { left: 0, right: 1256 };
+    assert.equal((await assertRecordFormSize({ surface: normal.surface, expectedWidth: 1256 * 0.6, expectedBounds })).actualWidth, 753.6);
+    assert.equal((await assertRecordFormSize({ surface: full.surface, expectedWidth: 1256, expectedBounds })).actualWidth, 1256);
+    await assert.rejects(assertRecordFormSize({ surface: normal.surface, expectedWidth: 1256, expectedBounds }), /宽度/);
+  });
+
+  await t.test('the correctly sized form must align with the right edge of its owning area', async () => {
+    const expectedBounds = { left: 240, right: 1080 };
+    const current = mounted({ width: 504 });
+    const input = { surface: current.surface, expectedWidth: 504, expectedBounds };
+    current.surface.box = rectangle(1080 - 504, 504);
+    assert.equal((await assertRecordFormSize(input)).actualWidth, 504, 'an inner workspace column can own the Drawer');
+
+    current.surface.box = rectangle(1256 - 504, 504);
+    await assert.rejects(assertRecordFormSize(input), /承载区|右侧/);
+    current.surface.box = rectangle(500, 504);
+    await assert.rejects(assertRecordFormSize(input), /承载区|右侧/);
+  });
+
+  await t.test('fullscreen form that is still sliding offscreen cannot pass on width alone', async () => {
+    const current = mounted({ viewport: 1024, width: 1024 });
+    current.surface.box = rectangle(1023, 1024);
+    await assert.rejects(assertRecordFormSize({
+      surface: current.surface, expectedWidth: 1024, expectedBounds: { left: 0, right: 1024 },
+    }), /承载区|右侧|越界/);
+  });
+
+  await t.test('form bounds must come from a finite independent owning area', async () => {
+    const current = mounted({ width: 1024 });
+    const input = { surface: current.surface, expectedWidth: 1024 };
+    await assert.rejects(assertRecordFormSize(input), /承载区/);
+    await assert.rejects(assertRecordFormSize({
+      ...input, expectedBounds: { left: 1024, right: 1024 },
+    }), /承载区/);
+    await assert.rejects(assertRecordFormSize({
+      ...input, expectedBounds: { left: 100, right: Infinity },
+    }), /承载区/);
+  });
+});
+
 test('real DOM ownership/style checks run with explicit dependencies; rectangle substitutes remain labeled', {
   skip: flags.has('dependencies') ? false : 'explicit --dependencies not provided; real DOM checks skipped, no browser claim',
 }, () => {
@@ -318,10 +472,21 @@ test('copied public declarations compile and disallow applying the gate to phone
   try {
     await cp(declaration, join(copy, 'record-surface-acceptance.d.mts'));
     await cp(filename, join(copy, 'record-surface-acceptance.mjs'));
-    await writeFile(join(copy, 'consumer.mts'), `import {assertRecordDetailPresentation} from './record-surface-acceptance.mjs';
+    await cp(join(browserAssets, browserFilename), join(copy, browserFilename));
+    await cp(join(browserAssets, browserDeclaration), join(copy, browserDeclaration));
+    await writeFile(join(copy, 'consumer.mts'), `import {assertRecordDetailPresentation, isRecordElementVisible} from './record-surface-acceptance.mjs';
+import {assertOpenedRecordDetail, assertRecordFormSize} from './record-detail-browser-acceptance.mjs';
 declare const surface:Element;
+declare const content:Element;
 const input={design:{choices:{detailOpening:'wide-drawer' as const}},mode:'detail' as const,presentation:'desktop' as const,surface};
 const evidence=assertRecordDetailPresentation(input);evidence.actualWidth satisfies number;
+(await assertOpenedRecordDetail({...input,content})).actualWidth satisfies number;
+(await assertRecordFormSize({surface,expectedWidth:960,expectedBounds:{left:0,right:1256}})).actualWidth satisfies number;
+isRecordElementVisible(surface) satisfies boolean;
+// @ts-expect-error form checks require independent owning-area bounds
+await assertRecordFormSize({surface,expectedWidth:960});
+// @ts-expect-error browser call requires a real business content node
+await assertOpenedRecordDetail(input);
 // @ts-expect-error phone retains its independent presentation contract
 assertRecordDetailPresentation({...input,presentation:'phone'});
 // @ts-expect-error create is not ordinary detail
