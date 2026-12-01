@@ -40,7 +40,7 @@
 | 是 | 否 | 保存 → 保存并提交 | 2 |
 | 是 | 是 | 保存草稿 → 保存 → 保存并提交 | 3 |
 
-单动作使用公开 `MobileFormActionBar` 承载保存／提交，保留安全区；多动作使用正式移动包 0.1.14 的 `MobileFormActionBar actions`，按 [单行与更多操作](mobile-detail-components.md#单行与更多操作) 由包自动将溢出动作收进右侧“更多”。矩阵中的全部授权意图均须可达，不要求始终同时内联；保持无图标、整体靠右与底部安全区。旧包缺少能力时先升级并验证，不继续生成宿主 Button 组合或另一套溢出算法，不虚构包 props、改包私有样式、挂多个固定底栏或将详情 `MobileBottomActionBar` 改作保存栏；不能为迁就单动作组件删掉合法保存意图。
+单动作使用公开 `MobileFormActionBar`；多动作使用 `MobileFormActionBar actions` 组合保存区，按 [单行与更多操作](mobile-detail-components.md#单行与更多操作) 新接入固定安装正式移动包 0.1.16，由包自动将溢出动作收进右侧“更多”。矩阵中的全部授权意图均须可达，不要求始终同时内联；按钮保持无图标、整体靠右与底部安全区。不继续生成宿主 Button 组合或另一套溢出算法；旧包缺少能力时先升级并验证，不虚构 props、改包私有样式、挂多个固定底栏或将详情 `MobileBottomActionBar` 改作保存栏，不能为迁就单动作组件删掉合法保存意图。
 
 宿主纯意图选择示例（不是移动包 API）；输入来自已核实的项目配置及现有保存资格，不替代权限或提交校验：
 
@@ -57,6 +57,30 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 
 各意图共享字段值、pending 和保存会话。保存／保存并提交执行完整校验；仅草稿跳过必填，其余校验及授权保留。任一写入期间拦截重复操作；仅保存不发起，发起失败保留原 ID 与恢复阶段，不在保存中间态提前退出。此矩阵不用于详情独立发起、撤回或任务办理；错误与未知写入恢复按 [草稿交互](record-drafts-and-defaults.md#失败后继续修改) 和审批合同处理。
 
+### 普通编辑保留未修改字段
+
+桌面与手机通过同一条宿主保存链路提交。先按 [Service 记录接口](../../make-app-service/references/service-api-contracts.md) 核实当前普通更新保留未传字段，再应用局部更新示例。仅有 `PATCH` 方法名和 `{ data }` 形状还不能证明缺字段会保留；未核实时先补齐实际接口合同及回读验证，不用整条旧记录补齐请求。
+
+宿主表单在真实用户修改或选择器确认时记录针对当前记录的字段变化。未修改、未渲染且未发生编辑的字段不产生修改项，也不把控件初始回填、卸载或取消当成清空。跨端切换时，先前确认的合法编辑仍留在共同 Controller。提交时只使用 [当前普通更新可见／可编辑字段](../../make-app-permission/references/ui-permission-runtime.md)，不从旧草稿恢复已撤销字段。明确清空交原字段适配器转换为已约定的值，按字段类型区分 `null`、空字符串和空数组，并保留 `0`、`false`。未修改人员、含秒时间和日期区间不经过二次格式化。
+
+复制 [ordinary-record-update.mjs](../assets/record-page-patterns/ordinary-record-update.mjs) 和相邻 [类型声明](../assets/record-page-patterns/ordinary-record-update.d.mts)，从原普通编辑 Controller 取得当前授权并通过校验后调用。字段适配器输出可直接传输的 JSON。组装器在编码出口拒绝非有限数字，包括嵌套值，避免 JSON 把它们误写为 `null`。显式 `null` 仍按字段自身的主动清空合同处理。
+
+```ts
+import { buildOrdinaryRecordUpdate } from './ordinary-record-update.mjs';
+
+const body = buildOrdinaryRecordUpdate({
+  changedValues: formChanges, // 当前记录的已确认修改 Map，初始回填不写入
+  visibleKeys: currentVisibleKeys,
+  editableKeys: currentOrdinaryEditableKeys,
+  encodeFieldValue: serializeRecordField, // 宿主现有字段值适配与校验
+});
+if (body) await updateExistingRecord({ entityKey, recordID, body });
+```
+
+保存仍使用宿主原身份、记录、校验、互斥和错误处理，Service 继续独立鉴权。示例只组装普通已有记录的 `data`。新建默认值、普通 Lookup 关系变更、审批节点提交、业务草稿转正式及附件的独立上传继续各用原合同。
+
+复制 [普通编辑回归](../assets/record-page-patterns/ordinary-record-update.test.mjs) 并将同一组断言接入宿主默认测试。用已有人员 ID、非零秒时间和日期区间的记录只改合同名称，检查真实保存请求的序列化 JSON、写入次数和同一记录的 Service 回读。另验未渲染字段、只读／撤权以及主动清空。样例用纯本地 Service 替身演示局部更新，验证生成 App 时应实际调用其保存入口和 Service 适配。仅运行样例不能代表平台已核实保留语义。
+
 ## 表单视觉骨架
 
 - 普通字段使用同一行的左侧标签、右侧值，字段行底部只有一条 1px 主题弱分隔线。
@@ -65,7 +89,9 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 - 普通单值控件默认占一行；`TextArea` 从两行高度起步，按内容向下增长，但仍在右侧值槽位。多选值以可换行的内容或标签展示，选值增多时字段行向下撑开，不截断成单行省略号。附件 `File` 因卡片和上传入口需要全宽，使用上方标签、下方内容结构。
 - 内边距、字号、分隔色和交互色使用宿主主题 token；不得复制参考实现中的业务颜色或字段名。
 
-对输入控件和只读值直接应用包样式 `.make-app-mobile-form-value`；对 flex 选择／日期触发器应用 `.make-app-mobile-form-value--trigger`，并保证内部值文本自身 `text-align: right`。组件库把真实 input 嵌套在包装器中时，必须对嵌套 input 设右对齐，不能只对外层 `.ant-form-item-control` 或包装器设 `justify-content: flex-end`。选择器候选行和字段标签不右对齐。
+公开 `.make-app-mobile-form-value` 只提供值槽对齐，`.make-app-mobile-form-value--trigger` 只补充 flex／最小高度等布局；在已核验的正式移动包 0.1.16 中，它们**不提供原生 input／button 的完整视觉重置**。不能只加这两个类就认为控件已完成：宿主自己创建的文本／数字／URL 输入和普通选项／Lookup 触发器仍须使用自有命名空间设置无盒框、透明背景、至少44px触控目标及输入至少16px，并保留禁用与键盘焦点。可复制 [宿主原生值区示例](../assets/record-page-patterns/mobile-record-value.tsx) 及相邻样式，或复用已满足相同合同的现有宿主控件；不要向公共包内部追加覆盖。
+
+只读值继续应用公开对齐样式，flex 触发器须保证内部值文本自身 `text-align: right`。日期、人员、部门、长文本及附件继续使用本页规定的正式包组件，不以宿主示例替换。组件库把真实 input 嵌套在包装器中时，必须对嵌套 input 设右对齐，不能只对外层 `.ant-form-item-control` 或包装器设 `justify-content: flex-end`。选择器候选行和字段标签不右对齐。
 
 共享字段行为及必须执行的初始头像、搜索取消、数值和两端回归见 [字段适配回归](field-adapter-regressions.md)。手机普通可编辑值区不沿用桌面 hover/focus 的灰底或编辑盒边框；禁用态另按 [控件禁用态合同](styling-and-responsive.md#控件禁用态与容器衔接) 复用语义化禁用外观，不能用可编辑态规则清除禁用底色。只对宿主自己的控件限定样式，公共包控件通过公开 API 接入，保留键盘导航焦点；不要把 `:focus-visible` 等同于键盘操作。
 
@@ -91,8 +117,8 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 - 宿主已声明的 `Time` 控件按其时间精度使用时／分或时／分／秒滚轮；不据此发明 `Make.Field.Time` Schema 类型。分钟步长只在 Schema 或业务合同明确时覆盖。
 - `DateTime` 按 Schema `format` 和后端精度合同选择滚轮：分钟精度使用年／月／日／时／分五列滚轮；含秒（如 `yyyy-MM-dd HH:mm:ss`）使用年／月／日／时／分／秒六列滚轮。日期与时间组成一个草稿并一次确认提交；不要因手机展示降低值精度。
 - 回填已有非零秒值必须原样保留；仅打开后确认、不修改秒，或只修改其他字段时，不得将秒归零、截断或隐式改变时区。取消或关闭不写回。`format` 未声明时沿用宿主统一精度合同；不支持所需精度时报告适配 blocker，不静默降级。
-- `DateRange` 使用单月日历 Sheet，提供上一个月和下一个月切换；分别显示开始、结束和区间选中样式。第一次点击设为开始，第二次点击设为结束；第二次选择早于开始时视为反向选择并重置开始。只有开始和结束完整时确认按钮才可用，并提交 `{ begin, end }`。
-- `Date`、`DateTime`、`DateRange` 都必须读取 Schema 的 `begin`／`end` 有效边界，禁用越界日期；显示格式与提交格式继续遵循字段 `format` 和后端合同。
+- `DateRange` 使用单月日历 Sheet，提供上一个月和下一个月切换；分别显示开始、结束和区间选中样式。第一次点击设为开始，第二次点击设为结束；第二次选择早于开始时视为反向选择并重置开始。起止完整且在允许范围内时才能确认。宿主把控件返回的日期元组映射为记录值 `{ begin, end }`。
+- 普通 `DateRange` 的 `properties.begin` 和 `properties.end` 分别作为可选的最早、最晚日期传给手机控件的 `begin` 和 `end`，两端均包含；只配置一端时只限制该端。普通 `Date` 和 `DateTime` 按 Schema 的 `format` 展示并保留后端值格式；若宿主业务或节点元数据另有日期限制，按实际约束接入。
 
 人员／部门远程候选默认使用包 `/fields` 入口的 `MobileIdentityField`；它组合了标准字段触发器和 `MobileSearchPickerSheet`。只有超出公共字段 API 的明确特殊定制才直接组合底层搜索 Sheet。普通选项不继承搜索选择器：`SingleSelect` / `MultiSelect` 使用包内 `MobileOptionPickerSheet`；该底层受控组件要求宿主从已提交值初始化 `selectedKeys` 草稿，`onSelectedKeysChange` 只更新草稿，单选即时 `onConfirm`、多选点击“确定”后的 `onConfirm` 才写真实表单，取消或关闭丢弃草稿；交互结束时由宿主字段适配器仅转发一次 `onBlur`，不在草稿回调中触发。不得重新用 AntD `Select` 或宿主原生 `<select>` 实现手机默认选项面板。
 
@@ -107,6 +133,8 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 - `MobileIdentityField` 已负责草稿生命周期、顶部横向滚动、勾选标记边界和身份标识。宿主不得覆盖包内部 class 来修补宽度；若公共 API 无法满足需求，报告 package blocker，而不是复制组件或把底层 Sheet 当默认字段。
 - 普通业务 CRUD 中，`Lookup` 只允许在源记录新建 create 时编辑，并且必须同时具备关系元数据、字段权限、候选读取和写入合同；目标对象真正可搜索时才展示搜索，否则展示无搜索候选列表。
 - `Lookup` 即使是单选也必须通过“确定”确认提交快照，关闭或取消不写回；普通业务对象已有记录的编辑 edit 默认只读，直到平台具备原子／条件关系更新合同。审批任务例外按当前节点授权编辑，字段下的 ID/null/ID 数组随 Workflow recordPatch 提交，不经普通关系更新。不得提供伪造的“新建目标”入口，也不得降级为文本输入。
+
+普通新建 Lookup 的受控组合见 [宿主组合示例](record-page-patterns.md)。正式移动包普通单选 Sheet 的 `selectionMode="single"` 会即时触发确认，不能仅把草稿放进 `onSelectedKeysChange` 就声称 Lookup 已隔离；须保留独立“确定”动作。使用公开 BottomSheet 和确认栏组合候选草稿，不复制包内状态机，也不将单关系伪装成多选以强制按钮出现。目标可搜索时才接宿主的搜索输入／回调，候选读取及乱序响应仍归宿主。测试要断言点击候选不调用表单 onChange、取消不调用、确定只调用一次，以及关闭重开采用当前宿主值；普通选项／人员单选仍即时确认。
 
 ### 附件
 
@@ -123,6 +151,8 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 - 打开候选抽屉不自动聚焦搜索框；用户主动点击才唤起键盘。普通文本字段仍按用户点击正常聚焦。
 
 ## 详情展示
+
+URL 的安全、链接色、语义和点击隔离统一遵循 [跨端链接字段](url-field-display.md)。详情和只读字段保留 href；手机列表卡片也不能降级纯文本或在整卡 button 内嵌套 anchor。
 
 - 手机详情使用单列 label/value 行：除附件外，每行保留左侧标签槽位，值位于右侧槽位并尾端对齐；每行底部一条主题弱分隔线。值和多选项允许换行并撑开行高，通过字段 display adapter 格式化。
 - 若详情包含 Tabs／标签页，Tab 栏及其选中指示区域必须与详情正文共用同一左右页面留白，不得全宽贴边；切换标签不得重置详情路由或当前记录上下文。

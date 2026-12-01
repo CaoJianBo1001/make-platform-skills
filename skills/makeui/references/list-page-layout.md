@@ -17,6 +17,8 @@ They must live inside the Make App shell. Do not generate a list page that owns 
 
 Default object-list scaffold:
 
+以下侧栏／顶栏描述是没有对应有效方案选择时的桌面回退；所选导航及视觉值按 [Shell 展示优先级](app-shell-layout.md#presentation-priority) 应用，不能因复用列表模板而改回固定左侧栏。新项目先按 [页面设计基线与视觉验收](page-design-quality.md) 记录实际区域、工具栏和密度，再组合列表。手机列表仍使用下文独立 View，不继承桌面 Shell 和工具栏片段。
+
 1. App shell
 2. Left sidebar with module/object navigation
 3. Workspace header with selected object name on the left and current user shown on the right as a 32px circular avatar plus plain display name
@@ -61,6 +63,8 @@ This section is the desktop/tablet default. Phone list pages use the package-bac
 
 ## Phone list override
 
+新项目使用 [宿主列表组合示例](record-page-patterns.md)，或在既有结构中满足同一合同。PC／平板搜索必须使用所选主 UI 库的真实受控控件，消费当前方案／库主题，不能临时放入未适配的裸 input；明确选择其他库时使用该库的等效控件，不为此引入 AntD。手机搜索使用独立的冻结移动展示，共享同一 query／应用搜索处理，不把 PC 控件外观带到手机。默认列表组成同时适用于模板与 POC，除非已有明确产品例外，不能省略搜索。查询编译与请求继续由 make-app-filter／宿主 Controller 维护。
+
 The standard phone list is a separate View composition over the shared business Controller:
 
 1. phone page header
@@ -84,7 +88,7 @@ Phone defaults:
 
 Phone card visual contract:
 
-- 手机卡片使用扁平白底、无边框、无阴影和无大圆角；相邻卡片由 8–12px 的页面灰底间隔分组，不再嵌套外层卡片。
+- 手机卡片使用当前主题的表面色，保持扁平、无边框、无阴影和无大圆角；相邻卡片留出 8–12px 间隔，露出主题页面底色。默认浅色主题为卡片白底、页面灰底，不再嵌套外层卡片。
 - 内容按标题、状态、2–3 个已授权摘要字段的顺序展示；字段不足时不补占位，字段过多时也不把详情页搬进卡片。
 - 编辑／删除入口视觉保持紧凑，但每个入口提供至少 44px 触控目标。没有可用单条操作时不渲染空的操作区、分隔线或“暂无可用操作”。
 - 卡片字段、状态和动作颜色使用主题 token；对象语义不明确时只使用统一保底图标，不根据字段名硬编码颜色。
