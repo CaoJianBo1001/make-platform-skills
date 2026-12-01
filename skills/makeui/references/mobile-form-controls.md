@@ -57,6 +57,30 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 
 各意图共享字段值、pending 和保存会话。保存／保存并提交执行完整校验；仅草稿跳过必填，其余校验及授权保留。任一写入期间拦截重复操作；仅保存不发起，发起失败保留原 ID 与恢复阶段，不在保存中间态提前退出。此矩阵不用于详情独立发起、撤回或任务办理；错误与未知写入恢复按 [草稿交互](record-drafts-and-defaults.md#失败后继续修改) 和审批合同处理。
 
+### 普通编辑保留未修改字段
+
+桌面与手机通过同一条宿主保存链路提交。先按 [Service 记录接口](../../make-app-service/references/service-api-contracts.md) 核实当前普通更新保留未传字段，再应用局部更新示例。仅有 `PATCH` 方法名和 `{ data }` 形状还不能证明缺字段会保留；未核实时先补齐实际接口合同及回读验证，不用整条旧记录补齐请求。
+
+宿主表单在真实用户修改或选择器确认时记录针对当前记录的字段变化。未修改、未渲染且未发生编辑的字段不产生修改项，也不把控件初始回填、卸载或取消当成清空。跨端切换时，先前确认的合法编辑仍留在共同 Controller。提交时只使用 [当前普通更新可见／可编辑字段](../../make-app-permission/references/ui-permission-runtime.md)，不从旧草稿恢复已撤销字段。明确清空交原字段适配器转换为已约定的值，按字段类型区分 `null`、空字符串和空数组，并保留 `0`、`false`。未修改人员、含秒时间和日期区间不经过二次格式化。
+
+复制 [ordinary-record-update.mjs](../assets/record-page-patterns/ordinary-record-update.mjs) 和相邻 [类型声明](../assets/record-page-patterns/ordinary-record-update.d.mts)，从原普通编辑 Controller 取得当前授权并通过校验后调用。字段适配器输出可直接传输的 JSON。组装器在编码出口拒绝非有限数字，包括嵌套值，避免 JSON 把它们误写为 `null`。显式 `null` 仍按字段自身的主动清空合同处理。
+
+```ts
+import { buildOrdinaryRecordUpdate } from './ordinary-record-update.mjs';
+
+const body = buildOrdinaryRecordUpdate({
+  changedValues: formChanges, // 当前记录的已确认修改 Map，初始回填不写入
+  visibleKeys: currentVisibleKeys,
+  editableKeys: currentOrdinaryEditableKeys,
+  encodeFieldValue: serializeRecordField, // 宿主现有字段值适配与校验
+});
+if (body) await updateExistingRecord({ entityKey, recordID, body });
+```
+
+保存仍使用宿主原身份、记录、校验、互斥和错误处理，Service 继续独立鉴权。示例只组装普通已有记录的 `data`。新建默认值、普通 Lookup 关系变更、审批节点提交、业务草稿转正式及附件的独立上传继续各用原合同。
+
+复制 [普通编辑回归](../assets/record-page-patterns/ordinary-record-update.test.mjs) 并将同一组断言接入宿主默认测试。用已有人员 ID、非零秒时间和日期区间的记录只改合同名称，检查真实保存请求的序列化 JSON、写入次数和同一记录的 Service 回读。另验未渲染字段、只读／撤权以及主动清空。样例用纯本地 Service 替身演示局部更新，验证生成 App 时应实际调用其保存入口和 Service 适配。仅运行样例不能代表平台已核实保留语义。
+
 ## 表单视觉骨架
 
 - 普通字段使用同一行的左侧标签、右侧值，字段行底部只有一条 1px 主题弱分隔线。
