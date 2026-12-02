@@ -98,6 +98,7 @@ jobs:
             node scripts/test-makeui-record-search.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-host-mobile-record-value.mjs --dependencies="$makeui_record_dependencies"
             node scripts/test-makeui-field-label-association.mjs --dependencies="$makeui_record_dependencies"
+            node scripts/test-mobile-date-format-guidance-contract.mjs --package016="$makeui_record_dependencies/@qfei-design/make-app-mobile"
           '
 
       - name: Check feedback package and SDK compatibility

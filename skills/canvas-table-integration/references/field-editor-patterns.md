@@ -95,6 +95,10 @@ Good fit for:
 
 ## 4. Number-like fields
 
+Number／Currency／Percent 编辑器与 renderer 必须共享 [数值展示主合同](../../makeui/references/numeric-display-contract.md)，优先消费对应元数据。`0` 与 `false` 是有效配置，不能用 `||` 丢掉零位精度或关闭分组；仅属性未提供时才使用宿主／平台已明确记录的默认，无效配置应报告。
+
+精度是最大允许小数位，不据此强制补零，也不自动舍入写值；固定补零仅限已有明确的产品合同。货币符号和千分位仅用于展示，不进入 store 或 payload；输入原文缓冲、原始业务值和后端提交形状仍按既有合同区分，不从展示字符串反推值。
+
 Examples:
 
 - `Make.Field.Number`
@@ -106,7 +110,7 @@ Recommended pattern:
 - host InputNumber / NumberInput / 数字输入框, not a plain text input
 - full-cell, non-popup, borderless inline editor; hide steppers by default with `controls={false}` or the host-library equivalent unless the product explicitly needs stepper controls
 - submit-style editing
-- keep precision and unit behavior in field metadata or field config: `Make.Field.Number` reads `field.properties.precision`, `Make.Field.Currency` reads `field.properties.symbol`, `field.properties.decimalPlaces`, and optional `field.properties.useGrouping`, and `Make.Field.Percent` reads `field.properties.decimalPlaces`
+- keep precision and unit behavior in field metadata or field config: `Make.Field.Number` reads `field.properties.precision`, `Make.Field.Currency` reads `field.properties.symbol`, `field.properties.decimalPlaces`, and `field.properties.useGrouping`, and `Make.Field.Percent` reads `field.properties.decimalPlaces`; declared grouping must take effect in the editor display
 - keep the row value and submit value as a finite number or pure numeric string, according to the backend contract
 - put currency, percent, thousands separators, and unit display in the editor formatter or table render layer
 - preserve a raw plain-decimal input buffer for validation; parse to a finite number only after the raw text passes the shared decimal-place contract
@@ -135,11 +139,17 @@ Good defaults:
 
 ## 5. Date fields
 
+Date/DateTime 编辑必须先读取 [日期 format 主合同](../../makeui/references/date-format-contract.md)，复用宿主表单／详情与 Canvas renderer 已有的日期适配，不能为单元格复制另一套固定分钟实现。真实控件的显示与 typed 输入解析必须使用 `field.properties.format`；仅把 format 放进 editorProps、而底层控件仍固定分钟，不算完成接入。仅未提供 format 时才使用宿主／平台已明确记录的统一默认，不发明默认值，不覆盖已配置 format；已配置但不支持时报告能力缺口。
+
+`format` 不是 wire shape：提交时按 `field.type` 区分 Date 与 DateTime，沿用现有 Data API 写入合同。禁止因为 format 不等于某个默认字符串就执行 `slice(0, 10)`，把 DateTime 当作 Date 截掉全部时间；不能把显示文本直接当完整提交值。
+
+显示中隐藏的非零秒必须保留在完整基值中；确认、取消及修改其他字段都不得丢秒。日期或分钟编辑只改变实际编辑分量，不把隐藏秒归零，也不能按分钟显示文本判断值是否未改。清空仍是明确字段动作；原有 commit/cancel、popupRoot 与 relatedElements 协议保持不变。
+
 Recommended pattern:
 
 - host DatePicker / 日期选择器 for `Date` and `DateTime`; host RangePicker / 日期区间选择器 for `DateRange`
 - often realtime-style editing
-- keep date format driven by field metadata: `Date.properties.format` and `DateTime.properties.format`
+- Date/DateTime 的控件显示、typed 解析和提交适配必须遵守上述主合同；字段元数据优先，不能将组件库默认格式视为字段要求
 - for `DateRange`, pass `field.properties.begin` and `field.properties.end` into the RangePicker / 日期区间选择器 and disable dates outside that schema range; when only `begin` or only `end` exists, apply the one-sided disabled-date rule
 - open popup immediately when the editor mounts
 - render the picker popup into the editor popup root and include that root in `relatedElements()`
