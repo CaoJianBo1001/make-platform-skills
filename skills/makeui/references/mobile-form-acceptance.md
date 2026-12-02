@@ -1,5 +1,9 @@
 # 手机表单公共验收工具
 
+涉及Number／Currency／Percent时，按 [数值展示合同与验收](numeric-display-contract.md) 复制 [numeric-field-acceptance.mjs](../scripts/numeric-field-acceptance.mjs) 和 [numeric-field-acceptance.d.mts](../scripts/numeric-field-acceptance.d.mts)，显式选择宿主已有排版的profile，验证实际元数据展示、表单原值、序列化请求及Service回读。布局断言不能证明小数位、符号、分组开关或百分比尺度正确。
+
+涉及 Date／DateTime 时，另外执行 [日期格式合同与秒级验收](date-format-contract.md)，复制 [date-field-acceptance.mjs](../scripts/date-field-acceptance.mjs) 与 [date-field-acceptance.d.mts](../scripts/date-field-acceptance.d.mts)，检查真实展示、选择器确认／取消、只改其他字段保存及非零秒回读。三种操作均读取交互后、外层保存前的真实formValue，取消不得触发表单onChange或污染待保存值。下述布局断言不能证明字段 `format` 已接线或值精度已保留。
+
 当本次工作涉及手机表单、只读字段或远程候选时，使用随 Skill 分发的 [DOM 断言](../scripts/mobile-form-acceptance.mjs) 和 [类型声明](../scripts/mobile-form-acceptance.d.mts)，将对应断言接入宿主已有测试。工具无运行时依赖，不限定组件库、类名、测试框架或 CSS 方案；它不扫描业务源码，也不会自动修复 App。
 
 ## 接入宿主测试

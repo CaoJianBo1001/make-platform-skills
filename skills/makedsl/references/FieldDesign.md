@@ -28,6 +28,16 @@
 - 这些属性是下游表单和单元格编辑器的输入约束，不只是展示提示。UI 必须在提交或 commit 之前校验小数位，不能等 Data API 拒绝后才暴露问题。
 - 当 schema 未提供对应属性时，消费方只能使用宿主项目或后端契约已明确记录的默认值；没有明确默认值时不得自行猜测小数位或静默改写用户输入。
 
+数值展示交接见 makeui 的 [数值展示主合同](../../makeui/references/numeric-display-contract.md)。`0` 与 `false` 是有效配置，不能用 `||` 吞掉零位精度或关闭分组；仅属性未提供时才使用宿主／平台已明确记录的默认。无效配置必须反馈配置错误，不静默使用默认；空 symbol 是否允许由平台合同判断，非法时应报错，不能默认货币符号代替已提供值。
+
+`precision`／`decimalPlaces` 是最大允许小数位，不据此强制补零，也不自动舍入写值；固定补零仅限已有明确的产品合同。symbol／useGrouping 与百分号只影响展示，不改变原数值。本节只交接既有数值元数据，不新增字段属性、格式、数值接口或计算能力；控件由 makeui／Canvas 既有宿主适配实现。
+
+### Date/DateTime format 元数据交接
+
+- `field.properties.format` 是 Date/DateTime 的展示／输入元数据，下游必须优先消费；仅未提供 format 时才沿用宿主／平台已明确记录的统一默认，不发明默认值，不覆盖已配置 format，也不将本节示例强加为 UI 缺省。已配置但暂不支持的格式应报告能力缺口，不能默认分钟或改写已声明格式。
+- format 不是记录的 wire shape；按 `field.type` 区分 Date 与 DateTime 的现有写入合同，不能根据格式字符串是否等于默认值推断字段类型。控件实现及隐藏秒保留交给 makeui 的 [日期 format 主合同](../../makeui/references/date-format-contract.md)，本 Skill 只声明与透传既有元数据，不实现 UI。
+- 本次交接仅针对 Date/DateTime，不变更 DateRange 的既有范围值及 begin/end 约束，也不扩展筛选或分析；下文 Date 与 DateTime 的格式集合保持不变。
+
 # 字段唯一性 | Uniqueness
 
 唯一性统一在 Entity 级用 `properties.uniqueConstraints` 声明，支持联合唯一约束.
@@ -412,7 +422,7 @@ type: Make.Field.Date
 meta:
   version: SemanticVersion
 properties:
-  format: String # yyyy-MM-dd | yyyy/MM/dd | yyyy-MM-dd | yyyy/M/dd | yyyy-M-dd
+  format: String # yyyy-MM-dd | yyyy/MM/dd | yyyy/M/dd | yyyy-M-dd
 capabilities:
   groupable: true
   sortable: true
@@ -544,7 +554,7 @@ type: Make.Field.Percent
 meta:
   version: 1.0.0
 properties:
-  decimalPlaces: 2 # 表示2 个小数位数 12.00%
+  decimalPlaces: 2 # 最大允许两位小数；不要求固定补零
 validations:
   isRequired: true
 ```
@@ -564,7 +574,7 @@ meta:
 properties:
   symbol: String
   decimalPlaces: Integer
-  useGrouping: Boolean # 1000 => 1,000
+  useGrouping: Boolean # true 显示分组，false 不分组；仅影响展示
 capabilities:
   groupable: false
   sortable: true
@@ -583,7 +593,7 @@ meta:
   version: 1.0.0
 properties:
   symbol: "¥"
-  decimalPlaces: 2 # 表示2 个小数位数 12.00
+  decimalPlaces: 2 # 最大允许两位小数；不要求固定补零
   useGrouping: false
 validations:
   isRequired: true

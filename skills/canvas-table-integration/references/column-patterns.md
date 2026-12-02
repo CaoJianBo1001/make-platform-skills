@@ -97,7 +97,7 @@ For editable number-like fields, keep row and submit values numeric, then format
 
 For display-only number, currency, and percent columns, accept backend values only as finite numbers or pure numeric strings, then format only after a finite-number check. If parsing fails, render the empty placeholder instead of `NaN`, `Infinity`, or exception text.
 
-Currency and percent symbols are frontend display concerns. `Make.Field.Currency` renderers add the field/schema currency symbol, defaulting to `￥` when the host does not provide one. `Make.Field.Percent` renderers add `%`. Do not put these symbols, thousands separators, or formatted text into row data, editor values, submit values, or API payloads.
+数值列遵守 [数值展示主合同](../../makeui/references/numeric-display-contract.md)：Number 的 precision、Currency 的 decimalPlaces／symbol／useGrouping、Percent 的 decimalPlaces 必须按显式元数据生效，保留0小数位与关闭分组。仅属性未提供时沿用宿主已有明确默认；原宿主已约定默认符号为 `￥` 时可保留，不能覆盖已配置符号或吞掉非法配置。Currency／Percent的符号与分隔符只用于展示，百分数不隐式乘除100；不得写入 row data、editor值、submit值或API payload。
 
 ## 6. Use `render` only when necessary
 

@@ -2,12 +2,18 @@
 name: canvas-table-integration
 description: "Use when integrating `@qfei-design/canvas-table` into an app or page. Covers consumer-side local, virtual, large-data fast-scroll, and grouped tables; public props/methods/events; row-head and header menus; selection, Shift 200 条上限, row colors, drag, fixed columns, summaries, empty states, async row sync, canvas interactions, cell editing, and Make schema field display. Make record lists use make-app-actions for the default selectable record-action workflow. Use make-app-sort for record sorting and header sort controllers. Route Make record-list grouping behavior, Preset, groupFilter, and leaf pagination to make-app-group. Route Service-side AbortSignal propagation to make-app-service. Only supports `@qfei-design/canvas-table`, not UI-library tables. Does not own Make DSL (use makedsl), page layout (use makeui), or table-library maintenance. Read package AI docs, choose Track A or C, layer Track B for editing, and use public APIs only."
 metadata:
-  version: 0.1.27
+  version: 0.1.30
 ---
 
 # canvas-table-integration
 
 URL 字段与宿主详情／手机共享 [值与安全语义](../makeui/references/url-field-display.md)，表格默认仍按本 Skill 的蓝色、溢出及公开 shape 点击合同；明确接入公共组件主题后，宿主自有 renderer 读取同一语义链接色并随更新重绘，不能将 canvas 表格改为 DOM 链接。
+
+Make 的 Date/DateTime 展示与单元格编辑必须优先使用 `field.properties.format`，读取 [日期 format 主合同](../makeui/references/date-format-contract.md)。Canvas renderer 与宿主表单／详情复用既有日期适配；仅未提供 format 时才用宿主／平台已明确记录的统一默认，不发明默认值，不覆盖已配置 format。不支持已配置格式时报告能力缺口，不能默认分钟。展示格式不决定字段类型或提交形状，隐藏秒仍须保留；具体接线见字段展示与编辑参考。
+
+Number／Currency／Percent 的展示必须优先消费各自数值元数据，读取 [数值展示主合同](../makeui/references/numeric-display-contract.md)。`0` 与 `false` 是有效配置；分组开关必须实际生效，位数上限不等于固定补零。renderer 与宿主字段适配共享这套语义，展示符号和分隔符不进入业务值；具体交接见字段展示与编辑参考。
+
+相关前端展示交接以 makeui 0.4.104 为配套基线，核对当前安装是否包含日期、数值合同及对应验收工具。需要补齐时，沿用同一通道和安装范围。资源缺失时仅暂停依赖它的交接并指出缺少的 makeui 文件。非 Make 表格不要求为此安装 UI Skill 或更改角色。
 
 明确纳入 Canvas 主题同步时，读取 [公共组件语义主题](../makeui/references/public-component-theme.md)，由宿主唯一适配层将固定方案转为公开 `ITableStyle`，沿原 `updateProps({style})` 更新，不销毁表格或按风格 ID 写分支。已核验正式 `@qfei-design/canvas-table@1.3.5` 的语义主题字段和 `CANVAS_TABLE_THEME_CONTRACT`；新主题接入使用此基线，旧项目未要求升级时保留锁版与原兼容路径。保留旧接口默认外观、业务行色优先级、选择／滚动／编辑，未解析 CSS 颜色须在宿主边界求值；不以普通 CSS 覆盖 Canvas 绘制，也不把 PC 表格布局带入手机。
 
