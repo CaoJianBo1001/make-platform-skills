@@ -56,6 +56,30 @@ npx skills update -g
 
 `npx skills update` 只更新已安装的 Skill；安装仓库新增的 Skill 或切换分支时，使用 `makecli skills update` 或上述 `npx skills add`。
 
+### 字段展示合同的配套升级
+
+Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用以下配套基线（以目标通道实际发布为准）：
+
+| Skill | 当前源码版本 |
+| --- | --- |
+| makeui | `0.4.104` |
+| makedsl | `0.2.18` |
+| canvas-table-integration | `0.1.30` |
+
+先核对当前通道、角色及安装范围。配套三份应来自同一仓库和通道。修复尚未发布到目标通道时，升级命令不能获取该版本。
+
+原先通过 makecli 在默认 Agent 范围全局安装时，按名安装三份，沿用当前通道且不修改角色。
+
+```bash
+makecli skills install makeui makedsl canvas-table-integration
+```
+
+`makecli skills update` 按角色同步，未设角色时全量同步平台 Skill，`role=user` 时只同步 `makecli`。使用 `role=user` 的用户确实需要前端展示交接时，按实际范围显式安装这三份，保留现有角色。
+
+特定 Agent 或项目级安装时，沿用原 `npx skills add` 命令的仓库／分支和 `--agent` 列表，将筛选设为 `--skill makeui makedsl canvas-table-integration`。全局安装沿用 `--global`，项目级安装省略 `--global`。
+
+安装后核对三份 Skill 的版本及来源，检查 makeui 的 `references/date-format-contract.md`、`references/numeric-display-contract.md` 及两套对应的 `scripts/*-field-acceptance.mjs` 和同名 `.d.mts` 均可读。资源缺失时仅暂停依赖它的前端展示交接，纯 DSL 建模和非 Make 表格工作可以继续。源仓库运行 `node --test scripts/test-field-contract-upgrade-installation.mjs` 验证隔离混装、完整配套及验收工具缺失。
+
 ### 维护流程
 
 候选修改进入 `beta`，通过仓库的 metadata lint、契约测试及实际 Agent 任务验证后，再将已验证内容合入 `main`。两个分支遵循相同的 Skill 命名与目录约定，beta 可先加入候选 Skill。
@@ -245,9 +269,7 @@ npx skills update makecli
 指导如何生成 dsl 文件
 
 #### 升级 skill
-```bash
-npx skills update makedsl
-```
+涉及日期或数值的前端展示交接时，按 [配套升级](#字段展示合同的配套升级) 更新并核验资源；纯建模沿用原安装范围。
 
 **使用场景**
 - 根据业务的需求生成服务要求的 dsl 文件
@@ -256,9 +278,7 @@ npx skills update makedsl
 指导如何在消费侧项目中接入 `@qfei-design/canvas-table`
 
 #### 升级 skill
-```bash
-npx skills update canvas-table-integration
-```
+Make 字段展示或编辑按 [配套升级](#字段展示合同的配套升级) 更新并核验资源；非 Make 表格沿用原安装范围。
 
 **使用场景**
 - 在页面里接入 `@qfei-design/canvas-table`
@@ -298,13 +318,15 @@ npx skills update make-app-actions
 
 ### makeui
 
+Number／Currency／Percent 必须按precision、decimalPlaces、symbol和useGrouping展示，有效0／false不得被默认覆盖，百分比不隐式乘除100。按 [数值展示合同与验收](skills/makeui/references/numeric-display-contract.md) 将固定观测工具接入宿主真实展示、原值、请求和回读测试；显式选择宿主已有排版的profile，不能用样例baseline覆盖已有本地化格式。数值上限与补零策略分开，不改变既有接口类型。源仓库维护执行 `node --test scripts/test-numeric-field-acceptance.mjs scripts/test-numeric-display-guidance-contract.mjs scripts/test-numeric-display-handoffs.mjs`，同样由现有CI根契约循环发现。
+
+Date／DateTime 的展示必须按字段元数据 `field.properties.format`，仅未配置时才使用项目统一默认值。表单、详情、手机和单元格遵守同一份 [日期格式合同与秒级验收](skills/makeui/references/date-format-contract.md)；复制随附语义断言到宿主已有测试并验证真实控件、交互后且外层保存前的表单值、保存载荷及回读，取消不得污染待保存值。Date固定样例兼容规范化及字段格式的DISPLAY回读，DateTime仍检查完整原值。源仓库维护时执行 `node --test scripts/test-date-field-acceptance.mjs scripts/test-date-format-guidance-contract.mjs scripts/test-date-format-handoffs.mjs`，这些脚本已由现有CI的 `scripts/test-*.mjs` 循环发现；不新增时间精度或包依赖。
+
 维护宿主组合示例时，源仓库运行 `node scripts/test-makeui-record-page-patterns.mjs --dependencies=<隔离测试node_modules>`、`node scripts/test-makeui-record-search.mjs --dependencies=<隔离测试node_modules>`、`node scripts/test-makeui-generated-page-acceptance.mjs --dependencies=<隔离测试node_modules>`、`node scripts/test-host-mobile-record-value.mjs --dependencies=<隔离测试node_modules>` 和 `node scripts/test-makeui-field-label-association.mjs --dependencies=<隔离测试node_modules>`；依赖矩阵由 CI 中的 record-page 步骤提供。五者支持 `--skill=<实际makeui目录>` 验证安装版与独立复制，覆盖搜索时序与Lookup键盘草稿等真实交互。默认无外部依赖的契约循环不代替该真实组件／DOM 步骤。生成 App 使用随包 [宿主指引](skills/makeui/references/record-page-patterns.md) 和复制到本项目的验收工具，不依赖仓库根 scripts。
 指导生成或修改 Make App 前端 UI，覆盖桌面/移动页面布局、App Shell、列表页、工作台、底部导航、任务页、选择抽屉、抽屉表单、详情页和响应式样式。
 
 #### 升级 skill
-```bash
-npx skills update makeui
-```
+日期、数值展示合同按 [配套升级](#字段展示合同的配套升级) 与实际消费者一起更新，保留当前通道和安装范围。
 
 **使用场景**
 - 生成或调整 Make App 前端页面

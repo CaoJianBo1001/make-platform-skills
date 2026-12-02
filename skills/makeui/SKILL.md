@@ -2,10 +2,14 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.99
+  version: 0.4.104
 ---
 
 # makeui
+
+涉及 Number／Currency／Percent 字段时，读取 [数值展示合同与验收](references/numeric-display-contract.md)。按元数据应用 precision、decimalPlaces、symbol 和 useGrouping，保留 0／false，百分数沿用直接尺度。小数位上限与固定补零分别处理。按宿主已确认的排版验收同值不同小数位上限的展示。默认拒写场景要通过实际编辑入口验证超限输入阻止保存。已有明确舍入合同的宿主另验提交前显示归一值，并核对实际保存和回读。
+
+涉及 Date／DateTime 展示或编辑时，必须读取 [日期格式合同与秒级验收](references/date-format-contract.md)：字段 `field.properties.format` 优先，只有未提供时才使用项目统一默认值；控件、列表、详情、手机和单元格都要实际接线，保留已有非零秒。随附语义断言必须观测交互后、外层保存前的真实表单值，取消不得污染待保存值；不能以默认分钟样例、仅传 props 或 Skill 自测代替验收。
 
 用户明确需要业务草稿，或任务涉及字段固定默认值时，读取 [草稿与默认值交互](references/record-drafts-and-defaults.md)。未要求草稿时不添加按钮、状态字段或功能选项；默认值可独立使用。数据资格及写入合同由 `make-app-service` 主责。
 

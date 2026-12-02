@@ -103,6 +103,8 @@ if (body) await updateExistingRecord({ entityKey, recordID, body });
 
 ### 文本与数值
 
+数值展示必须遵守 [数值展示合同与验收](numeric-display-contract.md)：手机与桌面消费相同的precision／decimalPlaces、货币符号和分组开关，保留有效0／false；百分数不隐式乘除100。输入期间沿用原受控原文，不为展示强制补零或改写提交值，实际卡片、详情和表单均须验收。
+
 - `Text`、`URL`：占满右侧值槽位的受控输入；触控高度至少 44px，不改成跨越标签的全行输入。
 - `TextArea`：在右侧值槽位显示，默认两行，按内容自动增长；不得沿用桌面默认四行或强制全宽上下结构。
 - `Number`、`Currency`、`Percent`：手机端使用无步幅调节按钮的普通文本输入并设置 `inputMode="decimal"`；桌面可保留数字控件。货币符号紧邻数值文本，符号与数值作为整体靠右，不把符号留在铺满值槽的输入框左侧。沿用共享 raw-text 和精度校验 helper，校验通过后才转成提交数值；符号和分组仅用于显示，不改变提交值。
@@ -111,7 +113,30 @@ if (body) await updateExistingRecord({ entityKey, recordID, body });
 
 ### 日期与时间
 
+所有日期展示先遵守 [日期格式合同与秒级验收](date-format-contract.md)。Date／DateTime 必须消费字段 `format`，只有未配置时才使用项目统一默认值；手机列表、只读详情和实际选择器采用同一语义，不得因手机控件默认分钟而覆盖已有配置。下文分钟示例仅是已有宿主展示兼容，不新增 DSL 格式。
+
 手机端不得直接复用 desktop DatePicker、RangePicker、Select 等桌面弹出控件并只修改宽度，也不得把原生日期输入或原生 `select` 作为平台默认。使用包 `/pickers` 公共入口的 `MobileDateField`、`MobileDateRangeField`，并保持 host-form controlled contract；包内默认控件须符合冻结视觉基线，提供 5 行 × 48px 滚轮、居中选择带与渐隐吸附，以及单月范围日历。组件在 Sheet 中维护草稿，点击“确定”后提交一次；取消或关闭不写回。宿主须显式转换 schema 值，不得把组件展示值直接作为 API 值。
+
+#### 当前正式基线的格式能力
+
+当前核验的正式 `0.1.16` 中，`MobileDateField` 和 `MobileDateTimeField` 的公开接口没有 `format` 参数。`withTime` 和 `seconds` 只控制时间／秒列及相应文字精度，不代表字段 `format` 已支持；触发器的日期部分固定使用 `yyyy-MM-dd`。开启秒列不会改变分隔符或月份补零规则。
+
+| 字段／场景 | 字段格式 | 正式 0.1.16 的触发器能力 |
+| --- | --- | --- |
+| Date | `yyyy-MM-dd` | 支持横线日期，使用日期三列滚轮。 |
+| Date | `yyyy/MM/dd` | package blocker：实际显示为横线，不能满足斜杠格式。 |
+| Date | `yyyy-M-dd` | package blocker：月份固定补零，例如应为 `2026-2-27`，实际为 `2026-02-27`。 |
+| Date | `yyyy/M/dd` | package blocker：无法使用斜杠或取消月份补零，例如应为 `2026/2/27`，实际为 `2026-02-27`。 |
+| DateTime | `yyyy-MM-dd HH:mm:ss` | 支持；`MobileDateField` 传 `withTime={true}`、`seconds={true}`，或 `MobileDateTimeField` 传 `seconds={true}`。 |
+| DateTime | `yyyy/MM/dd HH:mm:ss` | package blocker：即使开启秒列，实际日期仍显示为横线。 |
+| 已有宿主分钟兼容 | `yyyy-MM-dd HH:mm` | 仅已有宿主兼容路径使用 `seconds={false}`，完整原值和隐藏非零秒仍须保留。 |
+| 已有宿主分钟兼容 | `yyyy/MM/dd HH:mm` | package blocker：关闭秒列也不能显示斜杠；不据此新增 DSL 格式。 |
+
+遇到上述缺口，仅暂停依赖该不支持格式的字段编辑适配及提交，保留受控原值和已确认草稿，并明确报告该字段的 package blocker。手机列表和只读详情继续通过宿主已有 display adapter 按字段 `format` 展示，不因编辑器缺口停止只读展示。保留统一手机控件及底部 Sheet；不得复制组件、覆盖私有 class 或改用桌面控件绕过限制。
+
+安装产物检查先复用 [手机表面门禁](../scripts/verify-mobile-package-surface.mjs) 及 [安装指导](mobile-defaults.md#包接入与边界)，表面门禁通过不代表字段 `format` 已生效。再按 [日期格式验收](date-format-contract.md) 复制 [date-field-acceptance.mjs](../scripts/date-field-acceptance.mjs) 及相邻声明，从真实日期触发器、列表和详情分别读取文字并检查；同时验证确认／取消、完整原值及保存请求。正式 0.1.16 在斜杠或月份不补零格式下渲染的固定横线、补零文字应被显示断言拒绝并记录为能力受阻，不能把“已识别缺口”记为该字段交付通过。
+
+后续升级版本时，按目标 App 的实际安装产物公开接口和真实字段行为重新验证上述格式，核对包公开声明、实际显示、秒值保留和受控确认／取消；不能只凭版本号、秒列开关或源码候选宣称支持。
 
 - `Date` 使用年／月／日三列滚轮；列值联动，切换年月后把无效日期收敛到当月最后一天。
 - 宿主已声明的 `Time` 控件按其时间精度使用时／分或时／分／秒滚轮；不据此发明 `Make.Field.Time` Schema 类型。分钟步长只在 Schema 或业务合同明确时覆盖。
