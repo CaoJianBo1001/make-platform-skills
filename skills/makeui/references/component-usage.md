@@ -223,7 +223,11 @@ File fields are mode-sensitive. If the host exposes only `.../records/:recordID/
 
 ## Make field properties contract
 
+Number／Currency／Percent 的元数据展示必须遵守 [数值展示合同与验收](numeric-display-contract.md)。字段显式的 `precision`、`decimalPlaces`、`symbol`、`useGrouping` 优先，0／false不得被默认值覆盖，千分位开关不能因组件不支持而被忽略；百分号只用于展示，不缩放原始百分数。只有属性未提供时才沿用已有明确默认，小数位上限不等于强制补零。
+
 Generated Make UI must treat schema `field.properties` as behavior input, not passive documentation. Normalize the raw schema once at the metadata boundary and pass these properties through the shared field registry, form adapters, detail display adapter, CanvasTable handoff, and cell-editor handoff.
+
+Date／DateTime 的前端展示必须服从字段 `format`，优先于组件或宿主默认值。只有字段未提供 `format` 时才使用统一默认值；配置非法或控件不支持时明确反馈，不静默降级。按 [日期格式合同与秒级验收](date-format-contract.md) 将格式传到真实控件、共享只读适配器及表格 renderer／editor，并保留已有非零秒。展示格式与后端写入格式分别处理。
 
 | Field type | Property | Required UI behavior |
 | --- | --- | --- |
@@ -421,11 +425,11 @@ Default detail display by Make field type:
 | `Make.Field.ID`, `Make.Field.Text` | primitive or object with display keys | plain read-only text |
 | `Make.Field.TextArea` | long text | full-row text, preserved line breaks, safe wrapping |
 | `Make.Field.URL` | string or `{ href/url/value, label/name }` | safe clickable link when href is valid; otherwise text |
-| `Make.Field.Number` | number or numeric string | formatted number |
-| `Make.Field.Currency` | number or pure numeric string | formatted currency added by the frontend field-type display adapter, defaulting to the field/schema symbol or `￥` when absent |
-| `Make.Field.Percent` | number or pure numeric string | formatted percent text with `%` added by the frontend field-type display adapter |
-| `Make.Field.Date` | date-like value | `YYYY-MM-DD` or the host project date format |
-| `Make.Field.DateTime` | date-time-like value | `YYYY-MM-DD HH:mm` or the host project date-time format |
+| `Make.Field.Number` | number or numeric string | 按 `field.properties.precision` 和已确认展示策略格式化，0小数位生效，不强行固定两位 |
+| `Make.Field.Currency` | number or pure numeric string | 必须按 `decimalPlaces`、`symbol`、`useGrouping` 展示，仅未配置属性时沿用已有明确默认 |
+| `Make.Field.Percent` | number or pure numeric string | 按 `decimalPlaces` 展示并添加 `%`，保持直接百分数，不隐式乘除100 |
+| `Make.Field.Date` | date-like value | 必须按 `field.properties.format` 展示；仅未配置时使用项目统一日期默认值 |
+| `Make.Field.DateTime` | date-time-like value | 必须按 `field.properties.format` 展示；仅未配置时使用项目统一日期时间默认值，不固定到分钟 |
 | `Make.Field.DateRange` | `[begin, end]` or `{ begin, end }`, also accepting `start/from/to` aliases when the host already returns them | `YYYY-MM-DD 至 YYYY-MM-DD`; do not render raw JSON such as `{"begin":...,"end":...}` |
 | `Make.Field.SingleSelect` | Data/Workflow `[{ label, value }]` (normally one item); also existing raw scalar or `{ label, value }` inputs | normalize to the selected scalar `value` for the form; display metadata option label, then saved label, then value |
 | `Make.Field.MultiSelect` | array of raw values or option objects | labels/tags joined or wrapped in the project's detail tag style |

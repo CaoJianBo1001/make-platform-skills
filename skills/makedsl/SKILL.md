@@ -2,12 +2,18 @@
 name: makedsl
 description: Use when designing or generating Make platform DSL YAML — defining apps, entities, fields, relations, views, record schemas, fixed field defaults, or opt-in business drafts. Also triggered by requests like "建模", "建表", "加字段", "字段默认值", "保存草稿", "定义关联", or "生成 DSL". Does not deploy resources (use makecli), build frontend UI (makeui), implement Service/API code (make-app-service), handle auth (make-app-auth), runtime packaging (make-app-runtime), OCR integration (make-integration), or canvas-table behavior (use canvas-table-integration).
 metadata:
-  version: 0.2.15
+  version: 0.2.18
 ---
 
 # makedsl usage
 
 字段固定默认值使用 [字段顶层 defaultValue](references/FieldDesign.md#字段默认值--default-value)，与是否使用草稿无关。仅在用户明确需要业务草稿时，按 [按需草稿合同](../make-app-service/references/business-record-drafts.md) 建模项目保存状态字段，默认选择正常保存；无此需求不添加字段、按钮或草稿选项。`isDraft` 的单次校验语义见 [Data API](references/DataAPIDesign.md#record-草稿保存约定)，它不是持久化系统状态。
+
+Date/DateTime 的 `field.properties.format` 是必须保留给 UI 的展示／输入元数据，不决定字段类型或记录写入形状。仅未提供 format 时才沿用宿主／平台已明确记录的统一默认，不发明默认值，不覆盖已配置 format。元数据语义见 [FieldDesign](references/FieldDesign.md#datedatetime-format-元数据交接)，下游控件与秒保留交给 makeui 的 [日期 format 主合同](../makeui/references/date-format-contract.md)；本 Skill 不实现控件，也不扩大已有字段格式能力。
+
+Number／Currency／Percent 的既有属性语义见 [FieldDesign](references/FieldDesign.md#数字类字段小数位契约)，前端交接读取 makeui 的 [数值展示主合同](../makeui/references/numeric-display-contract.md)。最大位数不代表强制补零，`0`／`false` 等已提供的有效配置不能被默认值覆盖；本 Skill 只建模及保留已有元数据，不新增属性、数值接口或计算能力。
+
+相关前端展示交接以 makeui 0.4.104 为配套基线，核对当前安装是否包含日期、数值合同及对应验收工具。需要补齐时，沿用同一通道和安装范围。资源缺失时仅暂停依赖它的交接并指出缺少的 makeui 文件。纯建模不要求为此安装 UI Skill 或更改角色。
 
 Use this skill when you need to  design or generate dsl for make platform or make 开发平台.
 make platform 从 kubernetes 和 ansible 中借鉴了设计思路, 业务的模型通过 DSL 建模定义, 
