@@ -14,12 +14,68 @@
 
 ## 取得并核对资产
 
-1. 保留原 MakeDesign 方案 URL，按 [方案交接](component-usage.md#makedesign-branch) 读取渲染的 `#makeui-handoff`，以及同部署的 `designPackage`。读取完整 `choices`、`colors`、`metrics` 和旧 `controls.style`，不能只记住风格名称或主色。
-2. 方案包含 `foundation` 时，核对其 `contract`／`library` 和下载资产的 `contract`／`library` 分别为 `makeui-antd-foundation/v1`／`antd`；资源须属于方案的同一部署路径，不能因为域名相同就消费其他部署或其他环境的文件。该资源传输的是 makeui 同版资产，来源版本、完整文件集合、逐文件哈希与运行依赖一起核对，不把设计器副本当作另一份标准，也不混搭不同版本的源码。合同、来源、文件集合或依赖无法核实时停止消费该基座，说明缺口，不伪造成功。
-3. 旧部署没有 `foundation` 时，可以读取当前已加载 Skill 的 `assets/antd-foundation/`，使用完整同版目录。公开入口 `index.tsx` 会自动引入布局样式，复制时须保留它实际引用的 `components.tsx`、`app-shell.tsx`、`design-context.tsx`、主题／类型／CSS 及声明等全部相对依赖，以及 `foundation.json`，不能沿用旧的文件清单漏掉新增实现。先确认文件实际存在且来自同版安装；在项目 UI 配置中记为“已安装 Skill 资产”，不能描述成远端已交付新的基座。源仓库、安装副本和远端部署分别核对。
-4. `foundation.json` 是远端下载与旧部署回退共用的运行依赖合同：当前验证组合为 `antd 6.7.2`、直接依赖 `dayjs 1.11.20`、`lucide-react 1.47.0`，React／React DOM peer 为 `>=18.0.0`；还须检查宿主真实运行时及其他包的兼容性。这份资产使用 AntD 6 的公开 API，不能复制到 AntD 5 后假定相容，也不能擅自升级存量应用。
-5. 将已核对的源码与样式一起放入宿主自己的共享组件目录，并保持相对引用。宿主业务代码不得直接依赖某台电脑的 Skill 绝对路径。根据资产与实际官方包的依赖合同，在正确 UI workspace 声明 `antd`、React 和 `lucide-react` 等实际直接依赖；沿用宿主包管理器与锁文件，先通过运行时和 peer 兼容性门禁，不借机迁移运行时或安装第二套库。
-6. 旧 `makeui-controls/v1` 仍可读取与核对，供已有原型或明确采用该控件的存量项目使用；新项目不默认复制其 React Aria 控件，也不因其依赖清单自动安装 React Aria。仅使用旧方案主题不等于使用旧原型控件。
+1. 按 [方案导入与快照](design-plan.md) 取得已校验的完整 `snapshot`。新版宿主以当前已加载 Skill 的完整 `assets/antd-foundation/` 为基座，保留入口、类型、声明及样式的全部相对依赖，记录实际资产版本与来源。历史 App 沿用自己已固定的数据、资源和基座。源仓库、安装副本和远端部署分别核对。
+2. 把 `assets/design-plan/` 与 `assets/antd-foundation/` 按原相对位置复制到项目。把完整快照投影为 `currentDesign`，再传给根 `MakeDesignProvider`。无插图时调用 `toFoundationDesign(snapshot)`。项目接线始终传完整快照，使插图从项目已固定的本地资源读取。有插图的 Vite 客户端按下方 [Vite 插图接线](#vite-插图接线)取得项目静态资源路径。其他宿主通过自己的静态资源机制解析 `snapshot.localAssets.illustration.path`，将项目内可请求的路径作为第二个参数传入。同一已排序区域内，用项目已有业务视图与真实控件实现 `renderItem`。业务 Controller 位于区域层之外。
+3. `foundation.json` 固定运行依赖。当前验证组合为 `antd 6.7.2`、`dayjs 1.11.20`、`lucide-react 1.47.0`，React／React DOM peer 为 `>=18.0.0`。核对宿主真实运行时及其他包的兼容性，通过现有依赖门禁后再复制同版源码与 CSS。沿用项目的依赖与包管理方式。
+4. 已接入 `makeui-controls/v1` 的存量项目继续使用自己已固定的本地资产。统一导入器接收当前 MakeDesign 方案链接。新应用使用所选组件库及当前 Skill 同版基座。
+
+### Vite 插图接线
+
+#### Vite 6 及以上
+
+在快照旁的接线文件中静态导入已固定的插图。用实际的 `snapshot.localAssets.illustration.path` 替换示例的文件路径，保留 `?no-inline`。Vite 为这一个资源输出独立文件，路径包含项目的部署基径。相对基径下，构建结果可能给出完整的同源 URL，此时在宿主校验来源后给基座传项目路径。
+
+<!-- makeui-vite-illustration-example -->
+```js
+import snapshot from './snapshot.json';
+import illustrationUrl from './design-assets/<sha256>.png?no-inline';
+import { toFoundationDesign } from './makeui/assets/design-plan/antd.mjs';
+
+const assetUrl = new URL(illustrationUrl, window.location.href);
+if (!['http:', 'https:'].includes(assetUrl.protocol) || assetUrl.origin !== window.location.origin) {
+  throw new Error('MakeDesign 插图必须使用项目本地静态资源地址');
+}
+const localPath = assetUrl.pathname + assetUrl.search + assetUrl.hash;
+const currentDesign = toFoundationDesign(snapshot, localPath);
+```
+
+项目更新方案时一并更新静态导入及对应图片。
+
+#### Vite 5
+
+Vite 5 使用 `publicDir` 发布独立文件。保留快照旁的原图，并按 `snapshot.localAssets.illustration.path` 将同一字节复制到项目实际的 `publicDir`，默认是 `public/`。例如 `public/design-assets/<sha256>.png` 会按原路径复制到 `dist/design-assets/<sha256>.png`。已自定义 `publicDir` 或 `outDir` 时使用项目现有设置。此路径要求启用公开目录复制。
+
+常规配置读取 `import.meta.env.BASE_URL`，支持 `/`、`/console/app`、`/console/app/` 和同源完整 HTTP(S) URL，统一按部署目录解析图片地址。使用 `base: './'` 或 `base: ''` 时，在构建环境中通过 `VITE_APP_ASSET_BASE` 提供实际部署路径。若项目自定义了 Vite 的 `envPrefix`，将示例变量换成项目已公开的配置项。使用相对基径和 history 路由时，宿主还须保证刷新嵌套路径后能加载应用入口脚本。
+
+<!-- makeui-vite5-illustration-example -->
+```js
+import snapshot from './snapshot.json';
+import { toFoundationDesign } from './makeui/assets/design-plan/antd.mjs';
+
+const viteBase = import.meta.env.BASE_URL;
+const deployBase = viteBase === './' || viteBase === ''
+  ? import.meta.env.VITE_APP_ASSET_BASE
+  : viteBase;
+if (typeof deployBase !== 'string' || !/^(?:\/(?!\/)|https?:\/\/[^/\s])/i.test(deployBase)
+    || /[?#\\\t\r\n]/.test(deployBase)) {
+  throw new Error('MakeDesign 插图需要同源部署路径');
+}
+const origin = window.location.origin;
+const deployUrl = new URL(deployBase, origin);
+if (deployUrl.origin !== origin || deployUrl.username || deployUrl.password) {
+  throw new Error('MakeDesign 插图需要同源部署路径');
+}
+if (!deployUrl.pathname.endsWith('/')) deployUrl.pathname += '/';
+const assetUrl = new URL(snapshot.localAssets.illustration.path, deployUrl);
+if (assetUrl.origin !== origin) {
+  throw new Error('MakeDesign 插图必须使用项目本地静态资源地址');
+}
+const currentDesign = toFoundationDesign(snapshot, assetUrl.pathname);
+```
+
+项目更新方案时一并复制新快照引用的图片，并保留仍用于回退的文件。
+
+两个版本的接线均将 `currentDesign` 传给根 Provider。执行宿主生产构建，核对实际部署基径及嵌套路由，确认官网断开时仍可加载同源图片，且构建输出的图片内容匹配项目固定的摘要。
 
 ## 公开接入面
 
@@ -27,6 +83,7 @@
 | --- | --- |
 | `MakeDesignProvider` | 根层传入当前完整 `design` 与 `children`，统一提供主题、基座变量与方案上下文；没有 MakeDesign 方案时可省略 `design`，使用相容默认主题。页面和弹层都消费同一上下文，不按设计 ID 重建 Provider。 |
 | `MakeAppShell` | 使用 `brand`、`title`、`headerEnd`、`navigation`、`primaryNavigation` 和 `children` 插槽组合宿主已有品牌、标题、身份、已授权导航和业务页面；默认继承根 Provider。独立的 `design` 覆盖只能来自同一当前方案，不引用旧常量。 |
+| `MakeFrameworkRegions` | 将完整方案的 `layout.framework` 绑定到桌面／平板的业务视图和实际组件，继承根 Provider。只有宿主已绑定所需业务视图与实际控件时，才在宿主清单声明 `framework-regions`。用 `renderItem` 提供视图与控件，`unframedViews` 指定无框架时复用的业务视图及顺序。独立历史页面可继续用 `children` 回退。 |
 | `MakeRecordSurface` | 传 `mode`（`create`／`edit`／`detail`）、`open`、`title`、可选 `status`／`actions`、`onClose` 与内容；默认继承根 Provider 的当前方案，无需在每处重复传设计数据。新建／编辑默认 60%，普通详情才消费显式的 page／drawer／wide-drawer。独立详情页面的 URL 与返回动作仍由宿主路由负责。 |
 | `MakeFormLayout` | 组合官方 Form，使用其 `form`、`initialValues`、`onFinish` 等公开能力；不另造一份表单值、校验或 touched 状态。 |
 | `MakeFormItem` | 在官方 `Form.Item` 上统一标签、必填、错误与控件槽；`fieldType` 连接 Make 字段图标，`wide` 表示跨列，`name`、`rules` 等仍为官方字段合同。`null`／`undefined`／`false`／空字符串标签保持官方无标签语义，不生成标签或图标；数字 `0` 及正常文字／ReactNode 标签保留。 |
@@ -35,8 +92,8 @@
 | `MakeStatusTag`／`MakeTabs` | 透传官方 TagProps／TabsProps，分别按当前组件语言的 status／tabs 规则选择公开 variant／type；状态语义、已选页签与内容由宿主及原公共包负责，不重写业务状态映射。 |
 | `toAntdTokens`／`toMakeDesignVariables`／`toMakeMobileTheme` | 纯映射设计数据，不安装依赖、不请求候选或写入业务数据；手机映射仅在实际移动包支持公开主题 Provider 后接入，见 [手机主题](mobile-theme.md)。 |
 | `resolveRecordSurface` | 按设计数据与 `mode` 解析展示选择；只解析展示，不导航、不控制业务请求。 |
-| `resolveAppPresentation` | 返回已生效的 navigation mode／widths、surface、presentationId、componentSuite、secondaryCards、illustration，以及 `applicability`／`fallbacks`；宿主据此核对作用范围和回退，不能只看一个风格 ID。 |
-| `resolveTypography` | 返回实际生效的业务文字 `roles`、`tracking`、逐角色 `sources` 与 `fallbacks`；旧交接缺少角色时记录官方／Make 或既有明确值的来源，不把一个展示标题字号套给所有文字。 |
+| `resolveAppPresentation` | 返回实际导航、表面、视觉、组件外观、概览、次级卡片和插图，以及 `applicability`／`fallbacks`。宿主据此核对方案作用范围。 |
+| `resolveTypography` | 返回实际生效的业务文字 `roles`、`tracking`、逐角色 `sources` 与 `fallbacks`；项目设计输入缺少角色时记录官方／Make 或既有明确值的来源，不把一个展示标题字号套给所有文字。 |
 | `useMakeDesign()` | 获取根 Provider 的当前方案，下级 Shell、Surface 和业务展示不得继续导入初始方案旧常量；从同一输入解析主题、结构及可用元数据。 |
 
 表单骨架完整示意：
@@ -70,7 +127,7 @@
 </MakeRecordSurface>
 ```
 
-变量来自宿主原详情 Controller 和字段展示适配器，不新增请求或授权逻辑。根 `design` 保留 `choices.detailOpening` 与 `layout.structure.widths`，不能只传调色板，也不在详情外再包一层固定宽度 Drawer；否则会绕过所选容器。page 选择还须接回宿主路由与返回动作。按 [详情方案验收](record-detail-acceptance.md) 以原始固定方案为期望测量真实页面，不从实际 props 反推一份期望方案。
+变量来自宿主原详情 Controller 和字段展示适配器。表单和普通详情复用本页接线已准备的 `currentDesign`，由根 Provider 统一下发。普通详情模式读取 `choices.detailOpening`，比例读取 `layout.structure.detailWidths`，其来源为原方案的 `layout.detail.widths`。整页详情接入宿主路由和返回动作。按 [详情方案验收](record-detail-acceptance.md) 以原始固定方案为期望，测量实际容器和宽度。
 
 ## 当前方案与展示解析
 
@@ -82,24 +139,51 @@
 
 服务端检查只覆盖无 DOM 的静态页面导出，不能将其报告为 SSR hydration 的状态保留验收。已有 SSR 宿主接入前须单独验证 hydration、挂载次数与状态交接，不直接沿用 Vite 客户端结论。
 
+### 框架区域与表单状态
+
+按投影后的 `currentDesign.layout.framework.settings` 读取放置、顺序、间距和圆角，绑定宿主的 `summary`、`records`、`detail` 视图。组件 ID 仅映射到现有、已授权的控件，不能用示例数据填补未绑定的区域。同一控件 ID 可在不同区域各自呈现；三个业务视图各只放置一次。保留 `MakeFrameworkRegions` 实例和业务视图类型、业务 key；区域 ID 用于布局，不用于生成记录或视图 key。
+
+```tsx
+function ObjectPage({ currentDesign }: Props) {
+  const controller = useObjectPageController()
+  return <MakeDesignProvider design={currentDesign}>
+    <MakeFrameworkRegions unframedViews={['summary', 'records', 'detail']} renderItem={(id, region) => {
+      if (id === 'records') return <RecordsView controller={controller} />
+      if (id === 'detail') return <EditableDetailView controller={controller} />
+      if (id === 'summary') return <ExistingSummaryView controller={controller} />
+      return renderExistingComponent(id, region, controller)
+    }} />
+  </MakeDesignProvider>
+}
+```
+
+由区域外的 Controller 管理查询、选中记录、受控草稿、权限、请求和保存。客户端基座保留同一 `renderItem` 业务视图实例，按选定方式移动并消费目标区域主题。验收至少录入一条草稿，检查无框架到有框架的迁移，以及详情在主区、辅助区之间来回移动，核对记录、查询、焦点、草稿和实际表单提交。使用独立 `children` 页面的宿主需先迁入共享视图接线，才能让该页面的业务视图跨框架保活。静态导出按区域顺序直接呈现原内容，服务端 hydration 仍须按宿主单独验证。
+
+区域圆角覆盖 AntD 全局及适用控件的基础圆角、弹层圆角和各尺寸圆角。小尺寸、极小尺寸和外缘圆角由 AntD 官方默认算法按区域基础圆角派生。区域沿最近的宿主 `ConfigProvider` 继承主题算法、动效、字号和控件高度。启用、切换和移除圆角时，同时核对各尺寸圆角、原输入节点、草稿、焦点以及宿主主题值。
+
+已有摘要通过 `resolveAppPresentation(useMakeDesign()).overview` 读取 `composition` 和 `cardLayout`。前者用于卡片、条带、清单或首项突出的排版，后者控制卡片形式。字段缺省时沿用宿主布局。应用到现有摘要容器并保持指标、权限、数据源和操作。验收使用同一份业务数据，对比两个方案的实际排列，并核对未设置概览样式时的页面。
+
 ### 导航解析优先级
 
 导航模式使用 `resolveAppPresentation` 的实际结果，不手工用旧的解析快照覆盖当前显式选择。解析顺序如下：
 
 | 优先级 | 模式来源 | 适用条件 |
 | --- | --- | --- |
-| 1 | `choices.navigation`，缺省时兼容 `layout.structure.navigation.id` | 非 `system` 的显式选择 |
-| 2 | `layout.structure.resolvedNavigation.mode` | 没有非 `system` 的显式选择 |
-| 3 | `layout.recipe.nav` | 前两项缺省 |
-| 4 | `single` | 上述均缺省，使用 Make 合同默认并记录回退来源 |
+| 1 | `layout.framework.id` | 方案明确选定受支持的框架时使用框架自身的导航 |
+| 2 | `choices.navigation`，缺省时兼容 `layout.structure.navigation.id` | 未选框架且存在非 `system` 的显式选择 |
+| 3 | `layout.structure.resolvedNavigation.mode` | 没有显式框架或导航 |
+| 4 | `layout.recipe.nav` | 前三项缺省 |
+| 5 | `single` | 上述均缺省，使用 Make 合同默认并记录回退来源 |
 
 导航宽度优先读取 `layout.structure.resolvedNavigation` 中对应的值，缺省时读取 `layout.structure.widths`；有效性检查及有来源的合同回退以解析结果为准，并核对返回的 `fallbacks`。system 的 rail／workspace 与显式 single／double 宽度不是同一组值：v1 中 rail／workspace 分别为 68／240px，显式 single 为 208px、double 为 64＋184px；这些用于区别当前合同，生成时仍读取本方案返回值，不写死成所有 App 的 CSS。
 
 ### 插槽与业务内容
 
+文档方案的标题、对齐和副标题开关可从 `currentDesign.choices.documentData` 取得，用于宿主已有文档容器。
+
 `illustrationSlot`／`secondaryCardsSlot` 仅填充宿主已有内容，不因交接包含插画或次级卡片元数据就新增指标、演示卡片或业务模块。
 
-- `illustrationSlot` 按当前插画选择及适用范围组合已有装饰区域；使用交接返回的同部署 `asset` 及其 `filter`，核对来源和完整性，不继续引用初始方案图片或另一份方案滤镜。
+- `illustrationSlot` 按当前插画选择及适用范围组合已有装饰区域。宿主使用经校验固定到项目的本地插图及当前方案的 `filter`，应用入口或嵌套路由都能脱离官网加载。
 - `secondaryCardsSlot` 的 `enabled=false` 或 `applicability=disabled` 表示不应用所选卡片装饰，不是业务可见性或权限开关。已有概览／统计内容继续展示，保留原指标、单位、语义状态、交互和 Controller；不因装饰开关隐藏或删除已有业务内容。关闭时参考预览可隐藏示例模块，目标项目不新增该模块；基座只撤除相应装饰。
 
 Shell 的 `data-makeui-navigation`、`data-makeui-surface`、`data-makeui-presentation` 以及 `data-makeui-slot`（当前 header-end／primary-navigation）是验收定位信号。必须同时核对真实可见位置、尺寸、样式与交互；属性或能力标记存在不证明布局和功能已实现。
@@ -117,7 +201,7 @@ Shell 的 `data-makeui-navigation`、`data-makeui-surface`、`data-makeui-presen
 - 包装官方控件的字段适配器也须接受并转发公开的 `style`／`className`，在内部使用组件公开的宽度属性填满值槽，例如 DatePicker／RangePicker 默认 `style={{ width: '100%', ...style }}`。基座能识别的官方直接子项与宿主包装器是不同接入形态；不能仅因外层已双列就假定包装后的日期、选择器宽度正确。真实浏览器同时检查字段槽和实际控件边界，不用额外的全局样式或修改组件库私有节点补救。
 - DatePicker／RangePicker 的官方值与后端日期、时间精度、`{begin,end}`、Schema 上下限之间的转换仍归宿主字段适配器。基座不提供日期转换器，不以主题转换改变业务值类型，不把值范围和 Schema 范围混用。
 - 新建／编辑默认使用纵向标签的双列网格；按所属容器的实际可用宽度和控件复杂度适配列数，长文本、Lookup、附件等按桌面字段合同跨列，控件填满值槽。详情使用紧凑标签／值行与统一分隔；长值可换行但不挤出容器。字段标签、表头和已有字段选择器遵循同一 Make 类型及图标规范，桌面规则不覆盖冻结手机字段行。
-- 只有普通详情的显式 surface 选择覆盖默认详情容器；不把详情的 560／960px 宽度套给新建／编辑，不更改审批任务、分析汇总或手机全屏任务合同。
+- 普通详情显式选择标准／大抽屉时，使用方案百分比和 Drawer 根容器宽度。根容器窄于 768px 时铺满。系统默认、新建／编辑、审批任务、分析汇总和手机任务各自沿用平台合同。
 
 ## 验收
 

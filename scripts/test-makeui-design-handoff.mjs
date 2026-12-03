@@ -45,7 +45,7 @@ const assertOpeningContract = ({ entry, readme, usage }) => {
   const handoff = usage.split('\n').find((line) => line.startsWith('- 使用 MakeDesign →')) ?? '';
   assert.match(handoff, /immediately perform both actions in the same handoff/);
   assert.match(handoff, /visible, focused tab[^.]*send a clickable link[^.]*including when opening succeeds/);
-  assert.match(handoff, /choose a style[^.]*复制方案链接[^.]*paste the URL back into this conversation/);
+  assert.match(handoff, /choose a style[^.]*保存方案[^.]*复制方案链接[^.]*paste the URL back into this conversation/);
   assert.match(handoff, /Verify the target URL and visible style-gallery content before reporting that the page is open/);
   assert.match(handoff, /If the tab is blank or hidden, recover the navigation or bring it into view/);
   assert.match(handoff, /If browser control is unavailable or opening fails, explain the opening problem in the same message with the clickable link and instructions/);
@@ -84,14 +84,87 @@ for (const [name, check, key, before, after] of [
   });
 }
 
-test('the documented browser handoff uses the chosen entry, view, output and compatible control contract', () => {
+test('the documented handoff accepts current-site and versioned links through their exact entry points', () => {
   assert.equal(design.match(/\[MakeDesign\]\(([^)]+)\)/)?.[1], 'https://make.qfei.cn/design/');
   assert.match(design, /PRD\/DSL[\s\S]*复制方案链接/);
-  assert.match(design, /query intact[^\n]*fragment with `#makeui`/);
-  assert.match(design, /rendered JSON in `#makeui-handoff`/);
-  assert.match(design, /Keep the original origin of a valid returned plan, including a Test plan/);
-  assert.match(design, /`controls\.asset`[^\n]*`controls\.contract`[^\n]*`asset\.contract`[^\n]*`makeui-controls\/v1`/);
-  assert.match(design, /gallery link[^\n]*newly copied plan link[^\n]*branch pending/i);
+  assert.match(design, /原来源[^\n]*正式站[^\n]*测试站/);
+  assert.match(design, /方案导入与快照/);
+  const reference = read(references + 'design-plan.md');
+  assert.match(reference, /用户只需回传链接/);
+  const quickStart = documents.entry.split('\n').find(line => line.startsWith('1. For every new Make App,'));
+  assert.match(quickStart, /according to its format[^.]*plan importer/);
+  assert.doesNotMatch(quickStart, /mdv=2/);
+  assert.doesNotMatch(documents.readme, /回传[^\n]*mdv=2/);
+  assert.match(reference, /\?mdv=2#plan=<base64url>/);
+  assert.match(reference, /\?s=…[^\n]*\?mdv=1&ds=…/);
+  assert.match(reference, /\x60#makeui\x60[^\n]*\x60#makeui-handoff\x60/);
+  assert.match(reference, /"<用户复制的方案链接>" --output "<项目内快照路径>"/);
+  assert.match(reference, /--legacy-handoff "<临时交接 JSON 路径>"/);
+  assert.match(reference, /完整链接[^\n]*不写入项目/);
+  for (const source of [design, reference, documents.entry, documents.readme,
+    read(references + 'public-component-theme.md'), read(references + 'record-detail-acceptance.md'),
+    read(references + 'page-design-quality.md')]) {
+    assert.doesNotMatch(source, /URL 参数可以传 \`-\`|下载方案文件|view=agent|保存(?:用户复制的完整|原)方案\s*(?:URL|链接)/);
+  }
+});
+
+test('import failure guidance covers invalid host manifests and non-image responses', () => {
+  const reference = read(references + 'design-plan.md');
+  assert.match(reference, /宿主能力清单[^\n]*未知字段[^\n]*保留[^\n]*原快照/);
+  assert.match(reference, /HTTP 200[^\n]*HTML[^\n]*保留原有快照/);
+});
+
+test('theme examples project the same fixed snapshot before invoking desktop and mobile consumers', () => {
+  const shared = read('../skills/makeui/assets/public-theme/README.md');
+  const mobile = read(references + 'mobile-theme.md');
+  const detail = read(references + 'record-detail-acceptance.md');
+  assert.match(shared, /antd-foundation\/types\.ts/);
+  assert.match(shared, /import \{toFoundationDesign\} from '.+design-plan\/antd\.mjs'/);
+  assert.match(shared, /const currentDesign = toFoundationDesign\(snapshot, illustrationUrl\);/);
+  assert.match(shared, /updateProjectTheme\(\{\s*design: currentDesign,/);
+  assert.doesNotMatch(shared, /保存原交接数据、URL/);
+  assert.match(mobile, /const currentDesign = toFoundationDesign\(snapshot, illustrationUrl\);/);
+  assert.match(mobile, /toMobileBrandTheme\(toMakeMobileTheme\(currentDesign\)\)/);
+  const publicTheme = read(references + 'public-component-theme.md');
+  for (const source of [shared, mobile, detail, publicTheme]) {
+    assert.match(source, /antd-foundation\.md#vite-插图接线/);
+  }
+  assert.match(detail, /currentDesign[^\n]*MakeDesignProvider/);
+});
+
+test('legacy intake documents published defaults and rejects a differently configured handoff', () => {
+  const reference = read(references + 'design-plan.md');
+  assert.match(reference, /发布版[^\n]*还原[^\n]*缺省选项[^\n]*交接/);
+  assert.match(reference, /默认链接[^\n]*非默认交接[^\n]*拒绝/);
+});
+
+test('the browser gate verifies that content and geometry belong to one actual detail container', () => {
+  const reference = read(references + 'record-detail-acceptance.md');
+  assert.match(reference, /待验详情和正文[^\n]*同一个实际详情容器/);
+  assert.match(reference, /实际详情容器[^\n]*连续四帧几何稳定/);
+  assert.match(reference, /嵌套[^\n]*正文[^\n]*失败/);
+  assert.match(reference, /Shadow DOM[^\n]*slot/);
+  assert.match(reference, /祖先变化[^\n]*重新计算稳定帧/);
+});
+
+test('illustrated snapshot updates preserve their relative asset closure and previous revision', () => {
+  const reference = read(references + 'design-plan.md');
+  assert.match(reference, /快照同目录[^\n]*候选 JSON/);
+  assert.match(reference, /design-assets\/[^\n]*旧快照[^\n]*回退/);
+});
+
+test('AntD guidance distinguishes the complete project snapshot from projected presentation data', () => {
+  assert.match(documents.foundation, /已校验的完整 \`snapshot\`/);
+  assert.match(documents.foundation, /\`currentDesign\.choices\.documentData\`/);
+  assert.match(documents.foundation, /\`currentDesign\.layout\.framework\.settings\`/);
+  assert.match(documents.foundation, /\`snapshot\.localAssets\.illustration\.path\`/);
+});
+
+test('ordinary-detail acceptance requires evidence of the rendered operation at equal widths', () => {
+  const reference = read(references + 'record-detail-acceptance.md');
+  assert.match(reference, /\`makeui-record-mode-detail\`/);
+  assert.match(reference, /同宽[^\n]*拒绝/);
+  assert.match(reference, /实际[^\n]*Controller[^\n]*期望/);
 });
 
 test('desktop field mappings distinguish dates, times, ranges, scalar and multiple choices', () => {
@@ -109,17 +182,18 @@ const assertFoundationContract = ({ entry, readme, usage, drawer, foundation }) 
   assert.match(usage, /MakeDesign 分支默认使用 Ant Design[^\n]*告知用户[^\n]*不增加新的必答问题/);
   assert.match(usage, /已明确指定 Arco Design、shadcn\/ui 或其他兼容 React 库时保留该选择/);
   assert.match(usage, /不再默认复制 React Aria 的 `fields\.tsx`\/`fields\.css`/);
-  assert.match(usage, /`foundation\.contract`[^\n]*`makeui-antd-foundation\/v1`[^\n]*`foundation\.library`[^\n]*`antd`/);
-  assert.match(usage, /缺少 `foundation`[^\n]*已安装 Skill 的同版资产[^\n]*不能声称远端已提供新基座资产/);
+  assert.match(usage, /已加载 Skill 的同版基座[^\n]*官网下载实现/);
+  assert.match(usage, /已加载 Skill 的同版基座[^\n]*不能声称远端已提供新基座资产/);
   assert.match(usage, /不因为缺少 AntD 基座而安装 AntD、复制 AntD 组件或混入 React Aria/);
   assert.match(entry, /MakeDesign 不是绕过 Form、Detail 和字段图标合同的另一条生成路径/);
   assert.match(entry, /\]\(references\/antd-foundation\.md\)/);
   assert.match(drawer, /无论视觉来源是 MakeDesign 还是组件库默认主题，都使用同一套表单与详情骨架/);
-  assert.match(drawer, /详情选择不得把 `560px` 或 `960px` 套到新建\/编辑/);
+  assert.match(drawer, /详情选择只控制普通记录详情/);
+  assert.match(usage, /layout\.detail\.widths\.drawer[^\n]+50%／88%[^\n]+768px/);
   assert.match(drawer, /标签、必填、字段图标、帮助与错误槽由同一个字段包装层负责/);
   assert.match(readme, /视觉来源与唯一组件基座分开[^\n]*MakeDesign 默认使用 Ant Design/);
   assert.match(foundation, /`makeui-antd-foundation\/v1`/);
-  assert.match(foundation, /`colors`、`metrics` 和旧 `controls\.style`/);
+  assert.match(foundation, /toFoundationDesign\(snapshot\)/);
   assert.match(foundation, /`Form\.Item`[^\n]*标签[^\n]*必填[^\n]*错误[^\n]*控件/);
   assert.match(foundation, /`value\/onChange\/onBlur\/id\/disabled`/);
   assert.match(foundation, /`CanvasTable`[^\n]*`make-app-permission`[^\n]*`make-app-approval`[^\n]*`make-app-mobile`/);
@@ -130,13 +204,26 @@ test('MakeDesign uses one mature foundation without bypassing Make form and deta
   assertFoundationContract(documents);
 });
 
+test('AntD guidance preserves the selected detail ratio and applies overview only to existing summaries', () => {
+  const lines = documents.foundation.split('\n');
+  const detail = lines.find((line) => line.startsWith('变量来自宿主原详情')) ?? '';
+  assert.match(detail, /`layout\.structure\.detailWidths`[^\n]*`layout\.detail\.widths`/);
+  assert.doesNotMatch(detail, /`layout\.structure\.widths`/);
+  const legacy = lines.find((line) => line.includes('`makeui-controls/v1`')) ?? '';
+  assert.match(legacy, /存量项目[^\n]*已固定[^\n]*本地资产/);
+  assert.doesNotMatch(legacy, /可迁移的视觉数据/);
+  const overview = lines.find((line) => line.includes('resolveAppPresentation(useMakeDesign()).overview')) ?? '';
+  assert.match(overview, /已有摘要[^\n]*`composition`[^\n]*`cardLayout`/);
+  assert.match(overview, /缺省[^\n]*沿用宿主布局/);
+});
+
 for (const [name, key, before, after] of [
   ['选 MakeDesign 后不告知基座默认值', 'usage', '告知用户', '静默处理'],
   ['MakeDesign 分支自动复制原型控件', 'usage', '不再默认复制 React Aria 的 `fields.tsx`/`fields.css`', '默认复制 React Aria 的 `fields.tsx`/`fields.css`'],
   ['指定非 AntD 基座时混入 AntD', 'usage', '不因为缺少 AntD 基座而安装 AntD、复制 AntD 组件或混入 React Aria', '缺少 AntD 基座时安装 AntD'],
   ['旧部署伪称提供新基座', 'usage', '不能声称远端已提供新基座资产', '把安装副本描述为远端新基座'],
   ['MakeDesign 绕过表单详情标准', 'entry', 'MakeDesign 不是绕过 Form、Detail 和字段图标合同的另一条生成路径', 'MakeDesign 可以绕过平台表单布局'],
-  ['详情抽屉宽度覆盖新建编辑', 'drawer', '详情选择不得把 `560px` 或 `960px` 套到新建/编辑', '详情宽度同时用于新建/编辑'],
+  ['详情抽屉宽度覆盖新建编辑', 'drawer', '详情选择只控制普通记录详情', '详情宽度同时用于新建/编辑'],
   ['基座文档取消受控值合同', 'foundation', '`value/onChange/onBlur/id/disabled`', '`defaultValue`'],
   ['用文档测试冒充实际生成验收', 'foundation', '不能用文档正则、静态类型或截图文件存在代替', '文档正则通过即可代替'],
 ]) {
@@ -256,9 +343,9 @@ const assertNavigationGuidance = ({ foundation, usage }) => {
   const priority = foundation.split('### 导航解析优先级\n')[1]?.split('\n### ')[0] ?? '';
   const sources = [...priority.matchAll(/^\|\s*\d+\s*\|\s*`([^`]+)`/gm)].map((match) => match[1]);
   assert.deepEqual(sources, [
-    'choices.navigation', 'layout.structure.resolvedNavigation.mode', 'layout.recipe.nav', 'single',
-  ], 'navigation guidance must preserve explicit, resolved, recipe and contract-default priority');
-  const explicit = priority.split('\n').find((line) => /^\|\s*1\s*\|/.test(line)) ?? '';
+    'layout.framework.id', 'choices.navigation', 'layout.structure.resolvedNavigation.mode', 'layout.recipe.nav', 'single',
+  ], 'navigation guidance must preserve framework, explicit, resolved, recipe and contract-default priority');
+  const explicit = priority.split('\n').find((line) => /^\|\s*2\s*\|/.test(line)) ?? '';
   assert.match(explicit, /`layout\.structure\.navigation\.id`/);
   assert.match(explicit, /非\s*`system`/);
   assert.match(priority, /`resolveAppPresentation`/);
@@ -280,6 +367,9 @@ const assertSecondaryCardsGuidance = ({ foundation }) => {
 test('导航指导与公开解析器在显式选择、system 和旧交接回退上保持一致', () => {
   assertNavigationGuidance(documents);
   for (const [input, expected] of [
+    [{ choices: { navigation: 'double' }, layout: { framework: { id: 'main-aside' } } }, 'header'],
+    [{ choices: { navigation: 'double' }, layout: { framework: { id: 'canvas' } } }, 'bottom'],
+    [{ choices: { navigation: 'double' }, layout: { framework: { id: 'unknown' } } }, 'double'],
     [{ choices: { navigation: 'double' }, layout: { structure: { resolvedNavigation: { mode: 'top' } }, recipe: { nav: 'rail' } } }, 'double'],
     [{ choices: { navigation: 'system' }, layout: { structure: { resolvedNavigation: { mode: 'top' } }, recipe: { nav: 'rail' } } }, 'top'],
     [{ layout: { structure: { navigation: { id: 'double' }, resolvedNavigation: { mode: 'top' } } } }, 'double'],
@@ -302,8 +392,10 @@ test('次级卡片指导关闭所选装饰时保留已有业务内容', () => {
 });
 
 for (const [name, check, mutate] of [
+  ['框架导航被默认布局覆盖', assertNavigationGuidance,
+    (text) => text.replace('| 1 | `layout.framework.id`', '| 1 | `layout.recipe.nav`')],
   ['resolved 模式覆盖显式导航', assertNavigationGuidance,
-    (text) => text.replace('| 1 | `choices.navigation`', '| 1 | `layout.structure.resolvedNavigation.mode`')],
+    (text) => text.replace('| 2 | `choices.navigation`', '| 2 | `layout.structure.resolvedNavigation.mode`')],
   ['关闭次级卡片隐藏已有业务', assertSecondaryCardsGuidance,
     (text) => text.replace(/已有概览／统计内容继续展示/, '已有概览／统计内容隐藏')],
   ['合并装饰与业务的可见性开关', assertSecondaryCardsGuidance,

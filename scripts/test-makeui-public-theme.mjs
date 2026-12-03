@@ -54,6 +54,29 @@ test('固定v1合同从默认和两方案生成稳定语义，不携带设计ID/
   for(const output of [canvas,approval])for(const key of ['choices','design','source','url','layout','recipe','ds','contract'])assert.equal(Object.hasOwn(output,key),false,key);
  }
 });
+test('原始方案不能静默回退，适配后桌面和手机收到同一品牌色', async () => {
+ const designPlan = {
+  contract: 'makedesign-plan/v1', provenance: { style: 'github' },
+  appearance: { theme: 'light', icon: 'default', motion: 'system', colors: A.colors, metrics: A.metrics,
+   typography: A.typography, controls: {} },
+  layout: { navigation: { mode: 'single', widths: {} }, detail: { mode: 'wide-drawer', widths: { drawer: '50%', wideDrawer: '88%' } },
+   presentation: 'native', surface: 'flat' },
+  requiredCapabilities: [],
+ };
+ const original = { designPlan };
+ for (const raw of [original, designPlan]) {
+  assert.throws(() => normalized(raw), { code: 'DESIGN_ADAPTER_REQUIRED' });
+ }
+ const { toFoundationDesign } = await import(pathToFileURL(join(assetRoot, 'design-plan/antd.mjs')).href);
+ const { resolveRecordSurface, toMakeMobileTheme } = await import(pathToFileURL(join(assetRoot, 'antd-foundation/theme.mjs')).href);
+ const currentDesign = toFoundationDesign(original);
+ const semanticTheme = normalized(currentDesign);
+ assert.equal(theme.toCanvasTableStyle(semanticTheme, { capability: capability.canvas, resolveColor }).primaryColor, A.colors.accent);
+ assert.equal(theme.toApprovalTheme(semanticTheme, { capability: capability.approval }).colors.primary, A.colors.accent);
+ assert.equal(theme.toMobileBrandTheme(semanticTheme).primary, A.colors.accent);
+ assert.equal(toMakeMobileTheme(currentDesign).primary, A.colors.accent);
+ assert.equal(resolveRecordSurface(currentDesign, 'detail').size, '88%');
+});
 test('同contract下任意已声明颜色/字号/间距值更新自动传播，输入不变异',()=>{
  const input={...options,design:structuredClone(A)};const original=structuredClone(input);const before=theme.normalizePublicTheme(input);
  const after=theme.normalizePublicTheme({...input,overrides:{colors:{primary:'#005a9c',onPrimary:'#fff1da',secondaryText:'#789abc'},typography:{roles:{body:23,fieldLabel:19,controlText:21,meta:16}},density:{rowHeight:63,headerHeight:61},spacing:{tableCell:17,tableHeader:18,controlInline:19,controlBlock:7,field:22,section:37}}});
@@ -64,6 +87,18 @@ test('同contract下任意已声明颜色/字号/间距值更新自动传播，�
 test('既有AntD解析角色和方案间距值持续复用，不建立另一套默认解析',async()=>{
  const old=await import(pathToFileURL(join(assetRoot,'antd-foundation/theme.mjs')).href);
  for(const design of [undefined,A,B]){const snapshot=normalized(design);const tokens=old.toAntdTokens(design);const roles=old.resolveTypography(design).roles;const variables=old.toMakeDesignVariables(design);assert.equal(snapshot.tokens.typography.roles.body,roles.body);assert.equal(snapshot.tokens.typography.roles.recordTitle,roles.recordTitle);assert.equal(snapshot.tokens.density.controlHeight,tokens.controlHeight);assert.equal(snapshot.tokens.spacing.section,Number.parseFloat(variables['--makeui-content-padding']));assert.equal(snapshot.tokens.radius.control,tokens.borderRadius);}
+});
+
+test('AntD 公共主题只解析一次输入的语义字号', () => {
+ let bodyReads = 0;
+ const design = { ...A, typography: { ...A.typography, roles: {
+  ...A.typography.roles,
+  get body() { bodyReads += 1; return 19; },
+ } } };
+ const snapshot = normalized(design);
+ assert.equal(snapshot.tokens.typography.roles.body, 19);
+ assert.equal(snapshot.tokens.colors.primary, A.colors.accent);
+ assert.equal(bodyReads, 1);
 });
 
 test('body/heading字距独立复用既有解析，heading负值不被body零值覆盖',()=>{

@@ -94,10 +94,20 @@ test('selected detail surfaces do not overwrite the platform create and edit def
     }
   }
   assert.deepEqual(resolveRecordSurface({ choices: { detailOpening: 'page' } }, 'detail'), { kind: 'page' });
-  assert.deepEqual(resolveRecordSurface({ choices: { detailOpening: 'drawer' } }, 'detail'), { kind: 'drawer', size: 'min(560px, 88vw)' });
-  assert.deepEqual(resolveRecordSurface({ choices: { detailOpening: 'wide-drawer' } }, 'detail'), { kind: 'drawer', size: 'min(960px, 88vw)' });
   assert.deepEqual(resolveRecordSurface({}, 'detail'), { kind: 'drawer', size: '60%' });
-  assert.deepEqual(resolveRecordSurface({ choices: { detailOpening: 'drawer' }, layout: { structure: { widths: { drawer: 640 } } } }, 'detail'), { kind: 'drawer', size: 'min(640px, 88vw)' });
+  assert.deepEqual(resolveRecordSurface({ choices: { detailOpening: 'system' } }, 'detail'), { kind: 'drawer', size: '60%' });
+  for (const [detailOpening, key, fallback] of [['drawer', 'drawer', '50%'], ['wide-drawer', 'wideDrawer', '88%']]) {
+    const plan = (width, detailWidth) => ({ choices: { detailOpening }, layout: { structure: {
+      widths: { [key]: width }, detailWidths: { [key]: detailWidth },
+    } } });
+    assert.deepEqual(resolveRecordSurface(plan(640, '73.5%'), 'detail'), { kind: 'drawer', size: '73.5%' });
+    for (const width of [undefined, 560, 960, 640]) {
+      assert.deepEqual(resolveRecordSurface(plan(width), 'detail'), { kind: 'drawer', size: fallback });
+    }
+    for (const malformed of ['88px', '0%', '101%', '88%\n', 'calc(50% + 5px)', 88, null]) {
+      assert.deepEqual(resolveRecordSurface(plan(undefined, malformed), 'detail'), { kind: 'drawer', size: fallback });
+    }
+  }
 });
 
 test('app presentation follows explicit navigation, resolved widths, recipe surfaces and applicable slots without mutating the handoff', async () => {
@@ -128,6 +138,16 @@ test('app presentation follows explicit navigation, resolved widths, recipe surf
   assert.ok(resolveAppPresentation({ layout: { recipe: { nav: 'workspace' } } }).fallbacks.includes('workspaceSidebar:contract-default:240'));
   assert.equal(resolveAppPresentation({ choices: { navigation: 'single' }, layout: { recipe: { nav: 'workspace' } } }).navigation.mode, 'single');
   assert.equal(resolveAppPresentation().navigation.mode, 'single');
+});
+
+test('app presentation exposes only configured overview layout for an existing host summary', async () => {
+  const { resolveAppPresentation } = await theme();
+  const resolveOverview = (recipe) => resolveAppPresentation({ layout: { recipe } }).overview;
+  assert.equal(resolveOverview(undefined), undefined);
+  assert.deepEqual(resolveOverview({ overview: 'feature' }), { composition: 'feature' });
+  assert.deepEqual(resolveOverview({ cards: false }), { cardLayout: false });
+  assert.deepEqual(resolveOverview({ overview: 'ledger', cards: true }), { composition: 'ledger', cardLayout: true });
+  assert.equal(resolveOverview({ overview: 'invalid', cards: 'no' }), undefined);
 });
 
 test('business typography consumes independent owner roles once, records old-payload fallbacks and separates body tracking', async () => {
@@ -268,12 +288,333 @@ const act = React.act ?? require('react-dom/test-utils').act;
 const {createRoot} = require('react-dom/client');
 const {Form,Input,Button,Select,DatePicker,TimePicker,Cascader,InputNumber,ConfigProvider,Drawer,Modal,Dropdown,theme:antdTheme} = require('antd');
 const dayjs = require('dayjs');
-const {MakeDesignProvider,MakeFormLayout,MakeFormItem,MakeAppShell,MakeRecordSurface,MakeTabs,useMakeDesign} = require('./foundation.cjs');
+const {MakeDesignProvider,MakeDetailGrid,MakeFormLayout,MakeFormItem,MakeAppShell,MakeFrameworkRegions,MakeRecordSurface,MakeTabs,useMakeDesign} = require('./foundation.cjs');
 const filledPlan={colors:{accent:'#c43816','accent-on':'#ffffff'},layout:{componentSuite:{rules:{tabs:'filled'}}}};
 const underlinePlan={...filledPlan,layout:{componentSuite:{rules:{tabs:'underline'}}}};
 function tabItems(){return [{key:'first',label:'First',children:React.createElement(TabDraft)},{key:'second',label:'Second',children:'Second content'},{key:'disabled',label:'Disabled',disabled:true,children:'Disabled content'}];}
 function TabDraft(){const [count,setCount]=React.useState(0);return React.createElement('button',{id:'tab-draft',onClick:()=>setCount(value=>value+1)},'Draft '+count);}
 function TabsHarness({design=filledPlan,...props}){return React.createElement(MakeDesignProvider,{design},React.createElement(MakeTabs,{items:tabItems(),...props}));}
+async function nestedDetailBodyRegression(root) {
+ const element = React.createElement;
+ const widths = { drawer: '60%', wideDrawer: '88%' };
+ const design = { contract: 'makedesign-plan/v1', layout: { detail: { mode: 'drawer', widths } } };
+ await act(async () => root.render(element(MakeRecordSurface, {
+  mode: 'detail', open: true, title: '详情', onClose() {},
+  design: { choices: { detailOpening: 'drawer', motion: 'reduced' }, layout: { structure: { detailWidths: widths } } },
+ }, element('div', null,
+  element('div', { id: 'visible-detail-body' }, '详情正文'),
+  element('div', { id: 'nested-create-host' }),
+  element(ConfigProvider, {
+   getPopupContainer: () => document.querySelector('#nested-create-host'),
+   drawer: { styles: { root: { position: 'absolute' } } },
+  }, element(MakeRecordSurface, { mode: 'create', open: true, title: '新建', onClose() {} },
+   element('div', { id: 'nested-create-body' }, '新建正文')))))));
+ const content = document.querySelector('#visible-detail-body');
+ const surface = content.closest('[role="dialog"]');
+ const nested = document.querySelector('#nested-create-body');
+ assert.ok(surface.contains(nested), 'the locally mounted portal must really be a descendant of the detail drawer');
+ assert.ok(nested.closest('[role="dialog"]').classList.contains('makeui-record-mode-create'));
+ const width = window.innerWidth * 0.6;
+ surface.style.width = width + 'px';
+ surface.style.boxSizing = 'border-box';
+ surface.getBoundingClientRect = () => ({ left: window.innerWidth - width, right: window.innerWidth, top: 0, bottom: 480, width, height: 480 });
+ for (const body of [content, nested]) {
+  body.getBoundingClientRect = () => ({ left: window.innerWidth - 220, right: window.innerWidth - 20, top: 50, bottom: 75, width: 200, height: 25 });
+ }
+ const { assertOpenedRecordDetail } = await import('./record-detail-browser-acceptance.mjs');
+ assert.equal((await assertOpenedRecordDetail({ design, presentation: 'desktop', surface, content })).actualWidth, width);
+ content.hidden = true;
+ await assert.rejects(assertOpenedRecordDetail({ design, presentation: 'desktop', surface, content: nested }), /正文.*同一.*容器/);
+ await act(async () => root.render(null));
+ console.log('official nested drawer cannot supply the outer detail body: PASS');
+}
+async function documentedDetailBodyRegression(root) {
+ const example = fs.readFileSync(path.join(__dirname, 'documented-detail-example.js'), 'utf8');
+ const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+ const runExample = new AsyncFunction('page', 'expect', 'query', 'originalDesign', example);
+ const {pathToFileURL} = require('node:url');
+ const element = React.createElement;
+ const query = '合同 A';
+ const rectangle = (left, top, width, height) => ({ left, top, right: left + width, bottom: top + height, width, height });
+
+ function isVisible(node) {
+  if (!node?.isConnected || getComputedStyle(node).visibility === 'hidden') return false;
+  for (let ancestor = node; ancestor; ancestor = ancestor.parentElement) {
+   if (ancestor.hidden || getComputedStyle(ancestor).display === 'none') return false;
+  }
+  return true;
+ }
+ // JSDOM has no innerText. Model the visible inline text used by these fixtures.
+ function renderedText(node) {
+  return [...node.childNodes].map(child => child.nodeType === 3
+   ? (isVisible(node) ? child.textContent : '') : renderedText(child)).join('');
+ }
+ async function activate(node) {
+  assert.ok(isVisible(node), 'the documented button must be visible');
+  await act(async () => node.click());
+ }
+ function browserArgs(args) {
+  assert.equal(new URL(args.moduleURL).pathname, '/test-utils/record-detail-browser-acceptance.mjs');
+  const values = Object.fromEntries(Object.entries(args).map(([key, value]) => [key, value?.node ?? value]));
+  return { ...values, moduleURL:pathToFileURL(path.join(__dirname, 'record-detail-browser-acceptance.mjs')).href };
+ }
+ const roleSelector = { heading:'h1,h2,h3,h4,h5,h6', button:'button', dialog:'dialog,[role="dialog"]' };
+ function locator(all) {
+  function find() {
+   const matches = all();
+   assert.ok(matches.length <= 1, 'strict locator matched ' + matches.length + ' elements');
+   return matches[0];
+  }
+  function descendants(selector, matches = () => true) {
+   return locator(() => all().flatMap(scope => [...scope.querySelectorAll(selector)]).filter(matches));
+  }
+  return {
+   all,
+   find,
+   locator(selector) {
+    const visible = selector.endsWith(':visible');
+    return descendants(visible ? selector.slice(0, -':visible'.length) : selector, visible ? isVisible : undefined);
+   },
+   getByTestId(id) {
+    return descendants('[data-testid="' + id + '"]');
+   },
+   getByRole(role, { name } = {}) {
+    return descendants(roleSelector[role], node => isVisible(node)
+     && (name === undefined || (node.getAttribute('aria-label') ?? renderedText(node)).replace(/\s+/g, ' ').trim() === name));
+   },
+   async elementHandle() {
+    const node = find();
+    return node && { node, click:() => activate(node) };
+   },
+   async evaluateAll(callback, args) { return callback(all(), browserArgs(args)); },
+   async click() { await activate(find()); },
+  };
+ }
+ const page = {
+  ...locator(() => [document]),
+  url: () => window.location.href,
+  evaluate(callback, args) { return callback(browserArgs(args)); },
+ };
+ const expect = target => ({
+  async toBeVisible() {
+   assert.ok(isVisible(target.find()), 'the documented locator must match a visible node');
+  },
+  async toBeHidden() {
+   await waitFor(() => !isVisible(target.find()));
+  },
+  async toHaveCount(count) {
+   assert.equal(target.all().length, count, 'the documented locator must have the expected number of matches');
+  },
+  async toHaveText(text, { useInnerText = false } = {}) {
+   const node = target.find();
+   const actual = useInnerText ? node?.innerText : node?.textContent;
+   assert.equal(actual?.replace(/\s+/g, ' ').trim(), text, 'the actual contract number must be mounted with the expected value');
+  },
+ });
+
+ const widths = { drawer:'50%', wideDrawer:'88%' };
+ const surfaceDesign = mode => ({ choices:{ detailOpening:mode, motion:'reduced' }, layout:{ structure:{ detailWidths:widths } } });
+ function body(id, number, extra) {
+  return element('div', { id, 'data-testid':'record-detail-body' },
+   number && element('span', { 'data-testid':'record-detail-number' }, number), extra);
+ }
+ function recordText(value, hiddenSuffix, backup, visibleOverride) {
+  if (visibleOverride) return element('span', { style:{ visibility:'hidden' } }, '备用文字',
+   element('span', { style:{ visibility:'visible' } }, value));
+  if (hiddenSuffix === undefined && !backup) return value;
+  const suffixStyle = hiddenSuffix === 'opacity' ? { opacity:0 }
+   : hiddenSuffix === 'filter' ? { filter:'opacity(0)' } : undefined;
+  return element(React.Fragment, null,
+   hiddenSuffix === undefined ? value : value.slice(0, -1),
+   hiddenSuffix !== undefined && element('span', { 'data-record-suffix':'', hidden:hiddenSuffix === true, style:suffixStyle }, value.slice(-1)),
+   backup && element('span', { hidden:true, 'aria-hidden':true }, backup));
+ }
+ async function run({
+  mode, ratio, fieldTop = 100, hasField = true, title = query, backgroundTitle = false,
+  unrelatedClose = false, cache = false, nestedTitle, nestedCloseName, hideOwnClose = false, replaceOwnClose = false,
+  recordUpdate, updateFrame = 1, hiddenBackup = false, publicClose = false, outsideBackup = false, visibleOverride = false,
+  transparentEvidence,
+ }) {
+  const originalDesign = { designPlan:{ contract:'makedesign-plan/v1', layout:{ detail:{ mode, widths } } } };
+  let closes = 0;
+  let unrelatedCloses = 0;
+  let otherActions = 0;
+  const closeName = mode === 'page' ? '返回' : '关闭';
+  function Fixture({ open, cachedOpen, record = {} }) {
+   const shownTitle = recordText(record.title ?? title,
+    recordUpdate?.hideTitleSuffix ? record.hideTitleSuffix ?? false : undefined, hiddenBackup && '备用标题', visibleOverride);
+   const shownNumber = recordText(record.number ?? 'HT-001',
+    recordUpdate?.hideNumberSuffix ? record.hideNumberSuffix ?? false : undefined, hiddenBackup && '备用编号', visibleOverride);
+   const shownBody = body('active-record-detail-body', hasField && shownNumber,
+    element(React.Fragment, null,
+     outsideBackup && element('span', { style:{ opacity:0 } }, '其他透明文字'),
+     (nestedTitle || nestedCloseName) && element('dialog', { open:true },
+      nestedTitle && element('h3', null, nestedTitle),
+      nestedCloseName && element('button', { 'aria-label':nestedCloseName, hidden:replaceOwnClose, onClick:() => unrelatedCloses++ }))));
+   const onClose = () => { closes++; render(false, false); };
+   const shownDetail = publicClose ? element(Drawer, {
+    open, closable:false, classNames:{ section:'makeui-record-mode-detail' }, title:element('h2', null, shownTitle),
+    extra:element(Button, { 'aria-label':record.closeAction ?? closeName, onClick:record.closeAction
+     ? () => { otherActions++; render(false, false); }
+     : onClose }, record.closeAction ?? closeName),
+   }, shownBody) : element(MakeRecordSurface, {
+    mode:'detail', open, title:shownTitle, design:surfaceDesign(mode), onClose,
+   }, shownBody);
+   return element(ConfigProvider, { theme:{ token:{ motion:false } } },
+    backgroundTitle && element('h3', null, query),
+    unrelatedClose && element('section', { role:mode === 'page' ? undefined : 'dialog' },
+     element('button', { 'aria-label':closeName, onClick:() => unrelatedCloses++ })),
+    cache && element(MakeRecordSurface, { mode:'detail', open:cachedOpen, title:'合同 C', design:surfaceDesign('drawer'), onClose() {} },
+     body('cached-record-detail-body', 'HT-003')),
+    shownDetail);
+  }
+  const render = (open, cachedOpen, record) => root.render(element(Fixture, { open, cachedOpen, record }));
+  const requestFrame = window.requestAnimationFrame;
+  const rangePrototype = window.Range.prototype;
+  const nativeRangeRects = Object.getOwnPropertyDescriptor(rangePrototype, 'getClientRects');
+  Object.defineProperty(rangePrototype, 'getClientRects', {
+   configurable:true,
+   // JSDOM has no text layout. CSS opacity and filters retain the inline text box.
+   value() { return isVisible(this.startContainer.parentElement) ? [rectangle(0, 0, 20, 16)] : []; },
+  });
+  const beforeFrame = (frame, update) => {
+   let count = 0;
+   window.requestAnimationFrame = callback => requestFrame.call(window, timestamp => {
+    if (++count === frame) {
+     window.requestAnimationFrame = requestFrame;
+     update();
+    }
+    callback(timestamp);
+   });
+  };
+  try {
+   if (cache) {
+    await act(async () => render(false, true));
+    assert.ok(isVisible(document.querySelector('#cached-record-detail-body')));
+   }
+   await act(async () => render(true, false));
+   if (cache) {
+    const previousBody = document.querySelector('#cached-record-detail-body');
+    assert.ok(previousBody?.isConnected, 'the real AntD drawer keeps its closed body mounted');
+    await waitFor(() => !isVisible(previousBody));
+    assert.equal(page.getByTestId('record-detail-body').all().length, 2);
+   }
+   const activeBody = document.querySelector('#active-record-detail-body');
+   const field = activeBody.querySelector('[data-testid="record-detail-number"]');
+   const surface = activeBody.closest('.makeui-record-mode-detail');
+   const heading = surface.querySelector('h2');
+   assert.ok(heading && !activeBody.contains(heading), 'the official header is separate from the host body');
+   for (const node of [heading, field].filter(Boolean)) {
+    Object.defineProperty(node, 'innerText', { get:() => renderedText(node) });
+   }
+   // Keep the old test-id route as a decoy for a regression to header-only evidence.
+   surface.dataset.testid = 'record-detail';
+   const width = window.innerWidth * ratio;
+   const left = window.innerWidth - width;
+   surface.style.width = width + 'px';
+   surface.style.boxSizing = 'border-box';
+   surface.getBoundingClientRect = () => rectangle(left, 0, width, 600);
+   heading.getBoundingClientRect = () => rectangle(left + 10, 10, 120, 30);
+   if (field) field.getBoundingClientRect = () => rectangle(left + 10, fieldTop, 120, 30);
+   if (hideOwnClose) surface.querySelector('button[aria-label="' + closeName + '"]').hidden = true;
+   if (transparentEvidence) {
+    const target = transparentEvidence === 'heading' ? heading : surface.querySelector('button[aria-label="' + closeName + '"]');
+    beforeFrame(1, () => { target.style.opacity = '0'; });
+   }
+   if (replaceOwnClose) {
+    const ownClose = surface.querySelector('button[aria-label="' + closeName + '"]');
+    const nestedClose = activeBody.querySelector('dialog button');
+    beforeFrame(1, () => {
+     ownClose.remove();
+     nestedClose.hidden = false;
+    });
+   }
+   if (recordUpdate) {
+    const button = publicClose ? surface.querySelector('button[aria-label="' + closeName + '"]') : undefined;
+    beforeFrame(updateFrame, () => {
+     assert.equal(heading.textContent, query);
+     assert.equal(field.textContent, 'HT-001');
+     act(() => require('react-dom').flushSync(() => render(true, false, recordUpdate)));
+     assert.equal(surface.querySelector('h2'), heading, 'a record update keeps the same title element');
+     assert.equal(activeBody.querySelector('[data-testid="record-detail-number"]'), field, 'a record update keeps the same field element');
+     assert.equal(heading.textContent, recordUpdate.title ?? query);
+     assert.equal(field.textContent, recordUpdate.number ?? 'HT-001');
+     if (recordUpdate.hideTitleSuffix === true) assert.equal(heading.innerText.trim(), '合同');
+     if (recordUpdate.hideNumberSuffix === true) assert.equal(field.innerText, 'HT-00');
+     if (recordUpdate.hideTitleSuffix === 'opacity') {
+      assert.equal(getComputedStyle(heading.querySelector('[data-record-suffix]')).opacity, '0');
+      assert.equal(heading.innerText, query, 'innerText still includes a fully transparent suffix');
+     }
+     if (recordUpdate.hideNumberSuffix === 'filter') {
+      assert.equal(getComputedStyle(field.querySelector('[data-record-suffix]')).filter, 'opacity(0)');
+      assert.equal(field.innerText, 'HT-001', 'innerText still includes a filter-transparent suffix');
+     }
+     if (recordUpdate.closeAction) {
+      assert.equal(surface.querySelector('button[aria-label="' + recordUpdate.closeAction + '"]'), button,
+       'the public action button changes its accessible name on the same element');
+     }
+    });
+   }
+   await runExample(page, expect, query, originalDesign);
+   assert.equal(closes, 1, 'only the active detail should close');
+   assert.ok(!isVisible(activeBody), 'the closed detail body may stay mounted but must be hidden');
+  } catch (error) {
+   assert.equal(closes, 0, 'a failing acceptance check must leave the active detail open');
+   throw error;
+  } finally {
+   window.requestAnimationFrame = requestFrame;
+   if (nativeRangeRects) Object.defineProperty(rangePrototype, 'getClientRects', nativeRangeRects);
+   else delete rangePrototype.getClientRects;
+   await act(async () => root.render(null));
+   assert.equal(unrelatedCloses, 0, 'an action owned by another container must stay untouched');
+   assert.equal(otherActions, 0, 'a reused button with a different action must stay untouched');
+  }
+ }
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, title:'合同 B', nestedTitle:query }),
+  /标题、正文和关闭动作必须仍属于当前活动详情容器/, 'a matching heading in a child dialog must not disguise the wrong outer title');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, nestedCloseName:'关闭', hideOwnClose:true }),
+  /标题、正文和关闭动作必须仍属于当前活动详情容器/, 'an active child dialog must not supply the outer detail close action');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, nestedCloseName:'关闭', replaceOwnClose:true }),
+  /布局稳定后必须有唯一匹配的关闭动作/, 'a child dialog must not capture the close click after the validated button is removed');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, transparentEvidence:'close' }),
+  /布局稳定后关闭动作必须仍可见/, 'a transparent close button must not be clicked even if its exact role and name still match');
+ await assert.rejects(run({ mode:'page', ratio:1, transparentEvidence:'heading' }),
+  /需定位可见的记录身份 HTML 节点/, 'the identity reader must reject a transparent heading root');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, recordUpdate:{ title:'合同 B' } }),
+  /关闭前的标题和编号必须仍匹配目标记录/, 'the visible title must still identify the selected record after entry settles');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, recordUpdate:{ number:'HT-999' } }),
+  /关闭前的标题和编号必须仍匹配目标记录/, 'the visible number must still identify the selected record after entry settles');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, recordUpdate:{ title:'合同 B', number:'HT-999' }, updateFrame:4 }),
+  /关闭前的标题和编号必须仍匹配目标记录/, 'the final browser check must reject a record change on the last stable frame');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, recordUpdate:{ hideTitleSuffix:true } }),
+  /关闭前的标题和编号必须仍匹配目标记录/, 'a hidden title suffix cannot serve as current record evidence');
+ await assert.rejects(run({ mode:'wide-drawer', ratio:0.88, recordUpdate:{ hideNumberSuffix:true } }),
+  /关闭前的标题和编号必须仍匹配目标记录/, 'a hidden number suffix cannot serve as current record evidence');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, recordUpdate:{ hideTitleSuffix:'opacity' } }),
+  /记录身份文字存在不可见内容/, 'an opacity-zero title suffix cannot serve as current record evidence');
+ await assert.rejects(run({ mode:'wide-drawer', ratio:0.88, recordUpdate:{ hideNumberSuffix:'filter' } }),
+  /记录身份文字存在不可见内容/, 'a filter-opacity-zero number suffix cannot serve as current record evidence');
+ await assert.rejects(run({ mode:'drawer', ratio:0.5, publicClose:true, recordUpdate:{ closeAction:'取消申请' } }),
+  /布局稳定后必须有唯一匹配的关闭动作/, 'a reused public button must still have the accessible name of the close action');
+ await run({ mode:'page', ratio:1, hiddenBackup:true });
+ await run({ mode:'drawer', ratio:0.5, outsideBackup:true });
+ await run({ mode:'wide-drawer', ratio:0.88, visibleOverride:true });
+ await run({ mode:'page', ratio:1, title:' 合同\n A ' });
+ await run({ mode:'drawer', ratio:0.5, publicClose:true });
+ await run({ mode:'drawer', ratio:0.5, nestedTitle:'说明', nestedCloseName:'取消' });
+ for (const [mode, ratio] of [['page', 1], ['drawer', 0.5], ['wide-drawer', 0.88]]) {
+  await assert.rejects(run({ mode, ratio, title:'合同 B', backgroundTitle:true }), /the documented locator must match a visible node/,
+   mode + ': a matching heading outside the active detail must not disguise its wrong title');
+  await run({ mode, ratio, backgroundTitle:true, unrelatedClose:true });
+  await assert.rejects(run({ mode, ratio, fieldTop:window.innerHeight + 10 }), /详情首屏业务内容必须在初始视口内可见/,
+   mode + ': a visible AntD title must not let the documented recipe accept an offscreen field');
+  await assert.rejects(run({ mode, ratio, hasField:false }), /actual contract number must be mounted/,
+   mode + ': the documented recipe must wait for actual body data');
+ }
+ await run({ mode:'drawer', ratio:0.5, cache:true, unrelatedClose:true });
+ await run({ mode:'wide-drawer', ratio:0.88, cache:true, unrelatedClose:true });
+ console.log('documented detail checks use actual AntD business fields: PASS');
+}
 async function formLabelRegression(root){
  const cases=[
   {key:'false',label:false},
@@ -462,6 +803,294 @@ async function shellSlotRegression(root){
  await assertClean();
  console.log('official app shell preserves one stateful brand and host slots across all navigation modes: PASS');
 }
+async function frameworkRegionMoves(root) {
+  let mounts = 0;
+  let unmounts = 0;
+  function Draft() {
+    const [changes, setChanges] = React.useState(0);
+    const radius = useMakeDesign().controls?.style?.['--mk-radius'];
+    const { token } = antdTheme.useToken();
+    React.useEffect(() => {
+      mounts++;
+      return () => { unmounts++; };
+    }, []);
+    return React.createElement('div', {
+      'data-draft-radius': radius,
+      'data-antd-radius': token.borderRadius,
+      'data-antd-primary': token.colorPrimary,
+      'data-antd-popup-base': token.zIndexPopupBase,
+    },
+      React.createElement('label', { htmlFor: 'region-draft' }, '记录草稿'),
+      React.createElement('input', { id: 'region-draft', defaultValue: '已保存的名称' }),
+      React.createElement('button', { id: 'draft-activity', onClick: () => setChanges(changes + 1) }, '修改次数 ' + changes));
+  }
+  function Harness({ id, region }) {
+    const design = {
+      colors: { accent: '#c43816' },
+      controls: { style: { '--mk-radius': '7px' } },
+      ...(id && { layout: { framework: {
+        id,
+        settings: {
+          placements: { records: 'main', summary: 'main', detail: region },
+          regions: {
+            main: { radius: 'flat', components: ['Input'] },
+            aside: { radius: 'round', components: ['Input'] },
+          },
+        },
+      } } }),
+    };
+    return React.createElement(ConfigProvider, { theme: { token: { zIndexPopupBase: 1350 } } },
+      React.createElement(MakeDesignProvider, { design },
+        React.createElement(MakeFrameworkRegions, {
+          unframedViews: ['detail'],
+          renderItem: key => {
+            if (key === 'detail') return React.createElement(Draft);
+            if (key === 'Input') return React.createElement('input', { 'aria-label': '区域筛选' });
+            return null;
+          },
+        })));
+  }
+  const render = (id, region) => act(async () => root.render(
+    React.createElement(React.StrictMode, null, React.createElement(Harness, { id, region })),
+  ));
+  await render();
+  const field = document.querySelector('#region-draft');
+  assert.ok(field, 'the unframed page renders the opted-in active business view');
+  assert.equal(field.closest('.makeui-framework-regions'), null, 'the unframed page does not adopt the framework grid');
+  const initialMounts = mounts;
+  const initialUnmounts = unmounts;
+  assert.equal(initialMounts - initialUnmounts, 1, 'StrictMode leaves one active draft');
+  await act(async () => document.querySelector('#draft-activity').click());
+  field.focus();
+  field.value = '尚未保存的记录名称';
+  field.setSelectionRange(2, 4);
+  for (const [id, region, radius] of [
+    ['main-aside', 'aside', 12],
+    ['canvas', 'rail', 7],
+    ['main-aside', 'main', 0],
+    [undefined, 'main', 7],
+    ['main-aside', 'aside', 12],
+  ]) {
+    await render(id, region);
+    assert.ok(document.querySelector('#region-draft') === field, region + ' must preserve the input instance');
+    assert.equal(document.querySelectorAll('#region-draft').length, 1);
+    assert.equal(document.querySelectorAll('[aria-label="区域筛选"]').length, id ? 2 : 0, 'repeated library items are independent');
+    assert.equal(field.closest('[data-makeui-region]').dataset.makeuiRegion, region);
+    assert.equal(Boolean(field.closest('.makeui-framework-regions')), Boolean(id));
+    const currentTheme = field.closest('[data-draft-radius]').dataset;
+    assert.equal(currentTheme.draftRadius, radius + 'px');
+    assert.equal(Number(currentTheme.antdRadius), radius, 'AntD resolves the destination radius');
+    assert.equal(currentTheme.antdPrimary, '#c43816', 'the destination retains the design brand color');
+    assert.equal(Number(currentTheme.antdPopupBase), 1350, 'the destination inherits host AntD configuration');
+    assert.equal(field.labels[0].textContent, '记录草稿');
+    assert.equal(field.value, '尚未保存的记录名称');
+    assert.ok(document.activeElement === field, 'moving the view must retain input focus');
+    assert.deepEqual([field.selectionStart, field.selectionEnd], [2, 4]);
+    assert.equal(document.querySelector('#draft-activity').textContent, '修改次数 1');
+    assert.equal(mounts, initialMounts, 'layout changes do not restart subscriptions');
+    assert.equal(unmounts, initialUnmounts);
+  }
+  await act(async () => root.render(null));
+  assert.equal(field.isConnected, false);
+  assert.equal(unmounts, mounts, 'removing the host still cleans up the preserved view');
+  console.log('official framework regions preserve one draft, focus and the destination theme: PASS');
+}
+
+async function frameworkRegionRadiusPreservesHostTheme(root) {
+  let mounts = 0;
+  let cleanups = 0;
+  const scopedDesigns = new Map();
+  const hostLink = '#b43393';
+  const hostTheme = {
+    algorithm: (seed, token) => ({ ...antdTheme.defaultAlgorithm(seed, token), colorLink: hostLink }),
+    token: { motion: false, fontSize: 22, controlHeight: 51, borderRadiusSM: 19, borderRadiusXS: 17, borderRadiusOuter: 21 },
+    components: {
+      Input: { borderRadius: 9, borderRadiusLG: 27, borderRadiusSM: 23, borderRadiusXS: 29, borderRadiusOuter: 31, controlHeight: 45, inputFontSize: 23 },
+      Button: { borderRadius: 11, borderRadiusLG: 28, borderRadiusSM: 25, borderRadiusXS: 30, borderRadiusOuter: 32, controlHeight: 47 },
+    },
+  };
+  const radiusSizes = ({ borderRadius, borderRadiusLG, borderRadiusSM, borderRadiusXS, borderRadiusOuter }) =>
+    [borderRadius, borderRadiusLG, borderRadiusSM, borderRadiusXS, borderRadiusOuter];
+  function Draft() {
+    const [value, setValue] = React.useState('已保存值');
+    const { token } = antdTheme.useToken();
+    const { Input: input, Button: button } = React.useContext(ConfigProvider.ConfigContext).theme.components;
+    React.useEffect(() => {
+      mounts++;
+      return () => { cleanups++; };
+    }, []);
+    return React.createElement('div', { id: 'host-radius-theme', 'data-theme': JSON.stringify({
+      radii: radiusSizes(token),
+      motion: token.motion, fontSize: token.fontSize, controlHeight: token.controlHeight, colorLink: token.colorLink,
+      inputRadii: radiusSizes(input), inputHeight: input.controlHeight, inputFontSize: input.inputFontSize,
+      buttonRadii: radiusSizes(button), buttonHeight: button.controlHeight,
+    }) },
+      React.createElement('input', { id: 'host-radius-draft', value, onChange: event => setValue(event.target.value) }),
+      React.createElement('button', { id: 'host-radius-edit', onClick: () => setValue('尚未提交的记录') }, '编辑'),
+      React.createElement(Input, { id: 'host-radius-small-input', size: 'small', value: '原有字段', readOnly: true }),
+      React.createElement(Button, { id: 'host-radius-small-button', size: 'small' }, '流程操作'));
+  }
+  function CaptureDesign({ entry, children }) {
+    scopedDesigns.set(entry, useMakeDesign());
+    return children ?? null;
+  }
+  function Harness({ radius }) {
+    const design = React.useMemo(() => ({
+      choices: { motion: 'system' },
+      layout: { framework: {
+        id: 'main-aside',
+        settings: {
+          placements: { records: 'main', summary: 'aside', detail: 'aside' },
+          regions: { aside: { radius, components: ['Input'] } },
+        },
+      } },
+    }), [radius]);
+    return React.createElement(MakeDesignProvider, { design },
+      React.createElement(ConfigProvider, { theme: hostTheme },
+        React.createElement(MakeFrameworkRegions, {
+          renderItem: key => key === 'records' ? null : React.createElement(CaptureDesign, { entry: key },
+            key === 'detail' ? React.createElement(Draft) : null),
+        })));
+  }
+  const render = radius => act(async () => root.render(React.createElement(Harness, { radius })));
+  const readTheme = () => JSON.parse(document.querySelector('#host-radius-theme').dataset.theme);
+  function readSmallRadii() {
+    return ['input', 'button'].map(control => {
+      const style = getComputedStyle(document.querySelector('#host-radius-small-' + control));
+      assert.equal(style.borderRadius, 'var(--ant-border-radius-sm)', 'the official small control uses its small radius token');
+      return style.getPropertyValue('--ant-border-radius-sm').trim();
+    });
+  }
+  await render();
+  const originalTheme = readTheme();
+  assert.equal(originalTheme.motion, false);
+  assert.equal(originalTheme.colorLink, hostLink);
+  assert.deepEqual(readSmallRadii(), ['23px', '25px']);
+  const original = document.querySelector('#host-radius-draft');
+  await act(async () => document.querySelector('#host-radius-edit').click());
+  original.focus();
+  original.setSelectionRange(1, 3);
+  assert.equal(original.value, '尚未提交的记录');
+  for (const [radius, expected] of [['flat', [0, 0, 0, 0, 0]], ['round', [12, 12, 6, 2, 6]], [undefined, undefined]]) {
+    await render(radius);
+    const regionalDesign = scopedDesigns.get('detail');
+    assert.ok(regionalDesign && ['Input', 'summary'].every(key => scopedDesigns.get(key) === regionalDesign),
+      'the section and its business portals share one resolved regional design');
+    await render(radius);
+    assert.ok(scopedDesigns.get('detail') === regionalDesign, 'an unchanged plan reuses the resolved regional design');
+    assert.ok(document.querySelector('#host-radius-draft') === original, 'changing only the region radius must not remount the draft');
+    assert.equal(original.value, '尚未提交的记录');
+    assert.ok(document.activeElement === original, 'changing only the region radius must retain focus');
+    assert.deepEqual([original.selectionStart, original.selectionEnd], [1, 3]);
+    assert.equal(mounts, 1);
+    assert.equal(cleanups, 0);
+    const smallRadius = expected?.[2];
+    assert.deepEqual(readSmallRadii(), smallRadius === undefined ? ['23px', '25px'] : [smallRadius + 'px', smallRadius + 'px'],
+      'the region applies to the emitted radius of both small controls');
+    assert.deepEqual(readTheme(), expected === undefined ? originalTheme : {
+      ...originalTheme, radii: expected, inputRadii: expected, buttonRadii: expected,
+    }, 'only the effective border radii change, and removing the setting restores the host radii');
+  }
+  await act(async () => root.render(null));
+  assert.equal(cleanups, mounts);
+  console.log('official regional radius preserves inherited host theme and draft: PASS');
+}
+
+async function frameworkRegionDetailSurface(root) {
+  const rowHeight = '--makeui-detail-row-height';
+  const rowPadding = '--makeui-detail-row-padding';
+  const items = [{ key: 'record', label: '名称', value: '记录 A' }];
+  function Harness({ region, opening, local, mode = 'detail' }) {
+    const design = {
+      metrics: { rowHeight: 54, lineHeight: 1.5 },
+      typography: { roles: { body: 16 } },
+      choices: { detailOpening: opening, motion: 'reduced' },
+      layout: {
+        structure: { detailWidths: { drawer: '55%', wideDrawer: '90%' } },
+        framework: {
+          id: 'canvas',
+          settings: {
+            placements: { summary: 'main', detail: region },
+            regions: { main: { spacing: 'compact' }, aside: { spacing: 'standard' } },
+          },
+        },
+      },
+    };
+    const content = React.createElement(MakeDesignProvider, { design },
+      React.createElement(MakeFrameworkRegions, {
+        renderItem: key => {
+          if (key === 'summary') return React.createElement('div', { id: 'standalone-detail' }, React.createElement(MakeDetailGrid, { items }));
+          if (key === 'detail') return React.createElement(MakeRecordSurface, {
+            mode, open: true, title: '真实详情', onClose() {},
+          }, React.createElement('div', { id: 'framework-detail' }, React.createElement(MakeDetailGrid, { items })));
+          return null;
+        },
+      }));
+    return local ? React.createElement('div', {
+      id: 'local-detail-drawer-host', style: { position: 'relative', width: '600px' },
+    }, React.createElement(ConfigProvider, {
+      getPopupContainer: () => document.querySelector('#local-detail-drawer-host'),
+      drawer: { styles: { root: { position: 'absolute' } } },
+    }, content)) : content;
+  }
+  const render = props => act(async () => root.render(React.createElement(Harness, props)));
+  const detail = () => document.querySelector('#framework-detail');
+  const assertScoped = (element, height, padding) => {
+    assert.equal(getComputedStyle(element).getPropertyValue(rowHeight), height);
+    assert.equal(getComputedStyle(element).getPropertyValue(rowPadding), padding);
+  };
+  await render({ region: 'main', opening: 'page' });
+  const originalDetail = detail();
+  assertScoped(originalDetail.closest('.makeui-antd-surface-body'), '36px', '5.5px');
+  assertScoped(document.querySelector('#standalone-detail').closest('[data-makeui-region]'), '36px', '5.5px');
+  await render({ region: 'aside', opening: 'page' });
+  assert.equal(detail(), originalDetail);
+  assertScoped(detail().closest('.makeui-antd-surface-body'), '48px', '11.5px');
+  assertScoped(detail().closest('.makeui-antd-page'), '48px', '11.5px');
+  await render({ region: 'rail', opening: 'page' });
+  assert.equal(detail(), originalDetail);
+  assertScoped(detail().closest('.makeui-antd-surface-body'), '54px', '14.5px');
+  await render({ region: 'main', opening: 'drawer' });
+  await waitFor(() => detail()?.closest('[role="dialog"]'));
+  assert.equal(detail(), originalDetail);
+  const drawerRoot = detail().closest('.makeui-antd-detail-viewport');
+  assert.ok(document.body.contains(drawerRoot) && !document.querySelector('#app').contains(drawerRoot));
+  assert.equal(getComputedStyle(drawerRoot).position, 'fixed');
+  assert.equal(detail().closest('.makeui-antd-detail-panel').style.width, '55%');
+  assertScoped(drawerRoot, '36px', '5.5px');
+  assertScoped(detail().closest('.makeui-antd-surface-body'), '36px', '5.5px');
+  await render({ region: 'aside', opening: 'wide-drawer' });
+  assert.equal(detail(), originalDetail);
+  assert.equal(detail().closest('.makeui-antd-detail-panel').style.width, '90%');
+  assertScoped(drawerRoot, '48px', '11.5px');
+  assertScoped(detail().closest('.makeui-antd-surface-body'), '48px', '11.5px');
+  await act(async () => root.render(null));
+  await render({ region: 'aside', opening: 'drawer', local: true });
+  await waitFor(() => detail()?.closest('[role="dialog"]'));
+  const localRoot = detail().closest('.makeui-antd-detail-viewport');
+  assert.ok(document.querySelector('#local-detail-drawer-host').contains(localRoot));
+  assert.equal(getComputedStyle(localRoot).position, 'absolute');
+  assert.equal(detail().closest('.makeui-antd-detail-panel').style.width, '55%');
+  assertScoped(localRoot, '48px', '11.5px');
+  assertScoped(detail().closest('.makeui-antd-surface-body'), '48px', '11.5px');
+  for (const mode of ['create', 'edit']) {
+    await render({ region: 'aside', opening: 'drawer', local: true, mode });
+    assert.equal(detail().closest('.ant-drawer-content-wrapper').style.width, '60%');
+    assert.equal(detail().closest('.makeui-antd-detail-viewport'), null);
+  }
+  await act(async () => root.render(null));
+  console.log('official framework details carry density through pages and both Drawer containers: PASS');
+}
+
+async function legacyFrameworkFallback(root) {
+  await act(async () => root.render(React.createElement(MakeFrameworkRegions, {
+    renderItem() { assert.fail('legacy fallback renders only its supplied children'); },
+  }, React.createElement('p', { id: 'legacy-content' }, '既有页面'))));
+  assert.equal(document.querySelector('#legacy-content').textContent, '既有页面');
+  assert.equal(document.querySelector('.makeui-framework-regions'), null);
+  await act(async () => root.render(null));
+}
+
 async function surfaceRegression(root){
  let mounts=0;let unmounts=0;let detailForm;
  function ExistingDetail(){[detailForm]=Form.useForm();React.useEffect(()=>{mounts++;return()=>{unmounts++;};},[]);return React.createElement(React.Fragment,null,React.createElement(MakeFormLayout,{form:detailForm,initialValues:{draft:'saved value'}},React.createElement(MakeFormItem,{name:'draft',label:'Current value'},React.createElement(Input,{className:'surface-input'}))),React.createElement(MakeTabs,{className:'surface-tabs',defaultActiveKey:'first',items:tabItems()}));}
@@ -642,6 +1271,31 @@ async function surfaceHeaderRegression(root){
  assert.equal(document.querySelectorAll('.makeui-antd-surface-content, .makeui-antd-surface-title-content, .makeui-antd-surface-actions-content').length,0);
  assert.equal(document.querySelectorAll('[data-header-slot], .surface-header-popup').length,0);
  console.log('official record header keeps one stateful title/status/actions tree and Drawer popup context: PASS');
+}
+async function responsiveDetailDrawerRegression(root){
+ const cases=[
+  ['detail','drawer','50%',true],['detail','wide-drawer','88%',true],
+  ['detail','system','60%',false],['detail',undefined,'60%',false],
+  ['create','wide-drawer','60%',false],['edit','drawer','60%',false],
+ ];
+ const drawerConfig={classNames:{root:'host-drawer-root',wrapper:'host-drawer-wrapper',section:'host-drawer-section'}};
+ for(const [mode,choice,width,responsive] of cases){
+  const design={choices:{detailOpening:choice,motion:'reduced'}};
+  await act(async()=>root.render(React.createElement(ConfigProvider,{drawer:drawerConfig},
+   React.createElement(MakeRecordSurface,{mode,design,open:true,title:'Record',onClose(){}},'Existing record'))));
+  await waitFor(()=>document.querySelector('.makeui-antd-surface .ant-drawer-content-wrapper'));
+  const panel=document.querySelector('.makeui-antd-surface .ant-drawer-content-wrapper');
+  const drawer=document.querySelector('.makeui-antd-surface');
+  assert.equal(panel.style.width,width,mode+' '+choice);
+  assert.equal(panel.classList.contains('makeui-antd-detail-panel'),responsive,mode+' '+choice);
+  assert.equal(drawer.classList.contains('makeui-antd-detail-viewport'),responsive,mode+' '+choice);
+  assert.ok(panel.classList.contains('host-drawer-wrapper'));
+  assert.ok(drawer.classList.contains('host-drawer-root'));
+  const dialog=panel.querySelector('[role="dialog"]');
+  assert.ok(dialog.classList.contains('host-drawer-section'));
+  assert.deepEqual([...dialog.classList].filter(name=>name.startsWith('makeui-record-mode-')),['makeui-record-mode-'+mode]);
+ }
+ await act(async()=>root.render(null));
 }
 async function surfaceLifecycleRegression(root){
  let setOpen;let closes=0;let mounts=0;
@@ -856,6 +1510,12 @@ function Harness({design}){return React.createElement(ConfigProvider,{input:{sty
 (async()=>{
 const root=createRoot(document.querySelector('#app'));
 try{
+ await frameworkRegionMoves(root);
+ await frameworkRegionRadiusPreservesHostTheme(root);
+ await frameworkRegionDetailSurface(root);
+ await nestedDetailBodyRegression(root);
+ await documentedDetailBodyRegression(root);
+ await legacyFrameworkFallback(root);
  await surfacePopupLayerRegression(root);
  await formLabelRegression(root);
  await shellSlotRegression(root);
@@ -863,6 +1523,7 @@ try{
  await surfaceRegression(root);
  await surfaceActionPresenceRegression(root);
  await surfaceHeaderRegression(root);
+ await responsiveDetailDrawerRegression(root);
  await surfaceLifecycleRegression(root);
  await multipleSurfaceRegression(root);
  await act(async()=>{root.render(React.createElement(Harness,{design:firstPlan}));});
@@ -1052,6 +1713,7 @@ test('a copied foundation compiles against official Ant Design and keeps Form.It
     assert.match(page, /宿主动作/);
     assert.match(page, /记录内容/);
     assert.match(page, /aria-label="返回"/);
+    assert.match(page, /<section[^>]*class="makeui-antd-page makeui-record-mode-detail"/);
     const suitePlan = { layout: { componentSuite: { rules: { action: 'outline', status: 'outline', tabs: 'segmented', field: 'inset', fieldHeight: 44, fieldRadius: 10 } } }, colors: { 'surface-warm': '#eeeeee' } };
     const suiteHtml = renderToStaticMarkup(React.createElement(foundation.MakeDesignProvider, { design: suitePlan }, React.createElement(React.Fragment, null,
       React.createElement(foundation.MakeActionButton, { intent: 'primary' }, '提交'),
@@ -1067,18 +1729,52 @@ test('a copied foundation compiles against official Ant Design and keeps Form.It
     const fineTokens = foundation.toAntdComponentTokens({ ...suitePlan, controls: { style: { '--mk-height': '48px', '--mk-radius': '3px' } } });
     assert.equal(fineTokens.Input.controlHeight, 48);
     assert.equal(fineTokens.Input.borderRadius, 3);
+    function ExistingSummary() {
+      const { overview } = foundation.resolveAppPresentation(foundation.useMakeDesign());
+      return React.createElement('section', {
+        'data-composition': overview?.composition ?? 'host-default',
+        'data-card-layout': String(overview?.cardLayout ?? true),
+      }, '已有业务摘要');
+    }
+    for (const { recipe, composition, cardLayout } of [
+      { recipe: { overview: 'strip', cards: false }, composition: 'strip', cardLayout: false },
+      { recipe: { overview: 'cards', cards: true }, composition: 'cards', cardLayout: true },
+      { recipe: undefined, composition: 'host-default', cardLayout: true },
+    ]) {
+      const summary = renderToStaticMarkup(React.createElement(foundation.MakeDesignProvider, {
+        design: { layout: { recipe } },
+      }, React.createElement(foundation.MakeAppShell, {
+        brand: '应用', title: '业务', navigation: '导航',
+      }, React.createElement(ExistingSummary))));
+      assert.match(summary, new RegExp(`data-composition="${composition}" data-card-layout="${cardLayout}">已有业务摘要</section>`));
+      assert.equal((summary.match(/已有业务摘要/g) ?? []).length, 1);
+    }
     const disabledCards = renderToStaticMarkup(React.createElement(foundation.MakeDesignProvider, { design: { layout: { secondaryCards: { enabled: false } } } }, React.createElement(foundation.MakeAppShell, { brand: '应用', title: '业务', navigation: '导航', secondaryCardsSlot: '已确认业务统计' }, '主内容')));
     assert.match(disabledCards, /已确认业务统计/);
     const secondaryRegion = disabledCards.match(/<section class="makeui-antd-shell-secondary[^>]+>/)?.[0] ?? '';
     assert.doesNotMatch(secondaryRegion, /hidden=/, 'disabling decoration must not hide an existing business region');
     if (domDependencyRoot) {
+      for (const asset of ['scripts/record-surface-acceptance.mjs', 'assets/record-page-patterns/record-detail-browser-acceptance.mjs']) {
+        fs.copyFileSync(new URL('../skills/makeui/' + asset, import.meta.url), path.join(temporary, path.basename(asset)));
+      }
+      const reference = fs.readFileSync(new URL('../skills/makeui/references/record-detail-acceptance.md', import.meta.url), 'utf8');
+      const example = reference.match(/^\x60\x60\x60js\n([\s\S]+?)^\x60\x60\x60$/m)?.[1];
+      const start = example?.search(/^\/\/ record-detail\b/m);
+      const end = example?.indexOf('// 宿主异步恢复列表');
+      assert.ok(start >= 0 && end > start, 'locate the documented detail opening, evidence and closing example');
+      fs.writeFileSync(path.join(temporary, 'documented-detail-example.js'), example.slice(start, end));
       const fixture = path.join(temporary, 'dom.cjs');
       fs.writeFileSync(fixture, domFixture);
       const dom = spawnSync(process.execPath, [fixture, path.resolve(domDependencyRoot), path.join(copied, 'styles.css')], { encoding: 'utf8', timeout: 30000 });
       assert.equal(dom.status, 0, `official foundation DOM check:\n${dom.stdout}\n${dom.stderr}`);
       assert.match(dom.stdout, /official Form.Item DOM and isolated CSS: PASS/);
+      assert.match(dom.stdout, /official nested drawer cannot supply the outer detail body: PASS/);
+      assert.match(dom.stdout, /documented detail checks use actual AntD business fields: PASS/);
       assert.match(dom.stdout, /official Form.Item label visibility, single icons and field contracts: PASS/);
       assert.match(dom.stdout, /official app shell preserves one stateful brand and host slots across all navigation modes: PASS/);
+      assert.match(dom.stdout, /official framework regions preserve one draft, focus and the destination theme: PASS/);
+      assert.match(dom.stdout, /official regional radius preserves inherited host theme and draft: PASS/);
+      assert.match(dom.stdout, /official framework details carry density through pages and both Drawer containers: PASS/);
       assert.match(dom.stdout, /official MakeTabs selection, host overrides and isolated skin: PASS/);
       assert.match(dom.stdout, /official record surface keeps Tabs state and portal skin across page\/drawer switches: PASS/);
       assert.match(dom.stdout, /official Drawer action presence and dynamic page\/drawer action groups: PASS/);

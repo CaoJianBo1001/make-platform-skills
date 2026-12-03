@@ -1,11 +1,17 @@
-import type { RecordDetailDesign, RecordDetailPresentationEvidence } from './record-surface-acceptance.mjs';
+import type { RecordDetailBounds, RecordDetailPlanInput, RecordDetailPresentationEvidence } from './record-surface-acceptance.mjs';
 
-/** 在实际点击打开后，检查普通 PC／平板详情的初始正文与稳定尺寸。 */
+/** 读取已挂载的可见身份 HTML 节点的原生渲染文字。拒绝可能混入身份结果的不可见文字盒。 */
+export function readRecordIdentityText(element: HTMLElement): string;
+
+/** 在实际点击打开后，验证正文与待验详情由同一个渲染容器承载。
+ * 等待容器及正文的矩形和渲染祖先稳定，再验标记、所属文档可用视口内的可见性与尺寸。
+ */
 export function assertOpenedRecordDetail(input: {
-  design: RecordDetailDesign;
+  design: RecordDetailPlanInput;
   presentation: 'desktop' | 'tablet';
   surface: Element;
   content: Element;
+  expectedBounds?: RecordDetailBounds;
   timeoutMs?: number;
 }): Promise<RecordDetailPresentationEvidence>;
 

@@ -1,6 +1,6 @@
 import { theme, type ThemeConfig } from 'antd';
 import type { MakeDesignPresentation } from './types';
-import { isDarkDesign, toAntdComponentTokens, toAntdTokens } from './theme.mjs';
+import { ANTD_RADIUS_COMPONENTS, isDarkDesign, resolveAntdProviderAppearance, resolveAntdRadii, resolveAntdThemeTokens } from './theme.mjs';
 
 function explicitColors(design?: MakeDesignPresentation) {
   const colors = design?.colors ?? {};
@@ -35,10 +35,13 @@ function explicitColors(design?: MakeDesignPresentation) {
 }
 
 /** Keep the official algorithm's other defaults and derivatives; only resolved plan colors win. */
-export function createMakeDesignTheme(design?: MakeDesignPresentation): ThemeConfig {
+function configureMakeDesignTheme(
+  design: MakeDesignPresentation | undefined,
+  { tokens, components }: Pick<ReturnType<typeof resolveAntdThemeTokens>, 'tokens' | 'components'>,
+): ThemeConfig {
   const baseAlgorithm = isDarkDesign(design) ? theme.darkAlgorithm : theme.defaultAlgorithm;
   const colors = explicitColors(design);
-  const dimensions = Object.fromEntries(Object.entries(toAntdTokens(design))
+  const dimensions = Object.fromEntries(Object.entries(tokens)
     .filter(([name]) => !name.startsWith('color') && name !== 'controlItemBgHover'));
   const algorithm: typeof baseAlgorithm = (seed, mapToken) => ({
     ...baseAlgorithm(seed, mapToken),
@@ -47,6 +50,23 @@ export function createMakeDesignTheme(design?: MakeDesignPresentation): ThemeCon
   return {
     algorithm,
     token: { ...dimensions, ...colors, motion: design?.choices?.motion !== 'reduced' },
-    components: toAntdComponentTokens(design),
+    components,
   };
+}
+
+export function createMakeDesignTheme(design?: MakeDesignPresentation): ThemeConfig {
+  return configureMakeDesignTheme(design, resolveAntdThemeTokens(design));
+}
+
+export function createMakeDesignProviderTheme(design?: MakeDesignPresentation) {
+  const appearance = resolveAntdProviderAppearance(design);
+  return { theme: configureMakeDesignTheme(design, appearance), variables: appearance.variables };
+}
+
+export function createMakeRegionRadiusTheme(design: MakeDesignPresentation): ThemeConfig {
+  const { borderRadius, borderRadiusLG } = resolveAntdRadii(design);
+  const { borderRadiusSM, borderRadiusXS, borderRadiusOuter } = theme.defaultAlgorithm({ ...theme.defaultSeed, borderRadius });
+  const radii = { borderRadius, borderRadiusLG, borderRadiusSM, borderRadiusXS, borderRadiusOuter };
+  const components = Object.fromEntries(ANTD_RADIUS_COMPONENTS.map(name => [name, radii]));
+  return { token: radii, components };
 }

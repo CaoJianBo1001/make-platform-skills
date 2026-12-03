@@ -51,12 +51,21 @@ export function resolveTypography(design = {}) {
   return { contract: supplied.contract ?? 'makeui-business-typography/v1', roles, tracking, sources, fallbacks };
 }
 
-export function toAntdTokens(design = {}) {
+export function resolveAntdRadii(design = {}) {
+  const style = design.controls?.style ?? {};
+  const borderRadius = dimension(style['--mk-radius'], dimension(design.metrics?.radius, 6, true), true);
+  return { borderRadius, borderRadiusLG: dimension(style['--mk-popup-radius'], borderRadius, true) };
+}
+
+function resolveAntdTextSize(design, roles) {
+  return { fontSize: roles.body, lineHeight: dimension(design.metrics?.lineHeight, 1.5) };
+}
+
+function makeAntdTokens(design, { roles }) {
   const dark = isDarkDesign(design);
   const colors = design.colors ?? {};
   const metrics = design.metrics ?? {};
   const style = design.controls?.style ?? {};
-  const radius = dimension(style['--mk-radius'], dimension(metrics.radius, 6, true), true);
   const explicitShadow = design.choices?.tuning?.fine?.shadow;
   const shadowInk = style['--mk-ink'] ?? colors.fg ?? (dark ? '#f5f5f5' : '#1f2329');
   const selectedShadow = explicitShadow === 'none' ? 'none' : explicitShadow === 'raised' ? `0 8px 24px color-mix(in srgb, ${shadowInk} 14%, transparent)` : `0 1px 6px color-mix(in srgb, ${shadowInk} 8%, transparent)`;
@@ -84,21 +93,42 @@ export function toAntdTokens(design = {}) {
     colorError: style['--mk-danger'] ?? colors.danger ?? '#ff4d4f',
     colorInfo: style['--mk-accent'] ?? colors.accent ?? '#1677ff',
     fontFamily: style['--mk-font'] ?? design.typography?.body ?? 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-    fontSize: resolveTypography(design).roles.body,
-    lineHeight: dimension(metrics.lineHeight, 1.5),
+    ...resolveAntdTextSize(design, roles),
     controlHeight: dimension(style['--mk-height'], dimension(metrics.controlHeight, 36)),
-    borderRadius: radius,
-    borderRadiusLG: dimension(style['--mk-popup-radius'], radius, true),
+    ...resolveAntdRadii(design),
   };
 }
 
-export function toAntdComponentTokens(design = {}) {
-  const tokens = toAntdTokens(design);
+export function toAntdTokens(design = {}) {
+  return makeAntdTokens(design, resolveTypography(design));
+}
+
+const fieldTextVariants = {
+  Input: 'input',
+  InputNumber: 'input',
+  Select: 'option',
+  DatePicker: 'input',
+  TimePicker: 'input',
+  Cascader: 'control',
+  TreeSelect: 'control',
+  AutoComplete: 'option',
+};
+
+export const ANTD_RADIUS_COMPONENTS = Object.freeze(['Button', ...Object.keys(fieldTextVariants)]);
+
+function buttonRadius(design, fallback) {
+  return dimension(design.controls?.style?.['--mk-action-radius'], dimension(design.layout?.componentSuite?.rules?.actionRadius, fallback, true), true);
+}
+
+function makeAntdComponentTokens(design, tokens, { roles }) {
   const style = design.controls?.style ?? {};
   const rules = design.layout?.componentSuite?.rules ?? {};
-  const roles = resolveTypography(design).roles;
   const text = { fontSize: roles.controlText, fontSizeSM: roles.controlText, fontSizeLG: roles.controlText };
-  const inputText = { ...text, inputFontSize: roles.controlText, inputFontSizeSM: roles.controlText, inputFontSizeLG: roles.controlText };
+  const variants = {
+    input: { ...text, inputFontSize: roles.controlText, inputFontSizeSM: roles.controlText, inputFontSizeLG: roles.controlText },
+    option: { ...text, optionFontSize: roles.controlText },
+    control: text,
+  };
   const fieldBackground = rules.field === 'inset' ? design.colors?.['surface-warm'] ?? design.colors?.bg : style['--mk-surface'] ?? design.colors?.surface;
   const field = { controlHeight: dimension(style['--mk-height'], dimension(design.metrics?.controlHeight, dimension(rules.fieldHeight, tokens.controlHeight))), borderRadius: dimension(style['--mk-radius'], dimension(design.metrics?.radius, dimension(rules.fieldRadius, tokens.borderRadius, true), true), true), ...(fieldBackground ? { colorBgContainer: fieldBackground } : {}) };
   return {
@@ -107,27 +137,97 @@ export function toAntdComponentTokens(design = {}) {
     Button: {
       ...text,
       controlHeight: dimension(style['--mk-action-height'], dimension(rules.actionHeight, tokens.controlHeight)),
-      borderRadius: dimension(style['--mk-action-radius'], dimension(rules.actionRadius, tokens.borderRadius, true), true),
+      borderRadius: buttonRadius(design, tokens.borderRadius),
     },
-    Input: { ...field, ...inputText },
-    InputNumber: { ...field, ...inputText },
-    Select: { ...field, ...text, optionFontSize: roles.controlText },
-    DatePicker: { ...field, ...inputText },
-    TimePicker: { ...field, ...inputText },
-    Cascader: { ...field, ...text },
-    TreeSelect: { ...field, ...text },
-    AutoComplete: { ...field, ...text, optionFontSize: roles.controlText },
+    ...Object.fromEntries(Object.entries(fieldTextVariants).map(([name, variant]) => [name, { ...field, ...variants[variant] }])),
     Tabs: { ...(design.colors?.['surface-warm'] ? { cardBg: design.colors['surface-warm'] } : {}) },
   };
+}
+
+export function resolveAntdThemeTokens(design = {}) {
+  const typography = resolveTypography(design);
+  const tokens = makeAntdTokens(design, typography);
+  return { tokens, typography, components: makeAntdComponentTokens(design, tokens, typography) };
+}
+
+export function toAntdComponentTokens(design = {}) {
+  return resolveAntdThemeTokens(design).components;
+}
+
+const workbenches = new Map([
+  ['sidebar', { mode: 'single', regions: ['main'] }],
+  ['double-sidebar', { mode: 'double', regions: ['main'] }],
+  ['top', { mode: 'top', regions: ['main'] }],
+  ['main-aside', { mode: 'header', regions: ['main', 'aside'] }],
+  ['canvas', { mode: 'bottom', regions: ['rail', 'main', 'aside'] }],
+]);
+
+const regionSpacings = new Map([
+  ['compact', { gap: 6, gutter: 10, rowHeight: 36 }],
+  ['standard', { gap: 16, gutter: 18, rowHeight: 48 }],
+]);
+
+/** Keep the selected region appearance available to views that open into a portal. */
+export function withRegionDesign(design, radius, spacing) {
+  const density = regionSpacings.get(spacing);
+  const scoped = density ? { ...design, metrics: { ...design.metrics, rowHeight: density.rowHeight } } : design;
+  if (!radius) return scoped;
+  const value = radius === 'flat' ? '0px' : '12px';
+  return {
+    ...scoped,
+    controls: {
+      ...scoped.controls,
+      style: { ...scoped.controls?.style, '--mk-radius': value, '--mk-action-radius': value, '--mk-popup-radius': value },
+    },
+  };
+}
+
+function detailRowVariables(rowHeight, { fontSize, lineHeight }) {
+  // Include one bottom border and keep a small gutter when large text outgrows a compact row.
+  const rowPadding = Math.max(4, (rowHeight - fontSize * lineHeight - 1) / 2);
+  return {
+    '--makeui-detail-row-height': `${rowHeight}px`,
+    '--makeui-detail-row-padding': `${rowPadding}px`,
+  };
+}
+
+export function toRegionSpacingVariables(design, spacing) {
+  const density = regionSpacings.get(spacing);
+  if (!density) return undefined;
+  return {
+    '--makeui-region-gap': `${density.gap}px`,
+    '--makeui-region-gutter': `${density.gutter}px`,
+    ...detailRowVariables(density.rowHeight, resolveAntdTextSize(design, resolveTypography(design).roles)),
+  };
+}
+
+function frameworkRegions(framework, spec) {
+  const settings = framework.settings ?? {};
+  const placements = settings.placements ?? {
+    summary: spec.regions.includes('rail') ? 'rail' : 'main',
+    records: 'main',
+    detail: spec.regions.includes('aside') ? 'aside' : 'main',
+  };
+  return spec.regions.map((id) => {
+    const options = settings.regions?.[id] ?? {};
+    // Older handoffs omit order when the components precede the built-in content.
+    const remaining = new Set([...(options.components ?? []), ...['summary', 'records', 'detail'].filter((key) => placements[key] === id)]);
+    const items = (options.order ?? []).filter((key) => remaining.delete(key));
+    items.splice(items.at(-1) === 'Pagination' ? items.length - 1 : items.length, 0, ...remaining);
+    return { id, items, combination: options.combination, spacing: options.spacing, radius: options.radius };
+  });
 }
 
 export function resolveAppPresentation(design = {}) {
   const structure = design.layout?.structure ?? {};
   const resolved = structure.resolvedNavigation ?? {};
   const explicit = design.choices?.navigation ?? structure.navigation?.id;
-  const recipeMode = design.layout?.recipe?.nav;
+  const recipe = design.layout?.recipe;
+  const recipeMode = recipe?.nav;
+  const framework = design.layout?.framework;
+  const workbench = workbenches.get(framework?.id);
   const rawMode = explicit && explicit !== 'system' ? explicit : resolved.mode ?? recipeMode ?? 'single';
-  const mode = rawMode === 'side' ? 'single' : ['single', 'double', 'top', 'rail', 'workspace'].includes(rawMode) ? rawMode : 'single';
+  const mode = workbench?.mode ?? (['single', 'double', 'top', 'rail', 'workspace'].includes(rawMode) ? rawMode : 'single');
   const defaults = { singleSidebar: 208, primaryRail: 64, secondarySidebar: 184, rail: 68, workspaceSidebar: 240 };
   const fallbacks = [];
   const widths = Object.fromEntries(Object.entries(defaults).map(([key, fallback]) => {
@@ -135,14 +235,20 @@ export function resolveAppPresentation(design = {}) {
     if (!(typeof given === 'number' && Number.isFinite(given) && given > 0)) fallbacks.push(`${key}:contract-default:${fallback}`);
     return [key, dimension(given, fallback)];
   }));
-  if (!recipeMode && !resolved.mode && (!explicit || explicit === 'system')) fallbacks.push('navigation:contract-default:single');
-  const surface = ['flat', 'boxed', 'inset'].includes(design.layout?.recipe?.surface) ? design.layout.recipe.surface : 'flat';
+  if (!workbench && !recipeMode && !resolved.mode && (!explicit || explicit === 'system')) fallbacks.push('navigation:contract-default:single');
+  const surface = ['flat', 'boxed', 'inset'].includes(recipe?.surface) ? recipe.surface : 'flat';
+  const overview = {
+    ...(['cards', 'strip', 'ledger', 'feature'].includes(recipe?.overview) && { composition: recipe.overview }),
+    ...(typeof recipe?.cards === 'boolean' && { cardLayout: recipe.cards }),
+  };
   const secondaryCards = design.layout?.secondaryCards ?? { enabled: design.choices?.secondaryCardsEnabled ?? false, style: design.choices?.secondaryCardStyle ?? 'system' };
   const secondaryStyle = secondaryCards.resolvedStyle ?? secondaryCards.style ?? 'system';
   const knownSecondaryStyle = ['soft', 'outline', 'accent', 'system'].includes(secondaryStyle);
   if (!knownSecondaryStyle && secondaryCards.enabled !== false) fallbacks.push(`secondaryCards.style:contract-default:system:${secondaryStyle}`);
   return {
     navigation: { mode, widths }, surface,
+    ...(workbench && { regions: frameworkRegions(framework, workbench) }),
+    ...(Object.keys(overview).length > 0 && { overview }),
     presentationId: design.layout?.presentation?.id ?? design.choices?.presentation ?? 'native',
     componentSuite: { ...design.layout?.componentSuite, rules: { ...design.layout?.componentSuite?.rules } },
     secondaryCards: { ...secondaryCards, resolvedStyle: knownSecondaryStyle ? secondaryStyle : 'system' },
@@ -152,17 +258,11 @@ export function resolveAppPresentation(design = {}) {
   };
 }
 
-export function toMakeDesignVariables(design = {}) {
-  const tokens = toAntdTokens(design);
+function makeDesignVariables(design, tokens, typography, presentation = resolveAppPresentation(design)) {
   const style = design.controls?.style ?? {};
-  const rowHeight = dimension(design.metrics?.rowHeight, 44);
-  // Include one bottom border and keep a small gutter when large text outgrows a compact row.
-  const rowPadding = Math.max(4, (rowHeight - tokens.fontSize * tokens.lineHeight - 1) / 2);
-  const presentation = resolveAppPresentation(design);
   const padding = dimension(design.metrics?.padding, dimension(design.layout?.recipe?.padding, 24));
   const shadow = design.choices?.tuning?.fine?.shadow ?? (presentation.componentSuite.rules.panels === 'elevated' ? 'soft' : 'none');
   const shadowValue = shadow === 'none' ? 'none' : shadow === 'raised' ? '0 8px 24px color-mix(in srgb, var(--makeui-ink) 14%, transparent)' : '0 1px 6px color-mix(in srgb, var(--makeui-ink) 8%, transparent)';
-  const typography = resolveTypography(design);
   const tracking = typography.tracking.body;
   return {
     '--makeui-bg': tokens.colorBgLayout,
@@ -203,8 +303,7 @@ export function toMakeDesignVariables(design = {}) {
     '--makeui-icon-stroke': design.choices?.icon === 'thin' ? '1.25' : '1.75',
     '--makeui-motion-duration': design.choices?.motion === 'reduced' ? '0ms' : '160ms',
     ...Object.fromEntries(Object.entries(presentation.navigation.widths).map(([key, value]) => [`--makeui-${key.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`, `${value}px`])),
-    '--makeui-detail-row-height': `${rowHeight}px`,
-    '--makeui-detail-row-padding': `${rowPadding}px`,
+    ...detailRowVariables(dimension(design.metrics?.rowHeight, 44), tokens),
     '--makeui-heading-font': style['--mk-heading-font'] ?? design.typography?.heading ?? tokens.fontFamily,
     '--makeui-heading-size': `${dimension(style['--mk-heading-size'], dimension(design.metrics?.headingSize, 20))}px`,
     '--makeui-radius': `${tokens.borderRadius}px`,
@@ -212,13 +311,45 @@ export function toMakeDesignVariables(design = {}) {
   };
 }
 
+export function toMakeDesignVariables(design = {}) {
+  const typography = resolveTypography(design);
+  return makeDesignVariables(design, makeAntdTokens(design, typography), typography);
+}
+
+export function resolveMakeAppShellAppearance(design = {}) {
+  const typography = resolveTypography(design);
+  const presentation = resolveAppPresentation(design);
+  const variables = makeDesignVariables(design, makeAntdTokens(design, typography), typography, presentation);
+  return { presentation, variables };
+}
+
+export function resolveAntdProviderAppearance(design = {}) {
+  const { tokens, typography, components } = resolveAntdThemeTokens(design);
+  return { tokens, components, variables: makeDesignVariables(design, tokens, typography) };
+}
+
+/** Share MakeDesign projections for callers that consume several of them together. */
+export function resolveMakeDesignTheme(design = {}) {
+  const typography = resolveTypography(design);
+  const tokens = makeAntdTokens(design, typography);
+  const variables = makeDesignVariables(design, tokens, typography);
+  const primary = tokens.colorPrimary;
+  const interactionColors = {
+    primarySoft: variables['--makeui-hover'],
+    link: primary,
+    focusRing: `color-mix(in srgb, ${primary} 24%, transparent)`,
+    mask: `color-mix(in srgb, ${tokens.colorText} 40%, transparent)`,
+  };
+  const shadow = variables['--makeui-shadow'].replaceAll('var(--makeui-ink)', tokens.colorText);
+  return { typography, tokens, variables, interactionColors, shadow };
+}
+
 /** Structural match for the public mobile theme API; no mobile runtime dependency. */
 export function toMakeMobileTheme(design = {}) {
-  const tokens = toAntdTokens(design);
-  const variables = toMakeDesignVariables(design);
+  const { tokens, variables, interactionColors, shadow } = resolveMakeDesignTheme(design);
   const rules = design.layout?.componentSuite?.rules ?? {};
   const primary = tokens.colorPrimary;
-  const primarySoft = variables['--makeui-hover'];
+  const { primarySoft, link, focusRing, mask } = interactionColors;
   const outlined = rules.action === 'outline';
   const soft = rules.action === 'soft';
   return {
@@ -228,7 +359,7 @@ export function toMakeMobileTheme(design = {}) {
     actionBackground: outlined ? 'transparent' : soft ? primarySoft : primary,
     actionText: outlined || soft ? primary : tokens.colorTextLightSolid,
     actionBorder: soft ? 'transparent' : primary,
-    actionRadius: `${toAntdComponentTokens(design).Button.borderRadius}px`,
+    actionRadius: `${buttonRadius(design, tokens.borderRadius)}px`,
     danger: tokens.colorError,
     success: tokens.colorSuccess,
     warning: tokens.colorWarning,
@@ -240,9 +371,9 @@ export function toMakeMobileTheme(design = {}) {
     placeholder: tokens.colorTextPlaceholder,
     line: tokens.colorBorderSecondary,
     controlBorder: tokens.colorBorder,
-    link: primary,
-    focusRing: `color-mix(in srgb, ${primary} 24%, transparent)`,
-    mask: `color-mix(in srgb, ${tokens.colorText} 40%, transparent)`,
+    link,
+    focusRing,
+    mask,
     fontFamily: tokens.fontFamily,
     headingFontFamily: variables['--makeui-heading-font'],
     monoFontFamily: variables['--makeui-mono-font'],
@@ -257,7 +388,7 @@ export function toMakeMobileTheme(design = {}) {
     lineHeight: variables['--makeui-line-height'],
     letterSpacing: variables['--makeui-tracking'],
     controlRadius: variables['--makeui-radius'],
-    shadow: variables['--makeui-shadow'].replaceAll('var(--makeui-ink)', tokens.colorText),
+    shadow,
     iconStroke: variables['--makeui-icon-stroke'],
     motionDuration: variables['--makeui-motion-duration'],
   };
@@ -268,9 +399,12 @@ export function resolveRecordSurface(design = {}, mode) {
     const choice = design.choices?.detailOpening;
     if (choice === 'page') return { kind: 'page' };
     if (choice === 'drawer' || choice === 'wide-drawer') {
-      const widths = design.layout?.structure?.widths;
-      const width = choice === 'drawer' ? dimension(widths?.drawer, 560) : dimension(widths?.wideDrawer, 960);
-      return { kind: 'drawer', size: `min(${width}px, 88vw)` };
+      const widths = design.layout?.structure?.detailWidths;
+      const saved = choice === 'drawer' ? widths?.drawer : widths?.wideDrawer;
+      const ratio = typeof saved === 'string' && /^(?:\d+(?:\.\d+)?|\.\d+)%$/.test(saved) ? parseFloat(saved) : NaN;
+      if (ratio > 0 && ratio <= 100) return { kind: 'drawer', size: saved };
+      // Older snapshots still select the same opening mode. Their pixel values are no longer applied.
+      return { kind: 'drawer', size: choice === 'drawer' ? '50%' : '88%' };
     }
   }
   return { kind: 'drawer', size: '60%' };
