@@ -1,6 +1,7 @@
 {
   "contract": "makeui-antd-foundation/v1",
   "library": "antd",
+  "capabilities": ["responsive-record-detail", "framework-regions"],
   "dependencies": {
     "antd": "6.7.2",
     "dayjs": "1.11.20",

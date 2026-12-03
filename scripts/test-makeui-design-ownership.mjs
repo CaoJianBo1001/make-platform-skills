@@ -24,7 +24,9 @@ function assertOwnership(usage) {
   assert.match(section, /唯一[^\n]*assets\/antd-foundation\//);
   assert.match(section, /生成快照[^\n]*不得[^\n]*手工[^\n]*组件行为/);
   assert.match(section, /修复[^\n]*回归[^\n]*makeui[^\n]*同步/);
-  assert.match(section, /foundation[^\n]*分发[^\n]*不[^\n]*另一套/);
+  assert.match(section, /导入[^\n]*版本化链接[^\n]*现网选择链接/);
+  assert.match(section, /生成应用[^\n]*读取[^\n]*项目内[^\n]*固定快照[^\n]*按项目的库和锁定版本/);
+  assert.doesNotMatch(section, /新版应用只读取[^\n]*版本化设计方案/);
   assert.match(section, /components\.html[^\n]*视觉参考/);
 }
 
@@ -44,8 +46,9 @@ test('entry, foundation, form contract and repository guide point to the same ow
 test('legacy resources and prototype examples do not become a second new-project component foundation', () => {
   const section = ownership(documents.usage);
   assert.match(section, /components\.html[^\n]*视觉参考/);
-  assert.match(section, /makeui-controls\/v1[^\n]*兼容[^\n]*新项目不默认/);
-  assert.match(documents.foundation, /同一部署路径/);
+  assert.match(section, /makeui-controls\/v1[^\n]*保留各自固定的资产和依赖/);
+  assert.match(documents.usage, /新项目不再默认复制 React Aria/);
+  assert.match(documents.foundation, /当前已加载 Skill 的完整/);
   assert.match(documents.foundation, /源仓库、安装副本和远端部署分别核对/);
   assert.match(documents.usage, /不主动给包自有区域接完整主题 Provider／mapper/);
   assert.match(documents.readme, /手机仅通过[^\n]*公开颜色接入与颜色投影[^\n]*主题主色/);
@@ -84,6 +87,7 @@ test('URL theme gaps follow the deferred package-theme policy and keep actual ve
 for (const [name, before, after] of [
   ['a second behavior owner', 'makeui 统一维护组件行为和 Make 表单／详情标准', 'MakeDesign 独立维护组件行为和表单标准'],
   ['hand-maintained preview implementation', '生成快照，不得手工修改组件行为', '另一份实现，可手工修改组件行为'],
+  ['the runtime is described as accepting only versioned links', '导入版本化链接或现网选择链接。生成应用统一读取项目内的固定快照', '新版应用只读取版本化设计方案'],
   ['prototype components used as the new runtime', 'components.html` 仅作视觉参考', 'components.html` 作为新项目运行组件'],
 ]) {
   test(`ownership guidance rejects regression: ${name}`, () => {

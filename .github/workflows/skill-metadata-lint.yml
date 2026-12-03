@@ -63,7 +63,18 @@ jobs:
             node scripts/test-makeui-antd-foundation.mjs \
               --dependencies="$makeui_foundation_dependencies" \
               --dom-dependencies="$makeui_foundation_dependencies"
+            node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
+
+      - name: Build and run pinned MakeDesign illustration with Vite 5 and 8
+        run: |
+          for makeui_vite_version in 5.4.21 8.3.0; do
+            npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+              --package="vite@$makeui_vite_version" --package=jsdom@29.1.1 -- sh -ec '
+              makeui_vite_dependencies="$(dirname "$(dirname "$(command -v vite)")")"
+              node --experimental-vm-modules scripts/test-makeui-vite-illustration.mjs --dependencies="$makeui_vite_dependencies"
+            '
+          done
 
       - name: Check Ant Design foundation with React 18 StrictMode
         run: |

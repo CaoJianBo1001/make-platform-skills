@@ -4,7 +4,7 @@ PC 所选风格的字体与字号需要按业务语义使用，不能把展示�
 
 ## 读取角色与来源
 
-新交接的 `typography.contract` 为 `makedesign/business-typography/v1`，保留 body／heading／mono 字体声明，并提供 `typography.roles`、`sources` 与 `tracking`。角色值为 px 数字，来源说明所选规范组件 Token、既有业务 profile、平台合同或微调比例；不能只保存最后的数字。
+项目快照 `designPlan.appearance.typography` 的 `contract` 为 `makedesign/business-typography/v1`，保留 body／heading／mono 字体声明，并提供 `typography.roles`、`sources` 与 `tracking`。角色值为 px 数字，来源说明所选规范组件 Token、既有业务 profile、平台合同或微调比例；不能只保存最后的数字。
 
 | 角色 | 使用位置 |
 | --- | --- |
@@ -24,7 +24,7 @@ PC 所选风格的字体与字号需要按业务语义使用，不能把展示�
 
 用户明确微调的 PC 正文和页面标题应精确保留。其他 PC 正文角色按最终正文与原业务正文基线的比例缩放，其他 PC 标题角色按最终页面标题与原页面标题基线的比例缩放；预设与微调只缩放一次。不要因为验收样例使用正文 18／标题 32，就把抽屉和说明文字全部变成相同值；也不能静默更改用户确实选定的 PC 18／32。手机不参加此 PC 比例缩放，已有 payload 中的手机角色也不构成手机文字定制要求。
 
-默认 `tracking-display` 属于对应 PC 标题角色，不能直接传播给正文和所有控件。存在用户明确的 PC 全局字距微调时，PC 各角色保留该选择；新交接用 `typography.tracking.body`／`heading` 区分。旧 payload 缺少角色或字距分类时，采用已核验的官方／Make 兼容回退并记录来源，保留无法区分来源的既有明确值，不声称还原了完整原规范。旧 URL 经新版 MakeDesign 读取后可补出角色，原 query 与 metrics 保持兼容；手机仍保留原字距。
+默认 `tracking-display` 属于对应 PC 标题角色，不能直接传播给正文和所有控件。存在用户明确的 PC 全局字距微调时，PC 各角色保留该选择；新交接用 `typography.tracking.body`／`heading` 区分。旧 payload 缺少角色或字距分类时，采用已核验的官方／Make 兼容回退并记录来源，保留无法区分来源的既有明确值，不声称还原了完整原规范。现网选择链接的字号和字距以该链接渲染的交接数据为准。手机仍保留原字距。
 
 ## 实际组件消费
 

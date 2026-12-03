@@ -28,6 +28,7 @@ export interface MakeDesignPresentation {
     secondaryCardStyle?: string;
     tuning?: { font?: string; spacing?: string; controls?: string; radius?: string; palette?: string; fine?: { shadow?: 'none' | 'soft' | 'raised'; fonts?: Partial<Record<'body' | 'heading' | 'mono', string>>; metrics?: Partial<Record<string, number>>; colors?: Partial<Record<'light' | 'dark', Partial<Record<string, string>>>> } };
     detailOpening?: 'system' | 'page' | 'drawer' | 'wide-drawer';
+    documentData?: { title: string; alignment: 'left' | 'center'; showSubtitle: boolean };
   };
   colors?: Record<string, string>;
   metrics?: {
@@ -44,10 +45,19 @@ export interface MakeDesignPresentation {
   typography?: Partial<Record<'body' | 'heading' | 'mono', string>> & { roles?: Partial<Record<MakeTypographyRole, number>>; tracking?: { body?: number; heading?: number }; sources?: Readonly<Record<string, string>>; contract?: string };
   illustration?: { id?: string; name?: string; path?: string; asset?: string; filter?: string; sha256?: string; bytes?: number; source?: string } | null;
   layout?: {
+    framework?: {
+      id: string;
+      contentSource?: string;
+      settings?: {
+        placements?: Partial<Record<'summary' | 'records' | 'detail', MakeFrameworkRegionId | 'pending'>>;
+        regions?: Partial<Record<MakeFrameworkRegionId, MakeFrameworkRegionOptions & { components?: readonly string[]; order?: readonly string[] }>>;
+      };
+    };
     recipe?: { id?: string; name?: string; note?: string; nav?: string; surface?: string; row?: number; padding?: number; title?: number; overview?: string; cards?: boolean };
     presentation?: { id?: string; name?: string; note?: string; traits?: readonly string[] };
     componentSuite?: { id?: string; name?: string; note?: string; rules?: Readonly<Record<string, string | number | undefined>> };
     structure?: {
+      detailWidths?: { drawer?: `${number}%`; wideDrawer?: `${number}%` };
       widths?: { drawer?: number; wideDrawer?: number; singleSidebar?: number; primaryRail?: number; secondarySidebar?: number; rail?: number; workspaceSidebar?: number };
       resolvedNavigation?: { mode?: string; singleSidebar?: number; primaryRail?: number; secondarySidebar?: number; rail?: number; workspaceSidebar?: number };
       navigation?: { id?: string; name?: string; note?: string };
@@ -57,11 +67,23 @@ export interface MakeDesignPresentation {
   };
 }
 
-export type MakeNavigationMode = 'single' | 'double' | 'top' | 'rail' | 'workspace';
+export type MakeNavigationMode = 'single' | 'double' | 'top' | 'rail' | 'workspace' | 'header' | 'bottom';
+export type MakeFrameworkRegionId = 'main' | 'aside' | 'rail';
+interface MakeFrameworkRegionOptions {
+  combination?: 'split';
+  spacing?: 'compact' | 'standard';
+  radius?: 'flat' | 'round';
+}
+export interface MakeFrameworkRegion extends MakeFrameworkRegionOptions {
+  id: MakeFrameworkRegionId;
+  items: readonly string[];
+}
 
 export interface ResolvedAppPresentation {
+  regions?: readonly MakeFrameworkRegion[];
   navigation: { mode: MakeNavigationMode; widths: { singleSidebar: number; primaryRail: number; secondarySidebar: number; rail: number; workspaceSidebar: number } };
   surface: 'flat' | 'boxed' | 'inset';
+  overview?: { composition?: 'cards' | 'strip' | 'ledger' | 'feature'; cardLayout?: boolean };
   presentationId: string;
   componentSuite: NonNullable<NonNullable<MakeDesignPresentation['layout']>['componentSuite']> & { rules: Readonly<Record<string, string | number | undefined>> };
   secondaryCards: NonNullable<NonNullable<MakeDesignPresentation['layout']>['secondaryCards']>;

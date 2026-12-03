@@ -9,6 +9,8 @@
 ```text
 public-theme/                  本目录完整内容
 antd-foundation/theme.mjs       既有纯解析器，无 AntD runtime import
+antd-foundation/types.ts        AntD 方案适配器的宿主声明
+design-plan/                   AntD 路线从快照投影时复制该目录
 mobile-brand-theme.mjs
 mobile-brand-theme.d.mts
 ```
@@ -17,12 +19,13 @@ mobile-brand-theme.d.mts
 
 ## 受控接入
 
-`createFixedProjectThemeHost` 是可执行组合示例。传入已经挂载的表格、受控主题 setter 及宿主自有颜色作用域，不传业务 Controller。下例用于上述正式版本，仍须核验宿主实际安装的公开 API；旧版保留显式兼容路径：
+`createFixedProjectThemeHost` 是可执行组合示例。传入已经挂载的表格、受控主题 setter 及宿主自有颜色作用域，不传业务 Controller。下例用于上述正式版本，仍须核验宿主实际安装的公开 API；旧版保留显式兼容路径。有插图的 Vite 项目按 [插图接线](../../references/antd-foundation.md#vite-插图接线) 准备同源静态路径后复用。
 
 ```js
 import * as canvasRuntime from '@qfei-design/canvas-table';
 import * as approvalRuntime from '@qfei-design/make-app-approval';
 import {createFixedProjectThemeHost} from './public-theme/index.mjs';
+import {toFoundationDesign} from './design-plan/antd.mjs';
 
 const visualHost = createFixedProjectThemeHost({
   owner: projectRegion,
@@ -38,23 +41,24 @@ const visualHost = createFixedProjectThemeHost({
   logger: themeLogger,
 });
 
-// projectDesign 是项目中已固定、已校验的方案 JSON。
-// 初始化及项目主动更新方案时调用；不要在每次 render 中重复调用。
+// snapshot 是导入结果，无图时可省略 illustrationUrl。
+// 在初始化及更新快照时生成一次。根 Provider 和公共主题入口复用此结果。
+const currentDesign = toFoundationDesign(snapshot, illustrationUrl);
 visualHost.updateProjectTheme({
-  design: projectDesign,
+  design: currentDesign,
   foundation: {library: 'antd'},
 });
 ```
 
 示意中的宿主变量须接到现有项目：`setApprovalTheme` 更新包公开 `/react` 的 `MakeApprovalThemeProvider` 的 `theme`；手机 setter 更新独立的移动颜色 Provider。Provider、Form、Controller 和路由不按主题设置 `key`。普通表单／详情继续使用 makeui 原骨架与所选主组件库，布局 recipe 仍由宿主解析，不交给公共包。
 
-PC 直接使用 `normalizePublicTheme` 和 `toApprovalTheme(..., {capability, presentation: 'desktop', resolveColor})`；手机分支调用 `toApprovalTheme(..., {capability, presentation: 'mobile'})` 与 `toMobileBrandTheme`。手机绝不复用完整 PC 主题或 PC 的组件库 Provider 配置；只跟品牌色，原字体、布局、控件及交互保持。受控绑定的 `apply(snapshot, {presentation: 'mobile'})` 也只做手机投影并跳过 Canvas。
+PC 直接使用 `normalizePublicTheme` 和 `toApprovalTheme(..., {capability, presentation: 'desktop', resolveColor})`；手机分支调用 `toApprovalTheme(..., {capability, presentation: 'mobile'})` 与 `toMobileBrandTheme`。手机绝不复用完整 PC 主题或 PC 的组件库 Provider 配置；只跟品牌色，原字体、布局、控件及交互保持。受控绑定使用 `normalizePublicTheme` 的语义主题结果调用 `apply(themeSnapshot, {presentation: 'mobile'})`，只做手机投影并跳过 Canvas。
 
 不要把合同字符串写死来绕过缺失导出。旧正式包只能显式选择 `compatibility.canvas: 'legacy-style'` 或 `compatibility.approval: 'host-slots'`，保留原公开接入并记录内部未同步区域；兼容结果不代表完整主题已覆盖。
 
 ## 方案与能力边界
 
-- 项目保存原交接数据、URL、来源 revision／hash、组件库和适配版本；默认不在运行时订阅官网。替换固定方案数据不要求修改各包源码。
+- 项目保存校验后的快照和本地插图，记录来源版本、修订摘要、组件库和适配版本。链接及页面临时交接只用于导入。用非 AntD 基座的宿主通过自身的 `resolveDesign` 消费相同快照。
 - `PUBLIC_THEME_TARGETS` 列出本批目标及差异；Canvas／审批的 `availability: 'released'` 表示本指导已核验的正式接口，实际安装包仍须通过公开能力常量门禁。Canvas 的布局 recipe、任意自定义 renderer、字距、面板阴影等不因传入 style 自动支持；宿主 renderer 读取同一当前主题，不能缓存初始颜色。空态插画仍是原资源。
 - 颜色 resolver 的 owner 必须是已连接的宿主自有主题作用域。未定义 CSS 变量无回退时明确失败；有合法回退、`currentColor` 和 `color-mix()` 则在真实浏览器求值，再验证可绘制。不要用固定黑色或 mock 颜色冒充解析结果。
 - 审批列表内部也使用 Canvas。PC 组合应给 `toApprovalTheme` 传同一个 `resolveColor`，统一将颜色与边框转换为可绘制值；受控 Host 已自动转发这一边界。仅 DOM 展示可不传，保留合法 CSS 值；手机不执行 Canvas 颜色解析，仍只投影品牌色。

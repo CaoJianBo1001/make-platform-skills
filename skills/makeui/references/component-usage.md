@@ -23,9 +23,9 @@
 
 MakeDesign 负责风格、布局选择、预览和方案交接，交付完整设计数据及其来源；makeui 统一维护组件行为和 Make 表单／详情标准。Ant Design 基座的唯一实现来源是本 Skill 的 [assets/antd-foundation/](../assets/antd-foundation/index.tsx)，字段、值适配、授权结果和业务接口仍按各自合同接入。
 
-MakeDesign 的 `src/foundation/antd/` 是生成快照，不得手工修改组件行为；组件修复与行为回归先在 makeui 完成，再显式同步固定版本供预览和下载使用。同步需核对完整文件集合、来源版本、逐文件哈希及运行依赖，普通官网构建只消费已固定快照，不读取某台电脑的兄弟仓库。远端 `foundation` 是 makeui 资产的同部署分发，不建立另一套组件标准；旧来源字段仅作兼容读取，新快照不以独立 `localPatch` 维护分叉。源仓库、安装副本、官网快照和实际部署分别核对，不能把任一处更新当成全部同步。
+官网预览用经过测试的固定生成快照，不得手工修改组件行为。共享骨架的修复和回归先进入 makeui，官网按自身发布节奏同步。Agent 按 [方案导入流程](design-plan.md) 导入版本化链接或现网选择链接。生成应用统一读取项目内的固定快照，组件接入按项目的库和锁定版本选择。预览与生成分别验收，既有项目沿用已固定的数据与基座。
 
-设计器内的示例字段、静态候选、保存演示和 `components.html` 仅作视觉参考，不作为真实 Make Schema、候选、权限、校验或提交规则。新项目继续使用本 Skill 的表单／详情与字段适配合同。旧 `makeui-controls/v1` 保留历史兼容，新项目不默认消费其 React Aria 实现或安装相关依赖；原方案 URL 与设计数据仍可完整恢复。其他公共包的自有 UI 按 [主题范围](#完整方案应用与差异记录) 后续单独同步。
+设计器内的示例字段、静态候选、保存演示和 `components.html` 仅作视觉参考，不作为真实 Make Schema、候选、权限、校验或提交规则。新项目继续使用本 Skill 的表单／详情与字段适配合同。已使用 `makeui-controls/v1` 的项目保留各自固定的资产和依赖。其他公共包的自有 UI 按 [主题范围](#完整方案应用与差异记录) 后续单独同步。
 
 ## Selection strategy
 
@@ -37,17 +37,16 @@ In all other cases, ask **要使用 MakeDesign 选择项目风格吗？** using 
 
 视觉来源与唯一组件基座是两项配置：视觉来源是 MakeDesign 方案或组件库默认主题，组件基座是承载真实业务控件的一套 React 库。设计路线未确认前不安装依赖或生成 UI。MakeDesign 分支默认使用 Ant Design，告知用户“采用所选 MakeDesign 风格，业务控件使用 Ant Design 基座”，不增加新的必答问题；已明确指定 Arco Design、shadcn/ui 或其他兼容 React 库时保留该选择。模板自带依赖不是用户已选择该基座的证据。已有项目保留其既有库，用户要求迁移时另行确认迁移范围。
 
-- 使用 MakeDesign → immediately perform both actions in the same handoff. Open [MakeDesign](https://make.qfei.cn/design/) in a visible, focused tab in the user's browser and send a clickable link to that page in the conversation, including when opening succeeds. Tell the user to choose a style, adjust it if needed, click 复制方案链接 in the upper-right corner, and paste the URL back into this conversation. Verify the target URL and visible style-gallery content before reporting that the page is open. If the tab is blank or hidden, recover the navigation or bring it into view. If browser control is unavailable or opening fails, explain the opening problem in the same message with the clickable link and instructions. Wait for a valid plan and read its handoff before generating UI.
+- 使用 MakeDesign → immediately perform both actions in the same handoff. Open [MakeDesign](https://make.qfei.cn/design/) in a visible, focused tab in the user's browser and send a clickable link to that page in the conversation, including when opening succeeds. Tell the user to choose a style, adjust it if needed, click 保存方案 and then 复制方案链接 in the upper-right corner, and paste the URL back into this conversation. Verify the target URL and visible style-gallery content before reporting that the page is open. If the tab is blank or hidden, recover the navigation or bring it into view. If browser control is unavailable or opening fails, explain the opening problem in the same message with the clickable link and instructions. Wait for a valid plan and read its handoff before generating UI.
 - 选择组件库 → use the library selection below；此分支使用所选库的默认主题。用户可明确从 MakeDesign 返回此分支，或在已有唯一基座上应用 MakeDesign 风格，不因此并装另一套库。
 
 ### MakeDesign branch
 
-1. Open the exact returned official design link with its query intact in a browser, replacing the fragment with `#makeui`. Keep the original origin of a valid returned plan, including a Test plan. Read the rendered JSON in `#makeui-handoff`. Static HTML alone is the app shell. With a local matching MakeDesign checkout, the alternative is `npm run --silent read:design-url` in the prepared module; pass the URL via stdin to preserve query encoding. If the user sends a gallery link, ask them to choose a style and click 复制方案链接. For an unrecognized version, invalid URL or unreachable site, explain which input is missing and retry or request a newly copied plan link. Keep the chosen design branch pending.
-2. Use `choices` for the selected design, layout, theme, illustration, document options and fine edits. Use the resolved layout rules, colors, metrics, typography roles and component style variables for implementation. Read the selected `designPackage` from the browser result for original tokens, DESIGN.md and USAGE.md; for the local reader use the matching prepared system package. Only consume assets from the same MakeDesign deployment. Treat a style ID such as `antd` or `github` as a design choice.
-3. 先记录唯一基座，AntD 宿主再读取可选的 `foundation`：校验 `foundation.contract` 与资产 `asset.contract` 均为 `makeui-antd-foundation/v1`，`foundation.library` 与资产 `library` 均为 `antd`，`foundation.asset` 必须属于当前方案的同一部署。按 [AntD 基座接入](antd-foundation.md) 消费源码与样式。缺少 `foundation` 的旧部署可使用已安装 Skill 的同版资产读取 v1 方案主题，必须记录资产来自本机安装副本，不能声称远端已提供新基座资产。声明了 `foundation` 却合同不符、资产无法读取或来源不符时，不消费该声明，说明问题并请求兼容资产；不静默回退另一来源。非 AntD 宿主跳过 AntD 资产消费，不能因方案附带该声明改变已指定的库。
-4. 旧 `controls.asset` 继续兼容：读取时校验 `controls.contract` 与返回的 `asset.contract` 都是 `makeui-controls/v1`。其 `controls.style` 可提供 v1 主题映射，不再默认复制 React Aria 的 `fields.tsx`/`fields.css`，也不自动安装该原型包依赖。指定 Arco、shadcn/ui 或其他库时，沿所选基座的公开主题和控件 API 接入 `choices`、颜色、尺寸及已支持能力，不因为缺少 AntD 基座而安装 AntD、复制 AntD 组件或混入 React Aria。旧控件包合同错误时不得消费其中源码或样式；独立有效的设计数据能否继续使用，应说明受影响的具体字段与能力。
-5. 普通桌面／平板记录 **detail** 才消费 `choices.detailOpening`：`page` 使用有返回导航的详情路由；`drawer`／`wide-drawer` 使用对应 `layout.structure.widths.drawer`／`wideDrawer`（v1 为 560／960px，上限 88vw）。将包含 choices 和 layout 的完整固定方案传给当前主题入口，不只保留 colors 或风格 ID；详情从当前方案解析容器，不能另写固定 560px 或复用 create 的展示参数。按 [详情方案接线与验收](record-detail-acceptance.md) 在生成 App 的实际详情面板测量，而非拿官网预览作为通过证据。`system` 或缺省使用 Make 平台默认。新建／编辑默认仍为 60% 右侧 Drawer，不受详情宽度选择覆盖。无论主题或详情容器如何选择，都遵循 [统一表单与详情骨架](drawer-layout.md) 和 [字段图标](field-type-icons.md)。手机继续使用 Make 移动包的全屏任务页与字段适配；CanvasTable、权限、审批、操作和分析详情遵循各自合同。
-6. 保存原方案 URL、实际加载的 Skill 路径与版本、唯一基座与版本、主题映射及明确的能力差异。先检查 workspace、Form、Detail、禁用态和弹层均消费当前主题，再用真实宿主恢复已保存字段、编辑并检查最终 Make payload，包括日期边界、时间精度、多选和级联变化。页面示例及演示指标不扩展 PRD／DSL 的业务范围。
+1. 接收用户复制的方案链接并保留原来源，正式站和测试站各读回各自的方案。入口链接或无效方案须说明原因并回原工作台重新保存、复制。插图读取临时失败时可重试同一方案。
+2. 按 [方案导入与快照](design-plan.md) 执行 `import-design-plan.mjs`。版本化链接直接解码，现网选择链接由 Agent 读取同一方案页面生成的交接再导入。用户只需复制并回传链接。方案无效或宿主缺少必需能力时，说明相应选择和原因并暂停依赖它的生成。
+3. AntD 宿主使用已加载 Skill 的同版基座（`makeui-antd-foundation/v1`）和 [方案适配](antd-foundation.md)，不依赖官网下载实现，不能声称远端已提供新基座资产。新项目不再默认复制 React Aria 的 `fields.tsx`/`fields.css`。使用其他库时继续沿该库的公开能力落实方案，不因为缺少 AntD 基座而安装 AntD、复制 AntD 组件或混入 React Aria。
+4. 普通桌面／平板记录 **detail** 消费 `layout.detail.mode`。`page` 使用有返回导航的详情路由。`drawer`／`wide-drawer` 分别按 `layout.detail.widths.drawer`／`wideDrawer` 的方案比例自适应，标准与大抽屉在设计器的默认值为 50%／88%，承载区窄于 768px 时铺满。`system` 使用 Make 默认。新建／编辑默认使用独立的 60% 右侧 Drawer。以 [真实详情验收](record-detail-acceptance.md) 核对项目。无论主题或容器如何选择，都遵守 [统一表单与详情骨架](drawer-layout.md)、[字段图标](field-type-icons.md) 和对应字段合同。移动端继续使用独立全屏任务页与字段适配。
+5. 保存快照修订、风格标识、来源版本、Skill 与组件版本、映射和可复现的能力差异。完整链接只参与本次导入。workspace、Form、Detail、禁用态及弹层均使用当前主题，再以实际宿主验证日期边界、时间精度、多选、级联、权限和保存回读。预览模板与示例指标不扩展 PRD／DSL 的真实业务范围。
 
 | Desktop/tablet field | Controlled adapter |
 | --- | --- |
@@ -83,15 +82,17 @@ The component-library mapping below is the desktop/tablet default. On phones, `m
 
 文字按 [业务字号角色](business-typography.md) 消费 `typography.roles`、`tracking` 与来源；页面展示标题、记录容器、字段、辅助文字及手机页头不能共用一个大字号，用户已明确的微调保留原含义。
 
-MakeDesign 分支必须以同一份已解析方案驱动 PC／平板 Shell、导航、页面布局、表面、字体、间距、控件、细节与弹层，覆盖首页、列表、新建／编辑、详情、独立业务页面和各类状态；不能只把主色传给 AntD Provider 就报告完成。`choices` 的整体方案、页面视觉、导航、普通详情、组件语言、字体／密度／控件／圆角微调、插画与已有次级卡片样式按各自作用范围消费，原始设计包提供规范与 Token 来源。手机默认只消费主色／选中强调色，PC 的字体、密度、导航和组件语言不适用于手机；这属于明确平台范围，不是遗漏方案。Make 的权限、字段语义、受控值、操作资格、表单／详情结构及手机包合同保持生效，不用统一结构为理由把外观改回固定模板。
+MakeDesign 分支必须以同一份已解析方案驱动 PC／平板 Shell、导航、页面布局、表面、字体、间距、控件、细节与弹层，覆盖首页、列表、新建／编辑、详情、独立业务页面和各类状态；不能只把主色传给 AntD Provider 就报告完成。从 `designPlan.appearance`、`layout`、`illustration` 读取有效颜色、文字角色、导航、普通详情、组件外观、控件尺寸、圆角和适用装饰。各宿主通过所选组件库公开接口接线。手机默认只消费主色／选中强调色，PC 的字体、密度、导航和组件语言不适用于手机；这属于明确平台范围，不是遗漏方案。Make 的权限、字段语义、受控值、操作资格、表单／详情结构及手机包合同保持生效，不用统一结构为理由把外观改回固定模板。
 
 方案明确的导航优先于默认左侧栏；`system` 继承本方案 recipe，而不是统一生成左侧栏。普通详情的显式 page／drawer／wide-drawer 继续按方案执行；新建／编辑、审批任务和分析汇总遵循各自的容器合同。方案未给出对应值时，才使用当前已核验基座的官方 fallback，并记录来源；属于 Make 展示合同的默认行为也记录对应合同，不能把未知能力伪装成方案选择。Intercom、GitHub 等验收样例用于检验映射，不是新项目默认，不得复制它们的固定色值、字体、尺寸或布局来替代另一份方案。
 
 生成前和验收时，逐项记录选择的适用范围、已实现、不适用、未支持及差异。一个选择不适用须有 PRD／页面类型或公开能力依据，例如没有既有统计卡片时不新增演示指标；不能省略记录后声称所有选择都已应用。不支持的选择不得静默忽略，也不能捏造公开 API、Token、组件导出或外部资源；说明原选择、所需效果、当前能力、受影响页面与可选处理，暂停依赖该缺口的实现，等待用户明确取舍或所需能力补齐，不阻塞无关业务。
 
-整体视觉的公开能力按实际安装包与当前资产核验；主题或布局未覆盖公共组件时，明确记录差异，不覆盖其私有 DOM／CSS。旧部署回退仍消费用户的原方案，只替换已明确记录的基座来源，不将本机样例当作用户方案。验收必须比较方案值与真实页面计算样式和布局；源码存在变量、某个主题文件或颜色相似不能证明完整方案已生效。
+整体视觉的公开能力按实际安装包与当前资产核验；主题或布局未覆盖公共组件时，明确记录差异，不覆盖其私有 DOM／CSS。存量项目沿用已固定的方案和基座。新接入使用已加载 Skill 的同版基座并记录资产来源。验收必须比较方案值与真实页面计算样式和布局；源码存在变量、某个主题文件或颜色相似不能证明完整方案已生效。
 
 同一 App 切换完整方案时，不能按设计 ID 重建业务 Controller、Form 或路由树，也不能让下级继续使用初始方案常量；由单个 Provider 提供当前方案，主题、Shell、Surface 与弹层统一继承。AntD 接入按 [当前方案与展示解析](antd-foundation.md#当前方案与展示解析) 使用已核验入口，覆盖 motion 单项变化在内的挂载次数、草稿、数据与请求状态保留验收。
+
+存在 `layout.framework` 时，按 [框架区域与表单状态](antd-foundation.md#框架区域与表单状态) 绑定宿主已有业务视图，并在跨区移动时验证草稿与请求状态。指定非 AntD 库时用其公开能力落实同一布局和状态要求，保留该项目的唯一组件基座。
 
 ### 明确纳入公共组件主题时
 

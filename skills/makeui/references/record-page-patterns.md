@@ -25,7 +25,7 @@ PC／手机都须把标签与可编辑控件接在同一份实际ID上。不要�
 
 从实际安装 makeui 复制 [mobile-form-acceptance.mjs](../scripts/mobile-form-acceptance.mjs) 和相邻 [类型](../scripts/mobile-form-acceptance.d.mts)，同时保留 [原表单验收](mobile-form-acceptance.md)。实际字段／路由挂载使用正式公共组件、主 UI 库及真实宿主样式；只替换请求、授权等边界。
 
-MakeDesign 为普通详情给出显式容器选择时，另按 [详情方案接线与验收](record-detail-acceptance.md) 复制独立的 PC 详情门禁并接入项目测试。用原始固定方案核对真实 DOM 的 page／drawer 与宽度；漏传方案、误用 create、硬编码 560px 或宿主 CSS 覆盖必须失败。已有手机门禁不承担 PC 详情判断，官网预览和解析器单测不作为生成 App 的验收结果。
+MakeDesign 为普通详情给出显式容器选择时，按 [详情方案接线与验收](record-detail-acceptance.md) 把独立的 PC 门禁接入项目测试。用原始固定方案和真实 DOM 核对业务模式、page／drawer 与自适应宽度。用漏传方案、误用 create、固定像素或宿主 CSS 覆盖验证门禁会拒绝错误接线。手机继续走自己的验收门禁，生成 App 的尺寸结论应来自实际宿主页面。
 
 | 风险 | 需要的证据 |
 | --- | --- |

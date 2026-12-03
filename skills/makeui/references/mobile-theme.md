@@ -16,13 +16,16 @@ MakeDesign 默认负责 PC 的完整视觉。手机只跟随当前方案的主�
 
 ## 默认品牌色接入
 
-将本 Skill 的 `assets/mobile-brand-theme.mjs` 与配套 `.d.mts` 一起复制到宿主共享工具目录，以下示例假定路径为 `./lib/mobile-brand-theme.mjs`。`toMobileBrandTheme(theme)` 接受已解析的主题语义对象，只投影 `primary`、`onPrimary`、`primarySoft`、`link`、`focusRing`，并保持手机实心主按钮：`actionBackground = primary`、`actionBorder = primary`、`actionText = onPrimary`。输入缺少值时不硬编颜色，其余键不输出；不要用对象展开把完整 PC 主题重新传回 Provider。
+将本 Skill 的 `assets/mobile-brand-theme.mjs` 与配套 `.d.mts` 一起复制到宿主共享工具目录，以下示例假定路径为 `./lib/mobile-brand-theme.mjs`。`toMobileBrandTheme(theme)` 接受已解析的主题语义对象，只投影 `primary`、`onPrimary`、`primarySoft`、`link`、`focusRing`，并保持手机实心主按钮：`actionBackground = primary`、`actionBorder = primary`、`actionText = onPrimary`。输入缺少值时不硬编颜色，其余键不输出；不要用对象展开把完整 PC 主题重新传回 Provider。示例的 `illustrationUrl` 复用宿主已解析的项目静态路径，有插图的 Vite 项目按 [插图接线](antd-foundation.md#vite-插图接线) 准备。
 
 ```tsx
 import { MakeMobileThemeProvider, useMakeMobileTheme } from '@qfei-design/make-app-mobile/presentation';
 import { MakeDesignProvider, toMakeMobileTheme } from './components/make-foundation';
 import { toMobileBrandTheme } from './lib/mobile-brand-theme.mjs';
+import { toFoundationDesign } from './design-plan/antd.mjs';
 
+// snapshot 来自统一导入，无图时可省略 illustrationUrl。
+const currentDesign = toFoundationDesign(snapshot, illustrationUrl);
 const mobileBrand = toMobileBrandTheme(toMakeMobileTheme(currentDesign));
 
 // 宿主原有业务 Controller 在两个 View 的共同父级，切换不重建业务状态。
