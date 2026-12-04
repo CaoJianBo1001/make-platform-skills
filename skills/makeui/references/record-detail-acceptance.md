@@ -54,7 +54,11 @@ const evidence = assertRecordDetailPresentation({
 | 正文完全落在垂直或水平滚动条的占位区 | 空间不属于可用视口，首屏检查失败 |
 | 用未挂载、隐藏、零矩形节点或动画中间态作证据 | 等待实际容器展示并稳定后再检查 |
 
-默认使用应用 DOM 所属文档的可用视口宽高，排除实际滚动条占位，iframe 使用自己的可用视口。抽屉由工作台列等局部容器承载时，独立测量该容器的左右边界（相对当前文档视口的 CSS 像素），将 `expectedBounds: { left, right }` 传给下面任一验收函数。边界来自测量负责布局的容器。AntD 基座默认把 Drawer 挂到文档 body，框架区域本身不切换承载区。使用局部承载区时，宿主用有定位的容器和局部 AntD `ConfigProvider`，经公开 `getPopupContainer` 指向该容器，并用 `drawer.styles.root.position: "absolute"` 让 Drawer 以它为定位范围，再实测宽度及右缘。新版门禁按 `layout.detail.widths` 的实际选择验收，缺少所选比例即失败。旧方案可读 `layout.structure.detailWidths`，只有旧数值宽度或未声明比例时才采用标准 50%／大抽屉 88%。可用宽度窄于 768px 时，两种显式抽屉均为 100%。此门禁针对显式普通 PC／平板详情，新建、编辑、默认详情及手机仍按各自合同验证。
+默认使用应用 DOM 所属文档的可用视口宽高，排除实际滚动条占位，iframe 使用自己的可用视口。抽屉由工作台列等局部容器承载时，独立测量该容器的左右边界（相对当前文档视口的 CSS 像素），将 `expectedBounds: { left, right }` 传给下面任一验收函数。边界来自测量负责布局的容器。
+
+AntD 基座默认沿用宿主已有的弹层挂载策略，未配置时 Drawer 挂到文档 body。框架区域本身不切换承载区。需要局部承载时，按 [局部抽屉的接线与验收](#局部抽屉的接线与验收) 设置独立定位层和列表滚动层。
+
+新版门禁按 `layout.detail.widths` 的实际选择验收，缺少所选比例即失败。旧方案可读 `layout.structure.detailWidths`，只有旧数值宽度或未声明比例时才采用标准 50%／大抽屉 88%。可用宽度窄于 768px 时，两种显式抽屉均为 100%。此门禁针对显式普通 PC／平板详情，新建、编辑、默认详情及手机仍按各自合同验证。
 
 ## 从列表点击到返回的浏览器示例
 
@@ -137,6 +141,30 @@ await expect(excluded).toBeHidden();
 首次查正文前保持初始滚动位置。示例门禁只读 DOM，等待实际详情容器和正文的当前祖先结束有限动画并连续四帧几何稳定，再复核归属、初始视口相交和可见性，包括 `opacity: 0` 和 `filter: opacity(0)`。等待期间祖先变化时重新计算稳定帧。组件库提供公开完成回调时，可先等待该信号。减少动效时沿用几何等待。封闭 Shadow DOM 的插槽归属若无法通过公开 DOM 观察，由宿主测试验证实际容器。裁切、遮挡和键盘交互也由宿主验收。返回列表后同时检查输入值和匹配／排除结果，确认查询仍然生效。
 
 身份文字保留浏览器的渲染文本和空白语义。有布局的身份文字片段或其可观察祖先完全透明时，验收停止。标题或编号与完全透明的备用文字共用外层节点时，宿主在同一详情内定位独立的可见业务文字节点。
+
+### 局部抽屉的接线与验收
+
+由工作台为记录区域分配可用高度。承载层建立定位上下文，列表在内部子层滚动。把已挂载且稳定的承载层传给 `drawerContainer`，让 Drawer 与列表滚动层同级。局部抽屉由基座设置公开 `getContainer` 和 `rootStyle.position: "absolute"`，直接使用 AntD 的项目用同样两个 Drawer 属性。下拉、日期等控件沿用宿主的 `ConfigProvider.getPopupContainer` 规则。
+
+```tsx
+const [drawerContainer, setDrawerContainer] = useState<HTMLElement | null>(null);
+
+return (
+  <section ref={setDrawerContainer} className="record-region">
+    <div className="record-list-scroll">{recordList}</div>
+    {drawerContainer && (
+      <MakeRecordSurface mode="detail" drawerContainer={drawerContainer}
+        open={detailOpen} title={recordTitle} onClose={closeDetail}>
+        {recordDetail}
+      </MakeRecordSurface>
+    )}
+  </section>
+);
+```
+
+`.record-region` 使用 `position: relative`，自身保持非滚动，`.record-list-scroll` 占满区域可用高度并使用 `overflow: auto`。沿用宿主原 Controller 管理记录及开关。
+
+在浏览器中先滚动列表，确认 `scrollTop > 0`，再点击当前可见记录。以定位层的内边界测量 `expectedBounds`，并向 `assertOpenedRecordDetail` 传入 `localViewport: { container, closeButton }`，其中 `closeButton` 是当前详情的实际关闭按钮。门禁检查抽屉上下边缘与定位层对齐，并确认关闭按钮的矩形在可见范围内。在不重置列表滚动位置的情况下，点开抽屉内的实际下拉框，核对弹层归属、选择一个可见选项并检查选中值，再点击关闭。详情应消失，列表位置应保持在打开前的滚动偏移。用错误挂载到滚动层的接线复跑，确认门禁会拒绝。
 
 新建与编辑使用各自的实际入口和面板。按 [Drawer 默认容器合同](drawer-layout.md#default-mode) 独立确定承载区相对当前视口的左右坐标 `expectedBounds: { left, right }`。视口承载时用实际视口边界，工作台列承载时测量该列用于布局的边界，不从 Drawer 本身反推。常规宽度为承载区宽度 × 0.6，已有全屏操作或既定窄平板全宽布局按承载区全宽。每次打开或切换后调用 `await assertRecordFormSize({ surface, expectedWidth, expectedBounds })`，核对宽度、承载区右侧对齐和水平不越界。手机全屏任务页仍按手机合同验收。
 

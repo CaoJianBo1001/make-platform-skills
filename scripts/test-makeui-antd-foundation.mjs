@@ -78,6 +78,17 @@ test('detail density follows selected typography and row metrics while leaving m
   assert.doesNotMatch(item ?? '', /(?:^|;)\s*(?:height|max-height|overflow):/);
 });
 
+test('region detail density uses default typography when the design is omitted', async () => {
+  const { toRegionSpacingVariables } = await theme();
+  const compact = toRegionSpacingVariables(undefined, 'compact');
+  const standard = toRegionSpacingVariables(undefined, 'standard');
+  assert.deepEqual(compact, toRegionSpacingVariables({}, 'compact'));
+  assert.deepEqual(standard, toRegionSpacingVariables({}, 'standard'));
+  assert.equal(compact['--makeui-detail-row-padding'], '7px');
+  assert.equal(standard['--makeui-detail-row-padding'], '13px');
+  assert.equal(toRegionSpacingVariables(), undefined);
+});
+
 test('dark theme selection is explicit and can also be read from the v1 control style', async () => {
   const { isDarkDesign } = await theme();
   assert.equal(isDarkDesign({ choices: { theme: 'dark' } }), true);
@@ -1094,21 +1105,33 @@ async function legacyFrameworkFallback(root) {
 async function surfaceRegression(root){
  let mounts=0;let unmounts=0;let detailForm;
  function ExistingDetail(){[detailForm]=Form.useForm();React.useEffect(()=>{mounts++;return()=>{unmounts++;};},[]);return React.createElement(React.Fragment,null,React.createElement(MakeFormLayout,{form:detailForm,initialValues:{draft:'saved value'}},React.createElement(MakeFormItem,{name:'draft',label:'Current value'},React.createElement(Input,{className:'surface-input'}))),React.createElement(MakeTabs,{className:'surface-tabs',defaultActiveKey:'first',items:tabItems()}));}
- function SurfaceHarness({kind,open=true}){return React.createElement(MakeDesignProvider,{design:{...filledPlan,choices:{detailOpening:kind,motion:'reduced'}}},React.createElement(MakeRecordSurface,{mode:'detail',open,title:'Existing detail',onClose(){}},React.createElement(ExistingDetail)));}
- await act(async()=>{root.render(React.createElement(SurfaceHarness,{kind:'drawer'}));});
- await waitFor(()=>document.querySelector('.surface-tabs'));
+ async function renderSurface(kind, bodySize) {
+  let reads = 0;
+  const plan = {...filledPlan, choices:{detailOpening:kind,motion:'reduced'}};
+  const design = {...plan, typography:{roles:{get body() { reads++; return bodySize; }}}};
+  await act(async () => root.render(React.createElement(MakeDesignProvider, {design:plan},
+   React.createElement(MakeRecordSurface, {design, mode:'detail', open:true, title:'Existing detail', onClose(){}},
+    React.createElement(ExistingDetail)))));
+  await waitFor(() => document.querySelector('.surface-tabs'));
+  const body = document.querySelector('.surface-tabs').closest('.makeui-antd-surface-body');
+  const frame = body.closest(kind === 'page' ? '.makeui-antd-page' : '.makeui-antd-surface');
+  assert.equal(body.style.getPropertyValue('--makeui-font-size'), bodySize+'px');
+  assert.equal(frame.style.getPropertyValue('--makeui-font-size'), bodySize+'px');
+  return reads;
+ }
+ assert.equal(await renderSurface('drawer', 16), 1, 'the initial Drawer projects the design only once');
  const tabs=document.querySelector('.surface-tabs');
  const input=document.querySelector('.surface-input');
  await act(async()=>{detailForm.setFieldsValue({draft:'user draft'});});
  assertFilled(tabs,'first',true);assertFilled(tabs,'second',false);
  await act(async()=>{tabNode(tabs,'second').click();});
  assertFilled(tabs,'second',true);
- await act(async()=>{root.render(React.createElement(SurfaceHarness,{kind:'page'}));});
+ await renderSurface('page', 18);
  assert.ok(document.querySelector('.makeui-antd-page .surface-tabs')===tabs,'changing the surface must preserve the actual Tabs DOM');
  assertFilled(tabs,'second',true);assert.equal(mounts,1);assert.equal(unmounts,0);
  assert.ok(document.querySelector('.surface-input')===input);assert.equal(input.value,'user draft');
  assert.equal(tabs.closest('[aria-modal="true"]'),null,'the page must not remain in a modal dialog');
- await act(async()=>{root.render(React.createElement(SurfaceHarness,{kind:'wide-drawer'}));});
+ await renderSurface('wide-drawer', 14);
  assert.ok(document.querySelector('.makeui-antd-surface .surface-tabs')===tabs,'returning to a Drawer must keep the same Tabs DOM');
  assertFilled(tabs,'second',true);assert.equal(mounts,1);assert.equal(unmounts,0);
  assert.ok(document.querySelector('.surface-input')===input);assert.equal(detailForm.getFieldValue('draft'),'user draft');
@@ -1116,6 +1139,7 @@ async function surfaceRegression(root){
  assert.equal(document.querySelectorAll('.surface-tabs').length,1,'one surface owns one business view');
  console.log('official record surface keeps Tabs state and portal skin across page/drawer switches: PASS');
 }
+
 async function surfaceActionPresenceRegression(root){
  const action=React.createElement(Button,{'data-presence-action':true},'Existing action');
  const cases=[
@@ -1296,6 +1320,40 @@ async function responsiveDetailDrawerRegression(root){
   assert.deepEqual([...dialog.classList].filter(name=>name.startsWith('makeui-record-mode-')),['makeui-record-mode-'+mode]);
  }
  await act(async()=>root.render(null));
+}
+async function localDetailDrawerRegression(root){
+ const column=document.createElement('section');
+ const scrollLayer=document.createElement('div');
+ const popupHost=document.createElement('div');
+ column.style.position='relative';
+ scrollLayer.style.overflow='auto';
+ column.append(scrollLayer);
+ document.body.append(column,popupHost);
+ try{
+  await act(async()=>root.render(React.createElement(
+   ConfigProvider,{getPopupContainer:()=>popupHost},
+   React.createElement(MakeRecordSurface,{
+    mode:'detail',design:{choices:{detailOpening:'drawer',motion:'reduced'}},
+    open:true,title:'Local record',onClose(){},drawerContainer:column,
+   },React.createElement(Select,{
+    open:true,options:[{value:'A',label:'Option A'}],
+    classNames:{popup:{root:'local-detail-select-popup'}},
+   })),
+  )));
+  await waitFor(()=>document.querySelector('.makeui-antd-surface .ant-drawer-content-wrapper'));
+  const drawer=document.querySelector('.makeui-antd-surface');
+  assert.equal(drawer.parentElement,column,'the Drawer must mount beside the list scroll layer');
+  assert.ok(!scrollLayer.contains(drawer),'the Drawer must stay outside the list scroll layer');
+  assert.equal(drawer.style.position,'absolute');
+  assert.equal(drawer.querySelector('.ant-drawer-content-wrapper').style.width,'50%');
+  await waitFor(()=>popupHost.querySelector('.local-detail-select-popup'));
+  assert.ok(!column.querySelector('.local-detail-select-popup'),'Select must keep the host popup policy');
+ }finally{
+  await act(async()=>root.render(null));
+  column.remove();
+  popupHost.remove();
+ }
+ console.log('official local Drawer leaves nested Select on the host popup policy: PASS');
 }
 async function surfaceLifecycleRegression(root){
  let setOpen;let closes=0;let mounts=0;
@@ -1513,6 +1571,7 @@ try{
  await frameworkRegionMoves(root);
  await frameworkRegionRadiusPreservesHostTheme(root);
  await frameworkRegionDetailSurface(root);
+ await localDetailDrawerRegression(root);
  await nestedDetailBodyRegression(root);
  await documentedDetailBodyRegression(root);
  await legacyFrameworkFallback(root);
@@ -1767,6 +1826,7 @@ test('a copied foundation compiles against official Ant Design and keeps Form.It
       fs.writeFileSync(fixture, domFixture);
       const dom = spawnSync(process.execPath, [fixture, path.resolve(domDependencyRoot), path.join(copied, 'styles.css')], { encoding: 'utf8', timeout: 30000 });
       assert.equal(dom.status, 0, `official foundation DOM check:\n${dom.stdout}\n${dom.stderr}`);
+      assert.match(dom.stdout, /official local Drawer leaves nested Select on the host popup policy: PASS/);
       assert.match(dom.stdout, /official Form.Item DOM and isolated CSS: PASS/);
       assert.match(dom.stdout, /official nested drawer cannot supply the outer detail body: PASS/);
       assert.match(dom.stdout, /documented detail checks use actual AntD business fields: PASS/);

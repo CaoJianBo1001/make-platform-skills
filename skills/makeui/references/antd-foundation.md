@@ -8,7 +8,7 @@
 
 基座合同为 `makeui-antd-foundation/v1`。它提供官方 AntD 组件上的主题与业务表单／详情展示骨架，不提供业务 Controller、字段权限、候选请求、数据模型或保存接口。`CanvasTable`、`make-app-permission`、`make-app-approval`、`make-app-mobile` 仍由各自 Skill 管理；桌面基座不能替换 CanvasTable，也不能覆盖手机包、审批包或其他公共包的私有样式。
 
-默认先验收宿主自己的组件和布局，引用包自有 UI 保留正式版现有外观；后续明确纳入公共包主题时再接其公开能力。宿主提供的 Button、Input 等展示插槽可消费 AntD 上下文，不因此扩展到公共包内部；详见 [宿主与引用包的主题范围](component-usage.md#完整方案应用与差异记录)。
+默认先验收宿主自己的组件和布局。引用包自有 UI 的主题接入按 [宿主与引用包的主题范围](component-usage.md#完整方案应用与差异记录) 执行。宿主提供的 Button、Input 等展示插槽可消费 AntD 上下文。
 
 完整方案是所有页面共用的设计输入，不能将基座或验收页面的固定配色作为新项目皮肤。按 [方案应用与差异记录](component-usage.md#完整方案应用与差异记录) 消费整体布局、导航、表面、字体、间距、控件和细节；不仅是 Form／Detail 和主色。当前已核验公开入口负责的范围之外，由宿主通过公开能力组合；没有实际导出的入口不得编造，无法实现的选择必须列出差异并等待明确处理。
 
@@ -84,7 +84,7 @@ const currentDesign = toFoundationDesign(snapshot, assetUrl.pathname);
 | `MakeDesignProvider` | 根层传入当前完整 `design` 与 `children`，统一提供主题、基座变量与方案上下文；没有 MakeDesign 方案时可省略 `design`，使用相容默认主题。页面和弹层都消费同一上下文，不按设计 ID 重建 Provider。 |
 | `MakeAppShell` | 使用 `brand`、`title`、`headerEnd`、`navigation`、`primaryNavigation` 和 `children` 插槽组合宿主已有品牌、标题、身份、已授权导航和业务页面；默认继承根 Provider。独立的 `design` 覆盖只能来自同一当前方案，不引用旧常量。 |
 | `MakeFrameworkRegions` | 将完整方案的 `layout.framework` 绑定到桌面／平板的业务视图和实际组件，继承根 Provider。只有宿主已绑定所需业务视图与实际控件时，才在宿主清单声明 `framework-regions`。用 `renderItem` 提供视图与控件，`unframedViews` 指定无框架时复用的业务视图及顺序。独立历史页面可继续用 `children` 回退。 |
-| `MakeRecordSurface` | 传 `mode`（`create`／`edit`／`detail`）、`open`、`title`、可选 `status`／`actions`、`onClose` 与内容；默认继承根 Provider 的当前方案，无需在每处重复传设计数据。新建／编辑默认 60%，普通详情才消费显式的 page／drawer／wide-drawer。独立详情页面的 URL 与返回动作仍由宿主路由负责。 |
+| `MakeRecordSurface` | 传 `mode`（`create`／`edit`／`detail`）、`open`、`title`、可选 `status`／`actions`、`onClose` 与内容；默认继承根 Provider 的当前方案，无需在每处重复传设计数据。新建／编辑默认 60%，普通详情才消费显式的 page／drawer／wide-drawer。局部抽屉用可选 `drawerContainer` 指向不随列表滚动的定位层，见 [局部抽屉的接线与验收](record-detail-acceptance.md#局部抽屉的接线与验收)。独立详情页面的 URL 与返回动作由宿主路由负责。 |
 | `MakeFormLayout` | 组合官方 Form，使用其 `form`、`initialValues`、`onFinish` 等公开能力；不另造一份表单值、校验或 touched 状态。 |
 | `MakeFormItem` | 在官方 `Form.Item` 上统一标签、必填、错误与控件槽；`fieldType` 连接 Make 字段图标，`wide` 表示跨列，`name`、`rules` 等仍为官方字段合同。`null`／`undefined`／`false`／空字符串标签保持官方无标签语义，不生成标签或图标；数字 `0` 及正常文字／ReactNode 标签保留。 |
 | `MakeDetailGrid` | 传 `items`，每项包含 `key`、`label`、`fieldType`、展示用 `value` 与可选 `wide`；值由宿主字段展示适配器产生，不直接展示未经归一的对象或 JSON。 |

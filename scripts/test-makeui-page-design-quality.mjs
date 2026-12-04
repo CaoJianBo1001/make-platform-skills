@@ -36,6 +36,7 @@ test('phone protection routes to existing standards rather than redefining field
 });
 
 test('library-neutral readiness includes actual visual review and separates device evidence', () => {
+  assert.match(quality, /品牌色[^\n]*不把同一主色铺满所有区域/);
   assert.match(quality, /320[^\n]*390[^\n]*767/);
   assert.match(quality, /截图[^\n]*计算样式[^\n]*边界/);
   assert.match(quality, /软键盘[^\n]*真机[^\n]*待验/);

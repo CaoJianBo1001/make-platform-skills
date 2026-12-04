@@ -191,7 +191,7 @@ function detailRowVariables(rowHeight, { fontSize, lineHeight }) {
   };
 }
 
-export function toRegionSpacingVariables(design, spacing) {
+export function toRegionSpacingVariables(design = {}, spacing) {
   const density = regionSpacings.get(spacing);
   if (!density) return undefined;
   return {

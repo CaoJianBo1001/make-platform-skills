@@ -659,6 +659,33 @@ test('the copied browser checks reject offscreen content and wait for the actual
     await assert.rejects(assertOpenedRecordDetail({ ...current.input, expectedBounds }), /右侧|承载区/);
   });
 
+  await t.test('the local drawer and its close button must stay inside the independently measured viewport', async () => {
+    const { input, surface, parent: container, content, Element } = mounted({ choice: 'drawer', viewport: 1600, width: 450 });
+    const closeButton = new Element(surface);
+    container.box = { left: 300, right: 1200, top: 70, bottom: 810, width: 900, height: 740 };
+    Object.assign(container, { clientTop: 5, clientHeight: 730 });
+    const panelBox = { left: 750, right: 1200, top: 75, bottom: 805, width: 450, height: 730 };
+    const closeBox = { left: 1150, right: 1180, top: 90, bottom: 120, width: 30, height: 30 };
+    surface.box = panelBox;
+    closeButton.box = closeBox;
+    content.box = { left: 770, right: 970, top: 390, bottom: 422, width: 200, height: 32 };
+    const detail = { ...input, expectedBounds: { left: 300, right: 1200 }, localViewport: { container, closeButton } };
+    assert.equal((await assertOpenedRecordDetail(detail)).expectedWidth, 450);
+
+    // A scrolled containing layer moves the absolute panel up even though its width and first field still pass.
+    surface.box = { ...panelBox, top: -105, bottom: 625 };
+    closeButton.box = { ...closeBox, top: -90, bottom: -60 };
+    await assert.rejects(assertOpenedRecordDetail(detail), /局部抽屉.*上下边界/);
+
+    surface.box = panelBox;
+    closeButton.box = { ...closeBox, top: 68, bottom: 98 };
+    await assert.rejects(assertOpenedRecordDetail(detail), /局部抽屉关闭按钮.*可见范围/);
+
+    closeButton.box = closeBox;
+    closeButton.parentElement = container;
+    await assert.rejects(assertOpenedRecordDetail(detail), /局部抽屉关闭按钮.*同一实际容器/);
+  });
+
   await t.test('the browser helper rejects a 60% create surface before returning detail evidence', async () => {
     const current = mounted({ choice: 'drawer', viewport: 1250, width: 750 });
     const expected = versionedDesign('drawer', { drawer: '60%', wideDrawer: '88%' });
@@ -824,10 +851,13 @@ test('copied public declarations compile and disallow applying the gate to phone
 import {assertOpenedRecordDetail, assertRecordFormSize} from './record-detail-browser-acceptance.mjs';
 declare const surface:Element;
 declare const content:Element;
+declare const container:HTMLElement;
+declare const closeButton:HTMLElement;
 const input={design:{choices:{detailOpening:'wide-drawer' as const},layout:{structure:{detailWidths:{wideDrawer:'88%' as const}}}},mode:'detail' as const,presentation:'desktop' as const,surface};
 const expectedBounds={left:500,right:1100};
 const evidence=assertRecordDetailPresentation({...input,expectedBounds});evidence.actualWidth satisfies number;
 (await assertOpenedRecordDetail({...input,content,expectedBounds})).actualWidth satisfies number;
+(await assertOpenedRecordDetail({...input,content,expectedBounds,localViewport:{container,closeButton}})).actualWidth satisfies number;
 const designPlan={contract:'makedesign-plan/v1',layout:{detail:{mode:'wide-drawer',widths:{drawer:'50%',wideDrawer:'88%'}}}} as const;
 assertRecordDetailPresentation({...input,design:designPlan}).actualWidth satisfies number;
 (await assertOpenedRecordDetail({...input,design:{designPlan},content})).actualWidth satisfies number;

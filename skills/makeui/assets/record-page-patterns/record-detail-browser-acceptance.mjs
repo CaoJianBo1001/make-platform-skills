@@ -98,17 +98,37 @@ function firstViewportBox(element, description) {
   return { box, viewport };
 }
 
+function assertLocalDrawerViewport(panel, { container, closeButton }) {
+  assert(container !== panel && getRecordRenderedAncestry(panel)?.includes(container),
+    '局部抽屉必须由独立的定位层承载');
+  assert(findRecordSurfaceRoot(closeButton)?.element === panel, '局部抽屉关闭按钮必须与待验详情属于同一实际容器');
+  const { box: containerBox, viewport } = firstViewportBox(container, '局部抽屉定位层');
+  const top = containerBox.top + container.clientTop;
+  const bottom = top + container.clientHeight;
+  const panelBox = panel.getBoundingClientRect();
+  assert(container.clientHeight > 0 && Math.abs(panelBox.top - top) <= 1 && Math.abs(panelBox.bottom - bottom) <= 1,
+    '局部抽屉必须对齐独立定位层的上下边界');
+  const { box: closeBox } = firstViewportBox(closeButton, '局部抽屉关闭按钮');
+  assert(closeBox.top >= Math.max(top, 0) - 1 && closeBox.bottom <= Math.min(bottom, viewport.height) + 1 &&
+    closeBox.left >= Math.max(panelBox.left, 0) - 1 && closeBox.right <= Math.min(panelBox.right, viewport.width) + 1,
+    '局部抽屉关闭按钮必须完整位于面板的可见范围内');
+}
+
 /** 由宿主真实点击后调用。只读取 DOM，不滚动详情收集证据。 */
-export async function assertOpenedRecordDetail({ design, presentation, surface, content, expectedBounds, timeoutMs = 3000 }) {
+export async function assertOpenedRecordDetail({ design, presentation, surface, content, expectedBounds, localViewport, timeoutMs = 3000 }) {
   ownerView(surface);
   assert(content && content !== surface, '需定位当前详情中的真实业务正文');
   ownerView(content);
-  const panel = findRecordSurfaceRoot(surface)?.element;
+  const root = findRecordSurfaceRoot(surface);
+  const panel = root?.element;
   assert(panel, '需定位实际详情容器及其模式标记');
   assert(content !== panel && findRecordSurfaceRoot(content)?.element === panel, '正文与待验详情必须属于同一实际容器');
-  await waitForStableLayout([panel, content], timeoutMs);
+  if (localViewport) assert(root.dialog === panel && root.ordinaryDialog, '局部承载区验收仅用于普通详情抽屉');
+  const localElements = localViewport ? [localViewport.container, localViewport.closeButton] : [];
+  await waitForStableLayout([panel, content, ...localElements], timeoutMs);
   assert(findRecordSurfaceRoot(surface)?.element === panel && findRecordSurfaceRoot(content)?.element === panel,
     '等待期间正文与待验详情必须保持在同一实际容器');
+  if (localViewport) assertLocalDrawerViewport(panel, localViewport);
   firstViewportBox(content, '详情首屏业务内容');
   return assertRecordDetailPresentation({ design, presentation, surface, expectedBounds, mode: 'detail' });
 }

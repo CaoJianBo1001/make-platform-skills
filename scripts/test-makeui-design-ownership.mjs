@@ -24,7 +24,8 @@ function assertOwnership(usage) {
   assert.match(section, /唯一[^\n]*assets\/antd-foundation\//);
   assert.match(section, /生成快照[^\n]*不得[^\n]*手工[^\n]*组件行为/);
   assert.match(section, /修复[^\n]*回归[^\n]*makeui[^\n]*同步/);
-  assert.match(section, /导入[^\n]*版本化链接[^\n]*现网选择链接/);
+  assert.match(section, /直接导入[^\n]*版本化链接[^\n]*旧链接[^\n]*当前 MakeDesign[^\n]*重新保存并复制/);
+  assert.doesNotMatch(section, /原部署仍提供旧交接|导入旧选择链接|--legacy-handoff/);
   assert.match(section, /生成应用[^\n]*读取[^\n]*项目内[^\n]*固定快照[^\n]*按项目的库和锁定版本/);
   assert.doesNotMatch(section, /新版应用只读取[^\n]*版本化设计方案/);
   assert.match(section, /components\.html[^\n]*视觉参考/);
@@ -87,7 +88,8 @@ test('URL theme gaps follow the deferred package-theme policy and keep actual ve
 for (const [name, before, after] of [
   ['a second behavior owner', 'makeui 统一维护组件行为和 Make 表单／详情标准', 'MakeDesign 独立维护组件行为和表单标准'],
   ['hand-maintained preview implementation', '生成快照，不得手工修改组件行为', '另一份实现，可手工修改组件行为'],
-  ['the runtime is described as accepting only versioned links', '导入版本化链接或现网选择链接。生成应用统一读取项目内的固定快照', '新版应用只读取版本化设计方案'],
+  ['legacy link intake is advertised again', '旧链接请用户在当前 MakeDesign 重新保存并复制', '原部署仍提供旧交接时，才导入旧选择链接'],
+  ['the runtime is described as accepting only versioned links', '生成应用统一读取项目内的固定快照', '新版应用只读取版本化设计方案'],
   ['prototype components used as the new runtime', 'components.html` 仅作视觉参考', 'components.html` 作为新项目运行组件'],
 ]) {
   test(`ownership guidance rejects regression: ${name}`, () => {

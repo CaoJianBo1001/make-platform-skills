@@ -4,7 +4,7 @@ import type { RecordDetailBounds, RecordDetailPlanInput, RecordDetailPresentatio
 export function readRecordIdentityText(element: HTMLElement): string;
 
 /** 在实际点击打开后，验证正文与待验详情由同一个渲染容器承载。
- * 等待容器及正文的矩形和渲染祖先稳定，再验标记、所属文档可用视口内的可见性与尺寸。
+ * 等待容器、正文及可选局部验收节点的几何和渲染祖先稳定，再验标记、可见性与尺寸。
  */
 export function assertOpenedRecordDetail(input: {
   design: RecordDetailPlanInput;
@@ -12,6 +12,8 @@ export function assertOpenedRecordDetail(input: {
   surface: Element;
   content: Element;
   expectedBounds?: RecordDetailBounds;
+  /** 局部普通详情抽屉的独立定位层和实际关闭按钮。真实点击和弹层另由宿主执行。 */
+  localViewport?: { readonly container: HTMLElement; readonly closeButton: HTMLElement };
   timeoutMs?: number;
 }): Promise<RecordDetailPresentationEvidence>;
 
