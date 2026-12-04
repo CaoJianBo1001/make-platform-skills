@@ -2,6 +2,20 @@
 
 使用 MakeDesign 路线时，按 [选择流程](component-usage.md#makedesign-branch) 取得用户保存并复制的方案。用户只需回传链接。Agent 保留原来源和完整参数，直接导入当前 MakeDesign 保存的版本化链接。收到旧链接、入口链接或无法读取的方案时，请用户在当前 MakeDesign 重新保存并复制，等到有效方案后继续。
 
+### 按通道选择入口
+
+用户选择 MakeDesign 后，从已加载的 Skill 目录运行入口解析器。用输出的同一个 URL 打开浏览器并发给用户。
+
+```sh
+node "<已加载 makeui>/scripts/resolve-makedesign-entry.mjs"
+```
+
+此次会话已明确指定 Skill 通道时，用 `--channel beta` 或 `--channel stable` 显式传入。其余情况按当前加载的 Skill 安装来源判断。解析器从脚本的实际路径读取对应的项目级或全局安装锁，官方仓库的 `beta` 分支打开 [MakeDesign Test](https://test-make.qtech.cn/design/)，`main` 分支或未指定分支的官方默认来源打开 [MakeDesign 正式站](https://make.qfei.cn/design/)。
+
+项目级安装会比对锁中的内容摘要，确保锁与实际加载的副本对应。安装来源无法识别时，才用只读命令 `makecli settings get channel`。配置为 `beta` 时打开 Test，配置为 `stable`、无法读取或结果未知时打开正式站。Make 后端的 `context` 和登录 profile 与此无关。
+
+用户已提供有效方案链接时，直接按原链接导入。入口通道只用于打开选择器，两站的有效 V2 方案使用同一个导入器。
+
 ### 版本化链接
 
 `?mdv=2#plan=<base64url>` 自带完整方案。导入器直接解码并校验 `makedesign-plan/v1`。需要在页面对照时打开原链接，读取 `#makedesign-plan`。
