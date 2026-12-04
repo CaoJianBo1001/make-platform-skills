@@ -1,5 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { resolveAppPresentation } from '../skills/makeui/assets/antd-foundation/theme.mjs';
 
@@ -41,10 +46,10 @@ const assertDecisionContract = ({ entry, readme, usage }) => {
 };
 
 const assertOpeningContract = ({ entry, readme, usage }) => {
-  assert.match(entry, /When MakeDesign is chosen, immediately open its selection page visibly and send the clickable link[^.]*same handoff[^.]*wait for the plan URL/);
+  assert.match(entry, /When MakeDesign is chosen, resolve the \[channel-specific entry\]\(references\/design-plan\.md#按通道选择入口\), then immediately open its selection page visibly and send the clickable link[^.]*same handoff[^.]*wait for the plan URL/);
   const handoff = usage.split('\n').find((line) => line.startsWith('- 使用 MakeDesign →')) ?? '';
   assert.match(handoff, /immediately perform both actions in the same handoff/);
-  assert.match(handoff, /visible, focused tab[^.]*send a clickable link[^.]*including when opening succeeds/);
+  assert.match(handoff, /visible, focused tab[^.]*send the same URL as a clickable link[^.]*including when opening succeeds/);
   assert.match(handoff, /choose a style[^.]*保存方案[^.]*复制方案链接[^.]*paste the URL back into this conversation/);
   assert.match(handoff, /Verify the target URL and visible style-gallery content before reporting that the page is open/);
   assert.match(handoff, /If the tab is blank or hidden, recover the navigation or bring it into view/);
@@ -84,8 +89,198 @@ for (const [name, check, key, before, after] of [
   });
 }
 
+const entryScript = fileURLToPath(new URL('../skills/makeui/scripts/resolve-makedesign-entry.mjs', import.meta.url));
+const betaUrl = 'https://test-make.qtech.cn/design/';
+const stableUrl = 'https://make.qfei.cn/design/';
+const resolveEntry = (args, { env = process.env, cwd, script = entryScript, nodeArgs = [] } = {}) =>
+  spawnSync(process.execPath, [...nodeArgs, script, ...args], { cwd, env, encoding: 'utf8' });
+
+function assertEntry(result, expected) {
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), expected);
+}
+
+test('an explicitly selected Skill channel chooses the corresponding MakeDesign entry', () => {
+  assertEntry(resolveEntry(['--channel', 'beta']), betaUrl);
+  assertEntry(resolveEntry(['--channel', 'stable']), stableUrl);
+  const invalid = resolveEntry(['--channel', 'test']);
+  assert.equal(invalid.status, 2);
+  assert.equal(invalid.stdout, '');
+});
+
+function fixtureDirectory(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'makeui entry test '));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+function installEntry(root) {
+  const directory = join(root, '.agents', 'skills', 'makeui', 'scripts');
+  mkdirSync(directory, { recursive: true });
+  const script = join(directory, 'resolve-makedesign-entry.mjs');
+  copyFileSync(entryScript, script);
+  return script;
+}
+
+const officialSource = {
+  source: 'qfeius/make-platform-skills',
+  sourceType: 'github',
+  skillPath: 'skills/makeui/SKILL.md',
+};
+
+function writeLock(file, entry, version = 1) {
+  writeFileSync(file, JSON.stringify({ version, skills: { makeui: entry } }));
+}
+
+function writeProjectLock(root, entry) {
+  const relativeScript = 'scripts/resolve-makedesign-entry.mjs';
+  const installedScript = join(root, '.agents', 'skills', 'makeui', relativeScript);
+  const computedHash = createHash('sha256').update(relativeScript).update(readFileSync(installedScript)).digest('hex');
+  writeLock(join(root, 'skills-lock.json'), { computedHash, ...entry });
+}
+
+function installFakeMakecli(directory) {
+  writeFileSync(join(directory, 'makecli'), `#!/bin/sh
+[ "$#" = 3 ] && [ "$1" = settings ] && [ "$2" = get ] && [ "$3" = channel ] || exit 3
+printf '%s\\n' "$MAKEUI_TEST_CHANNEL"
+exit "$MAKEUI_TEST_EXIT"
+`, { mode: 0o755 });
+}
+
+test('source checkouts follow the effective makecli channel or default to stable', {
+  skip: process.platform === 'win32' ? 'The fake makecli is a POSIX executable' : false,
+}, (t) => {
+  const bin = fixtureDirectory(t);
+  const env = { ...process.env, PATH: bin };
+  assertEntry(resolveEntry([], { env }), stableUrl);
+
+  installFakeMakecli(bin);
+  for (const [channel, exitCode, expected] of [
+    ['beta', '0', betaUrl],
+    ['stable', '0', stableUrl],
+    ['test', '0', stableUrl],
+    ['', '0', stableUrl],
+    ['beta', '1', stableUrl],
+  ]) {
+    assertEntry(resolveEntry([], { env: { ...env, MAKEUI_TEST_CHANNEL: channel, MAKEUI_TEST_EXIT: exitCode } }), expected);
+  }
+});
+
+test('an npx-installed beta Skill opens Test even when makecli is absent', (t) => {
+  const installed = fixtureDirectory(t);
+  const otherProject = fixtureDirectory(t);
+  const script = installEntry(installed);
+  writeProjectLock(installed, { ...officialSource, ref: 'beta' });
+  writeLock(join(otherProject, 'skills-lock.json'), { ...officialSource, ref: 'main' });
+  const options = { script, cwd: otherProject, env: { ...process.env, PATH: installed } };
+  assertEntry(resolveEntry([], options), betaUrl);
+  assertEntry(resolveEntry(['--channel', 'stable'], options), stableUrl);
+});
+
+test('an installed Skill origin takes precedence over conflicting makecli settings', {
+  skip: process.platform === 'win32' ? 'The fake makecli is a POSIX executable' : false,
+}, (t) => {
+  const installed = fixtureDirectory(t);
+  const script = installEntry(installed);
+  const lock = join(installed, 'skills-lock.json');
+  installFakeMakecli(installed);
+  const env = { ...process.env, PATH: installed, MAKEUI_TEST_CHANNEL: 'stable', MAKEUI_TEST_EXIT: '0' };
+
+  writeProjectLock(installed, { ...officialSource, ref: 'beta' });
+  assertEntry(resolveEntry([], { script, env }), betaUrl);
+  writeProjectLock(installed, {
+    ...officialSource, source: 'Qfeius/make-platform-skills',
+    sourceUrl: 'https://github.com/Qfeius/make-platform-skills.git', ref: 'beta',
+  });
+  assertEntry(resolveEntry([], { script, env }), betaUrl);
+  env.MAKEUI_TEST_CHANNEL = 'beta';
+  writeProjectLock(installed, { ...officialSource, ref: 'main' });
+  assertEntry(resolveEntry([], { script, env }), stableUrl);
+  writeProjectLock(installed, officialSource);
+  assertEntry(resolveEntry([], { script, env }), stableUrl);
+  assertEntry(resolveEntry(['--channel', 'beta'], { script, env }), betaUrl);
+
+  for (const record of [
+    { ...officialSource, ref: 'feature' },
+    { ...officialSource, source: 'other/make-platform-skills', ref: 'main' },
+    { ...officialSource, sourceUrl: 'https://github.com/other/make-platform-skills.git', ref: 'main' },
+    { ...officialSource, skillPath: 'skills/other/SKILL.md', ref: 'main' },
+  ]) {
+    writeProjectLock(installed, record);
+    assertEntry(resolveEntry([], { script, env }), betaUrl);
+  }
+  writeProjectLock(installed, { ...officialSource, ref: 'main', computedHash: null });
+  assertEntry(resolveEntry([], { script, env }), betaUrl);
+  writeFileSync(lock, '{ bad JSON');
+  assertEntry(resolveEntry([], { script, env }), betaUrl);
+});
+
+test('a checked-out project lock cannot select the channel of a different installed revision', {
+  skip: process.platform === 'win32' ? 'The fake makecli is a POSIX executable' : false,
+}, (t) => {
+  const installed = fixtureDirectory(t);
+  const script = installEntry(installed);
+  const additionalFile = join(installed, '.agents', 'skills', 'makeui', 'SKILL.md');
+  installFakeMakecli(installed);
+  const env = { ...process.env, PATH: installed, MAKEUI_TEST_EXIT: '0' };
+  for (const [lockRef, fallbackChannel, expected] of [
+    ['main', 'beta', betaUrl],
+    ['beta', 'stable', stableUrl],
+  ]) {
+    writeProjectLock(installed, { ...officialSource, ref: lockRef });
+    writeFileSync(additionalFile, '# The loaded Skill was installed before the project lock changed');
+    assertEntry(resolveEntry([], { script, env: { ...env, MAKEUI_TEST_CHANNEL: fallbackChannel } }), expected);
+    rmSync(additionalFile);
+  }
+});
+
+test('global installation aliases use the global lock even from another project', (t) => {
+  const homeFixture = fixtureDirectory(t);
+  const otherProject = fixtureDirectory(t);
+  const script = installEntry(homeFixture);
+  const preload = join(homeFixture, 'fixture-home.mjs');
+  writeFileSync(preload, `import os from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
+os.homedir = () => ${JSON.stringify(homeFixture)};
+syncBuiltinESMExports();
+`);
+  const stateHome = join(homeFixture, 'xdg-state');
+  const stateSkills = join(stateHome, 'skills');
+  mkdirSync(stateSkills, { recursive: true });
+  writeLock(join(stateSkills, '.skill-lock.json'), {
+    ...officialSource, sourceUrl: 'https://github.com/qfeius/make-platform-skills.git', ref: 'beta',
+  }, 3);
+  writeLock(join(homeFixture, '.agents', '.skill-lock.json'), { ...officialSource, ref: 'main' }, 3);
+  writeLock(join(otherProject, 'skills-lock.json'), { ...officialSource, ref: 'main' });
+
+  const alias = join(otherProject, '.agents', 'skills', 'makeui');
+  mkdirSync(join(otherProject, '.agents', 'skills'), { recursive: true });
+  symlinkSync(join(homeFixture, '.agents', 'skills', 'makeui'), alias,
+    process.platform === 'win32' ? 'junction' : 'dir');
+  const nodeArgs = ['--import', preload, '--preserve-symlinks-main'];
+  const env = { ...process.env, XDG_STATE_HOME: stateHome, PATH: otherProject };
+  const options = { script: join(alias, 'scripts', 'resolve-makedesign-entry.mjs'), nodeArgs, env, cwd: otherProject };
+  assertEntry(resolveEntry([], options), betaUrl);
+  assertEntry(resolveEntry([], { ...options, env: { ...env, XDG_STATE_HOME: '' } }), stableUrl);
+
+  const otherInstall = fixtureDirectory(t);
+  const projectScript = installEntry(otherInstall);
+  writeProjectLock(otherInstall, { ...officialSource, ref: 'main' });
+  assertEntry(resolveEntry([], { ...options, script: projectScript, cwd: homeFixture }), stableUrl);
+});
+
+test('the MakeDesign opening and chat link share the resolved entry', () => {
+  const handoff = usage.split('\n').find((line) => line.startsWith('- 使用 MakeDesign →')) ?? '';
+  const reference = read(references + 'design-plan.md');
+  assert.match(handoff, /design-plan\.md#按通道选择入口/);
+  assert.match(handoff, /Open that URL[^.]*send the same URL/);
+  assert.match(reference, /resolve-makedesign-entry\.mjs/);
+  assert.match(reference, /安装来源[\s\S]*makecli settings get channel/);
+  assert.ok(reference.includes(betaUrl) && reference.includes(stableUrl));
+  assert.doesNotMatch(handoff, /https:\/\//);
+});
+
 test('the documented handoff imports a saved versioned link directly', () => {
-  assert.equal(design.match(/\[MakeDesign\]\(([^)]+)\)/)?.[1], 'https://make.qfei.cn/design/');
   assert.match(design, /PRD\/DSL[\s\S]*复制方案链接/);
   assert.match(design, /原来源[^\n]*正式站[^\n]*测试站/);
   assert.match(design, /方案导入与快照/);
