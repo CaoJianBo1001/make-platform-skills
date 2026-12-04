@@ -10,7 +10,7 @@ This reference defines the desktop/tablet shell unless a section explicitly says
 
 新项目的区域划分、密度、页面组合及截图验收按 [页面设计基线与视觉验收](page-design-quality.md) 先记录再实施。下文的侧栏宽度、选中项填色和默认侧栏／顶栏结构仅在当前有效方案没有对应选择时使用；高度链、所属区域滚动、可达导航和业务 Controller 保持原合同。手机仍以移动合同为准，不从桌面 Shell 推导手机版式。
 
-AntD 基座使用 [当前方案与展示解析](antd-foundation.md#当前方案与展示解析)：PC／平板 `MakeDesignProvider` 提供当前完整方案，`MakeAppShell` 和记录 Surface 默认继承；展示解析读取 `resolveAppPresentation` 的有效导航、表面、组件语言、适用性及回退。共享 Controller 放在两端 View 的共同父层，切换方案不按方案 ID 重建；手机沿用手机包的独立结构合同，仅按 [手机颜色接入](mobile-theme.md) 同步主题主色／选中强调色，PC Provider 的字体、密度、导航和控件样式不能级联到手机 View。其他引用包自有 UI 保留已安装正式版本现有外观；只有用户明确提出手机专属定制时才另行记录超出颜色范围的例外，不把包能力自动当作默认。维护入口遵循 [设计方案与组件实现的维护边界](component-usage.md#设计方案与组件实现的维护边界)。
+AntD 基座使用 [当前方案与展示解析](antd-foundation.md#当前方案与展示解析)：PC／平板 `MakeDesignProvider` 提供当前完整方案，`MakeAppShell` 和记录 Surface 默认继承；展示解析读取 `resolveAppPresentation` 的有效导航、表面、组件语言、适用性及回退。共享 Controller 放在两端 View 的共同父层，切换方案不按方案 ID 重建；手机沿用手机包的独立结构合同，仅按 [手机颜色接入](mobile-theme.md) 同步主题主色／选中强调色，PC Provider 的字体、密度、导航和控件样式不能级联到手机 View。引用包自有 UI 的正式版本外观与局部主题接入按 [完整方案应用与差异记录](component-usage.md#完整方案应用与差异记录) 执行。只有用户明确提出手机专属定制时才另行记录超出颜色范围的例外，不把包能力自动当作默认。维护入口遵循 [设计方案与组件实现的维护边界](component-usage.md#设计方案与组件实现的维护边界)。
 
 `MakeAppShell` 的品牌与导航内容由宿主提供，宿主须按当前 `resolveAppPresentation` 或公开 `data-makeui-navigation` 结果适配这些插槽。窄图标栏 rail 中使用图标品牌并保留完整可访问名称，应用名称可在已有顶栏或提示中完整展示；菜单使用适合当前宽度的图标／紧凑标签，避免品牌截断或汉字逐字换行。不通过扩大方案导航宽度补救固定横排内容，也不让基座猜测并裁剪宿主 ReactNode 的内部结构；其他导航模式和长名称继续按各自可用槽位展示。
 

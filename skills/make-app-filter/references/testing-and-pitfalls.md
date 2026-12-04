@@ -104,6 +104,16 @@ Service and integration:
 - URL/deep-link `advancedFilter` echoes into package panel when valid
 - unsupported deep-link CEL remains backend-only fallback instead of fake UI rows
 
+## PC 深色筛选验收
+
+按 [PC 深色主题](ui-style.md#pc-深色主题) 使用实际安装的正式筛选包。仅验收宿主已交付的布局和端：
+
+1. 在真实弹层中按宿主采用的 `default` 或 `stacked` 布局，核对面板、标题栏、操作栏和嵌套组的计算颜色，检查错误边框和结构错误提示可辨认。宿主两种布局都用到时分别验收。以实际生效的宿主按钮主题核对移除图标。
+2. 保持筛选弹层打开，通过宿主已有切换入口，或在本地测试夹具中更新方案输入。核对 Portal 内颜色随之更新、草稿和焦点保留，期间没有新增 Preset 写入或记录请求。核对关闭后重开仍采用当前主题。固定方案的项目沿用现有交互。
+3. 未使用方案或宿主主题覆盖时，核对默认配色和原布局。包含手机交付时，打开实际 `MobileFilterSheet`，对接入移动 Provider 的入口、选择器和确认弹层验收品牌色变化。核对现有筛选控件、字号、布局、表面和交互仍遵循移动合同。
+
+分别记录正式依赖、实际宿主渲染和浏览器结果。样式声明或 DOM 断言可验证接线，真实计算颜色、布局与交互另用浏览器核验。
+
 ## Common regressions
 
 - copying the old local advanced-filter implementation instead of using `@qfei-design/make-app-filter`

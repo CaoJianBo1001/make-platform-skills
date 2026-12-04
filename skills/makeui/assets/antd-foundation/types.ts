@@ -114,6 +114,8 @@ export interface MakeRecordSurfaceProps {
   title: ReactNode;
   status?: ReactNode;
   actions?: ReactNode;
+  /** Mounted, positioned, non-scrolling host. Keep the list scroll layer beside the Drawer. */
+  drawerContainer?: HTMLElement;
   onClose: () => void;
   children: ReactNode;
 }

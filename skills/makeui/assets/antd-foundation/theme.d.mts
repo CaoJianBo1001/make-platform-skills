@@ -38,4 +38,4 @@ export function resolveRecordSurface(design: MakeDesignPresentation | undefined,
 export function isWideField(fieldType?: string): boolean;
 export function resolveAppPresentation(design?: MakeDesignPresentation): ResolvedAppPresentation;
 export function withRegionDesign(design: MakeDesignPresentation, radius?: MakeFrameworkRegion['radius'], spacing?: MakeFrameworkRegion['spacing']): MakeDesignPresentation;
-export function toRegionSpacingVariables(design: MakeDesignPresentation, spacing?: MakeFrameworkRegion['spacing']): MakeDesignVariables | undefined;
+export function toRegionSpacingVariables(design?: MakeDesignPresentation, spacing?: MakeFrameworkRegion['spacing']): MakeDesignVariables | undefined;

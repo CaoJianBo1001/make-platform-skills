@@ -8,8 +8,6 @@ import {
   validateDesignLinkPayload, validateDesignPlan,
 } from '../assets/design-plan/contract.mjs';
 
-import { projectLegacyHandoff, readLegacySelection } from '../assets/design-plan/legacy-handoff.mjs';
-
 const hosts = ['https://make.qfei.cn', 'https://test-make.qtech.cn'];
 const local = ({ protocol, hostname }) =>
   ['http:', 'https:'].includes(protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(hostname);
@@ -17,18 +15,93 @@ const sizeLimit = 1024 * 1024;
 const hostCapabilityFields = ['capabilities', 'controlRoles', 'navigationModes'];
 
 const pngSignature = Buffer.from('89504e470d0a1a0a', 'hex');
-const pngTrailer = Buffer.from('0000000049454e44ae426082', 'hex');
+const pngColorTypes = {
+  0: { channels: 1, depths: [1, 2, 4, 8, 16] },
+  2: { channels: 3, depths: [8, 16] },
+  3: { channels: 1, depths: [1, 2, 4, 8] },
+  4: { channels: 2, depths: [8, 16] },
+  6: { channels: 4, depths: [8, 16] },
+};
+// Each pass specifies its origin and the distance between samples on each axis.
+const pngPlainPass = [[0, 0, 1, 1]];
+const pngAdam7Passes = [
+  [0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+  [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2],
+];
+const pngDecodedSizeLimit = 64 * 1024 * 1024;
+const pngCrcTable = Uint32Array.from({ length: 256 }, (_, index) => {
+  let crc = index;
+  for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  return crc;
+});
+
+function pngCrc(bytes, from, to) {
+  let crc = 0xffffffff;
+  for (let index = from; index < to; index++) crc = (crc >>> 8) ^ pngCrcTable[(crc ^ bytes[index]) & 255];
+  return (~crc) >>> 0;
+}
+
+function validatePngScanlines(chunks, passes, width, height, bitsPerPixel) {
+  const rows = passes.filter(([x, y]) => x < width && y < height).map(([x, y, dx, dy]) => ({
+    count: Math.ceil((height - y) / dy),
+    stride: 1 + Math.ceil(Math.ceil((width - x) / dx) * bitsPerPixel / 8),
+  }));
+  const expected = rows.reduce((length, { count, stride }) => length + count * stride, 0);
+  if (expected > pngDecodedSizeLimit) return false;
+  let scanlines;
+  try {
+    scanlines = inflateSync(Buffer.concat(chunks), { maxOutputLength: expected });
+  } catch {
+    return false;
+  }
+  if (scanlines.length !== expected) return false;
+  let offset = 0;
+  for (const { count, stride } of rows) {
+    for (let row = 0; row < count; row++, offset += stride) {
+      if (scanlines[offset] > 4) return false;
+    }
+  }
+  return true;
+}
 
 function isPng(bytes) {
   if (bytes.length < 45 || !bytes.subarray(0, 8).equals(pngSignature) ||
     bytes.readUInt32BE(8) !== 13 || bytes.toString('latin1', 12, 16) !== 'IHDR') return false;
-  let hasImageData = false;
-  for (let offset = 33; offset + 12 <= bytes.length;) {
+  const width = bytes.readUInt32BE(16);
+  const height = bytes.readUInt32BE(20);
+  const [depth, color, compression, filter, interlace] = bytes.subarray(24, 29);
+  const format = pngColorTypes[color];
+  if (!width || !height || !format?.depths.includes(depth) || compression || filter || interlace > 1) return false;
+  const chunks = [];
+  let hasPalette = false;
+  let dataClosed = false;
+  for (let offset = 8; offset + 12 <= bytes.length;) {
     const size = bytes.readUInt32BE(offset);
     const chunk = bytes.toString('latin1', offset + 4, offset + 8);
-    if (chunk === 'IEND') return hasImageData && bytes.subarray(offset).equals(pngTrailer);
-    hasImageData ||= chunk === 'IDAT' && size > 0;
-    offset += size + 12;
+    const dataEnd = offset + 8 + size;
+    if (dataEnd + 4 > bytes.length || pngCrc(bytes, offset + 4, dataEnd) !== bytes.readUInt32BE(dataEnd)) return false;
+    switch (chunk) {
+      case 'IHDR':
+        if (offset !== 8) return false;
+        break;
+      case 'PLTE':
+        if (hasPalette || chunks.length || color === 0 || color === 4 ||
+          !size || size % 3 || size / 3 > (color === 3 ? 2 ** depth : 256)) return false;
+        hasPalette = true;
+        break;
+      case 'IDAT':
+        if (dataClosed || (color === 3 && !hasPalette)) return false;
+        chunks.push(bytes.subarray(offset + 8, dataEnd));
+        break;
+      case 'IEND':
+        return size === 0 && dataEnd + 4 === bytes.length && chunks.length > 0 &&
+          validatePngScanlines(chunks, interlace ? pngAdam7Passes : pngPlainPass, width, height, depth * format.channels);
+      default:
+        // Unknown ancillary chunks can be skipped. Unknown critical chunks cannot be decoded.
+        if ((bytes[offset + 4] & 0x20) === 0) return false;
+        if (chunks.length) dataClosed = true;
+    }
+    offset = dataEnd + 4;
   }
   return false;
 }
@@ -284,30 +357,14 @@ export function importDesignPlan(input, options = {}) {
 
 function parseArguments(args) {
   const [link, outputFlag, output, ...rest] = args;
-  const supported = new Set(['--host-capabilities', '--legacy-handoff']);
-  const flags = new Map();
-  for (let index = 0; index < rest.length; index += 2) {
-    const [flag, file] = rest.slice(index, index + 2);
-    if (!supported.has(flag) || !file || flags.has(flag)) throw new Error('MakeDesign 导入参数不完整或重复');
-    flags.set(flag, file);
-  }
+  const [capabilitiesFlag, capabilitiesFile] = rest;
   if (!link || link === '-' || outputFlag !== '--output' || !output) {
-    throw new Error('用法：import-design-plan.mjs <复制的方案链接> --output <项目快照路径> [--host-capabilities <JSON>] [--legacy-handoff <JSON>]');
+    throw new Error('用法：import-design-plan.mjs <复制的方案链接> --output <项目快照路径> [--host-capabilities <JSON>]');
   }
-  return { link, output, legacyFile: flags.get('--legacy-handoff'), capabilitiesFile: flags.get('--host-capabilities') };
-}
-
-function readIncomingSnapshot(url, legacyFile, options) {
-  const query = url.searchParams;
-  if (!query.getAll('mdv').includes('2') && (query.get('mdv') === '1' || query.has('s'))) {
-    const selection = readLegacySelection(url);
-    if (!legacyFile) throw new Error('请在同一方案链接加上 #makeui，读取 #makeui-handoff 的 JSON 并通过 --legacy-handoff 传入');
-    const plan = projectLegacyHandoff(readJson(legacyFile), url, selection);
-    const host = supportedCliOptions(options);
-    return snapshotFromValidatedPlan(validateDesignPlan(plan), host, url);
+  if (rest.length && (rest.length !== 2 || capabilitiesFlag !== '--host-capabilities' || !capabilitiesFile)) {
+    throw new Error('MakeDesign 导入参数不完整或重复');
   }
-  if (legacyFile) throw new Error('新版方案直接从链接导入，不能传入 --legacy-handoff');
-  return snapshotFromValidatedPlan(readPlanFromLink(url), supportedCliOptions(options), url);
+  return { link, output, capabilitiesFile };
 }
 
 function readJson(file) {
@@ -420,11 +477,11 @@ async function pinSnapshotAssets(input, snapshotPath, fetchImpl) {
 const entryPath = process.argv[1];
 if (entryPath && existsSync(entryPath) && import.meta.url === pathToFileURL(realpathSync(entryPath)).href) {
   try {
-    const { link, output, legacyFile, capabilitiesFile } = parseArguments(process.argv.slice(2));
+    const { link, output, capabilitiesFile } = parseArguments(process.argv.slice(2));
     console.error('[make-design] 校验方案交接');
     const manifest = capabilitiesFile ? readHostManifest(capabilitiesFile) : {};
     const url = sourceLink(link);
-    const snapshot = readIncomingSnapshot(url, legacyFile, manifest);
+    const snapshot = snapshotFromValidatedPlan(readPlanFromLink(url), supportedCliOptions(manifest), url);
     const pinned = await pinSnapshotAssets(snapshot, output, fetch);
     writeAtomic(output, JSON.stringify(pinned, null, 2) + '\n');
     console.log(JSON.stringify({ revision: pinned.revision, output: resolve(output) }));

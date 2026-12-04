@@ -9,29 +9,12 @@ import { execFile, spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { deflateRawSync, deflateSync } from 'node:zlib';
+import { crc32, deflateSync } from 'node:zlib';
 import { importDesignPlan } from '../skills/makeui/scripts/import-design-plan.mjs';
 import { toFoundationDesign } from '../skills/makeui/assets/design-plan/antd.mjs';
 import { validateDesignPlan } from '../skills/makeui/assets/design-plan/contract.mjs';
-import { resolveAppPresentation, resolveTypography } from '../skills/makeui/assets/antd-foundation/theme.mjs';
-import { projectLegacyHandoff, readLegacySelection } from '../skills/makeui/assets/design-plan/legacy-handoff.mjs';
+import { resolveAppPresentation } from '../skills/makeui/assets/antd-foundation/theme.mjs';
 
-const legacy = {
-  mdv: 1, source: 'design-source',
-  choices: { ds: 'notion', theme: 'light', icon: 'thin', motion: 'reduced', detailOpening: 'wide-drawer' },
-  colors: { accent: '#123456', bg: '#fafafa', surface: '#ffffff', fg: '#171717' },
-  metrics: { padding: 24, rowHeight: 44 },
-  typography: { body: 'system-ui', heading: 'system-ui', mono: 'monospace' },
-  controls: { style: { '--mk-height': '36px', '--mk-action-height': '34px' }, asset: 'https://make.qfei.cn/design/makeui/controls-v1.json', contract: 'makeui-controls/v1' },
-  foundation: { library: 'antd', asset: 'https://make.qfei.cn/design/makeui/antd-foundation-v1.json' },
-  layout: {
-    structure: { resolvedNavigation: { mode: 'bottom' }, detailWidths: { drawer: '50%', wideDrawer: '88%' } },
-    framework: { id: 'canvas', regions: ['rail', 'main', 'aside'], settings: {
-      placements: { summary: 'rail', records: 'main', detail: 'aside' },
-      regions: { main: { components: ['Input', 'Pagination'], order: ['Input', 'records', 'Pagination'], spacing: 'compact' } },
-    }, componentLibrary: { package: 'antd', imports: { Input: ['Input'] } } },
-  },
-};
 const copy = (value) => structuredClone(value);
 const full = () => ({
   contract: 'makedesign-plan/v1',
@@ -67,7 +50,63 @@ const importerFile = fileURLToPath(new URL('../skills/makeui/scripts/import-desi
 // One-pixel solid red and blue PNGs.
 const redPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
 const bluePng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC', 'base64');
-const historicalV1 = JSON.parse(readFileSync(new URL('./fixtures/makeui-historical-v1-handoffs.json', import.meta.url), 'utf8'));
+
+function pngChunk(type, data) {
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length);
+  chunk.write(type, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  return chunk;
+}
+
+const invalidDeflatePng = Buffer.concat([
+  redPng.subarray(0, 33), pngChunk('IDAT', Buffer.from('invalid zlib stream')), redPng.subarray(-12),
+]);
+
+test('retired links and the legacy handoff option fail without network or snapshot writes', async (context) => {
+  const directory = mkdtempSync(join(tmpdir(), 'makeui-retired-handoff-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  const output = join(directory, 'snapshot.json');
+  const handoff = join(directory, 'old handoff.json');
+  const networkMarker = join(directory, 'network-called');
+  const preload = join(directory, 'check-network.mjs');
+  const priorSnapshot = JSON.stringify(importDesignPlan(full())) + '\n';
+  writeFileSync(output, priorSnapshot);
+  writeFileSync(handoff, JSON.stringify({ mdv: 1, choices: { ds: 'notion' } }));
+  writeFileSync(preload, [
+    "import { writeFileSync } from 'node:fs';",
+    `globalThis.fetch = () => { writeFileSync(${JSON.stringify(networkMarker)}, 'fetch'); throw new Error('Unexpected fetch'); };`,
+  ].join('\n'));
+
+  const compact = 'https://make.qfei.cn/design/?s=n';
+  const versionOne = 'https://test-make.qtech.cn/design/?mdv=1&ds=notion';
+  const current = full();
+  current.illustration = { asset: 'https://make.qfei.cn/design/assets/banner.png' };
+  const currentWithAsset = linkRoot + encodePacket({ designPlan: current });
+  const retiredOption = ['--legacy-handoff', handoff];
+  for (const [label, link, args, expected] of [
+    ['compact selection', compact, [], 'resave'],
+    ['version-one selection', versionOne, [], 'resave'],
+    ['compact selection with supplied handoff', compact, retiredOption, 'option'],
+    ['version-one selection with supplied handoff', versionOne, retiredOption, 'option'],
+    ['current link with supplied handoff', currentWithAsset, retiredOption, 'option'],
+  ]) {
+    await context.test(label, () => {
+      const result = spawnSync(process.execPath, ['--import', preload, importerFile, link, '--output', output, ...args], { encoding: 'utf8' });
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.equal(readFileSync(output, 'utf8'), priorSnapshot);
+      assert.equal(existsSync(networkMarker), false);
+      assert.equal(existsSync(join(directory, 'design-assets')), false);
+      if (expected === 'resave') {
+        assert.match(result.stderr, /保存[^\n]*重新复制方案链接|重新保存并复制/);
+        assert.doesNotMatch(result.stderr, /#makeui|--legacy-handoff/);
+      } else {
+        assert.match(result.stderr, /参数不完整或重复|(?:未知|不支持)[^\n]*--legacy-handoff|--legacy-handoff[^\n]*(?:不支持|不再支持|已停用)/);
+      }
+    });
+  }
+});
 
 test('the copied plan link imports normalized data and projects concrete roles only for the chosen adapter', () => {
   const first = importDesignPlan({ designPlan: full() }, { sourceUrl: inputUrl });
@@ -88,418 +127,6 @@ test('the copied plan link imports normalized data and projects concrete roles o
   assert.deepEqual(projected.layout.framework.settings.regions.main.order, ['Input', 'records', 'Pagination']);
   assert.equal(projected.layout.structure.detailWidths.wideDrawer, '88%');
   assert.equal(projected.controls.style['--mk-action-height'], '34px');
-});
-
-const notionFrameSettings = JSON.stringify(legacy.layout.framework.settings);
-const notionCompact = { d: 'w', fw: 'canvas', fc: 'e', fr: notionFrameSettings, l: 'w', i: 't', m: 'r' };
-const notionLong = {
-  mdv: '1', ds: 'notion', detail: 'wide-drawer', framework: 'canvas', frameContent: 'existing',
-  frameSettings: notionFrameSettings, layout: 'workbench', icon: 'thin', motion: 'reduced',
-};
-function currentNotionHandoff(origin = 'https://make.qfei.cn') {
-  const saved = copy(legacy);
-  saved.foundation.contract = 'makeui-antd-foundation/v1';
-  saved.foundation.asset = origin + '/design/makeui/antd-foundation-v1.json';
-  saved.controls.asset = origin + '/design/makeui/controls-v1.json';
-  Object.assign(saved.choices, {
-    layout: 'workbench', reference: 'energy', navigation: 'system', illustration: 'default',
-    recipe: 'document', presentation: 'native', componentLanguage: 'system',
-    secondaryCardsEnabled: true, secondaryCardStyle: 'auto',
-    tuning: { font: 'default', spacing: 'default', controls: 'default', radius: 'default' },
-  });
-  saved.layout.structure.resolvedNavigation.mode = 'workspace';
-  saved.layout.recipe = { id: 'document', nav: 'workspace', surface: 'boxed', overview: 'ledger', cards: false };
-  saved.layout.presentation = { id: 'native' };
-  saved.layout.componentSuite = { id: 'system', rules: {} };
-  saved.layout.secondaryCards = { enabled: true, style: 'auto', resolvedStyle: 'system' };
-  saved.layout.framework.contentSource = 'existing';
-  return saved;
-}
-
-test('deployed compact and long links import resolved handoffs from their own origin', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'makeui-current-handoff-'));
-  try {
-    const output = join(directory, 'snapshot.json');
-    const payload = join(directory, 'browser handoff.json');
-    const script = fileURLToPath(new URL('../skills/makeui/scripts/import-design-plan.mjs', import.meta.url));
-    const run = (url, ...args) => spawnSync(
-      process.execPath, [script, url, '--output', output, ...args], { encoding: 'utf8' },
-    );
-    const compact = new URLSearchParams({ ...notionCompact, v: 'e', dt: '周报', da: 'c', dsb: '0' });
-    const long = new URLSearchParams({
-      ...notionLong, presentation: 'editorial', docTitle: '周报', docAlign: 'center', docSubtitle: '0',
-    });
-    for (const [origin, search] of [
-      ['https://make.qfei.cn', 's=n&' + compact],
-      ['https://test-make.qtech.cn', long],
-    ]) {
-      const url = origin + '/design/?' + search;
-      const saved = currentNotionHandoff(origin);
-      Object.assign(saved.controls.style, {
-        '--mk-hover': 'rgba(10, 20, 30, 0.12)', '--mk-radius': '0px',
-        '--mk-action-radius': '8px', '--mk-popup-radius': '12px',
-      });
-      saved.layout.presentation = { id: 'editorial' };
-      saved.layout.secondaryCards.resolvedStyle = 'outline';
-      saved.choices.presentation = 'editorial';
-      saved.choices.documentData = { title: '周报', alignment: 'center', showSubtitle: false };
-      writeFileSync(payload, JSON.stringify(saved));
-      assert.match(run(url).stderr, /legacy-handoff/);
-      const result = run(url, '--legacy-handoff', payload);
-      assert.equal(result.status, 0, result.stderr);
-      const snapshot = readFileSync(output, 'utf8');
-      const plan = JSON.parse(snapshot).designPlan;
-      assert.deepEqual(plan.provenance, { style: 'notion', source: 'design-source' });
-      assert.equal(plan.appearance.colors.accent, '#123456');
-      assert.equal(plan.appearance.colors['accent-soft'], 'rgba(10, 20, 30, 0.12)');
-      assert.deepEqual(plan.appearance.controls, {
-        fieldHeight: 36, fieldRadius: 0, actionHeight: 34, actionRadius: 8, popupRadius: 12,
-      });
-      assert.deepEqual(toFoundationDesign(plan).controls.style, {
-        '--mk-height': '36px', '--mk-radius': '0px', '--mk-action-height': '34px',
-        '--mk-action-radius': '8px', '--mk-popup-radius': '12px', '--mk-hover': 'rgba(10, 20, 30, 0.12)',
-        '--mk-font': 'system-ui', '--mk-heading-font': 'system-ui', '--mk-mono-font': 'monospace',
-      });
-      assert.deepEqual(plan.layout.detail, { mode: 'wide-drawer', widths: { drawer: '50%', wideDrawer: '88%' } });
-      assert.deepEqual(plan.layout.overview, { composition: 'ledger', cardLayout: false });
-      assert.deepEqual(plan.layout.document, saved.choices.documentData);
-      assert.equal(plan.layout.framework.contentSource, 'existing');
-      assert.deepEqual(plan.layout.framework.regions[1].items, full().layout.framework.regions[1].items);
-      assert.equal(plan.layout.presentation, 'editorial');
-      assert.doesNotMatch(snapshot, /makeui-controls|componentLibrary|sourceUrl|antd-foundation-v1|[?#]mdv=/);
-      const withoutFoundation = copy(saved);
-      delete withoutFoundation.foundation;
-      writeFileSync(payload, JSON.stringify(withoutFoundation));
-      assert.equal(run(url, '--legacy-handoff', payload).status, 0);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-      const deployed = copy(saved);
-      delete deployed.layout.structure.detailWidths;
-      deployed.layout.structure.revision = 'page-structure-2026-10-20-v1';
-      deployed.layout.structure.widths = { drawer: 560, wideDrawer: 960 };
-      writeFileSync(payload, JSON.stringify(deployed));
-      assert.equal(run(url, '--legacy-handoff', payload).status, 0);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-      deployed.layout.structure.widths.wideDrawer = 780;
-      writeFileSync(payload, JSON.stringify(deployed));
-      assert.match(run(url, '--legacy-handoff', payload).stderr, /缺少可识别的详情尺寸合同/);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-      for (const [wrongUrl, mutate] of [
-        [url, value => { value.choices.ds = 'github'; }],
-        [url, value => { value.controls.asset = 'https://other.example/design/makeui/controls-v1.json'; }],
-        [url, value => { value.foundation.asset = 'https://other.example/design/makeui/antd-foundation-v1.json'; }],
-        [url, value => { value.foundation.library = 'other'; }],
-        [url, value => { value.foundation = null; }],
-        [url, value => { value.choices.detailOpening = 'drawer'; }],
-        [url, value => { value.layout.structure.detailWidths.wideDrawer = '99px'; }],
-        [url, value => { value.designPlan = {}; }],
-        [origin + '/design/?s=n&p=g', () => {}],
-        [origin + '/design/?s=n&s=g&d=w', () => {}],
-        [origin + '/design/?s=n&z=invalid', () => {}],
-        [origin + '/design/?s=n&z=' + encodePacket({ bad: true }) + '&d=w', () => {}],
-        [inputUrl, () => {}],
-      ]) {
-        const mismatch = copy(saved);
-        mutate(mismatch);
-        writeFileSync(payload, JSON.stringify(mismatch));
-        assert.notEqual(run(wrongUrl, '--legacy-handoff', payload).status, 0, wrongUrl);
-        assert.equal(readFileSync(output, 'utf8'), snapshot);
-      }
-      const withVisualChoices = copy(saved);
-      withVisualChoices.choices.illustration = 'glass';
-      Object.assign(withVisualChoices.choices.tuning, { palette: 'forest', fine: { shadow: 'soft' } });
-      writeFileSync(payload, JSON.stringify(withVisualChoices));
-      const visualOptions = new URLSearchParams({
-        ...Object.fromEntries(compact), s: 'n', cl: '0', a: 'g',
-        x: '~' + deflateRawSync(JSON.stringify(withVisualChoices.choices.tuning.fine)).toString('base64url'),
-      });
-      const compactVisual = origin + '/design/?' + visualOptions;
-      const importedVisual = run(compactVisual, '--legacy-handoff', payload);
-      assert.equal(importedVisual.status, 0, importedVisual.stderr);
-      const visualSnapshot = readFileSync(output, 'utf8');
-      assert.equal(JSON.parse(visualSnapshot).designPlan.appearance.palette, 'forest');
-      for (const [key, wrong] of [
-        ['cl', '1'], ['a', 'c'], ['dt', '日报'], ['dsb', '1'],
-        ['x', '~' + deflateRawSync('{"shadow":"raised"}').toString('base64url')],
-        ['fr', visualOptions.get('fr').replace('compact', 'standard')],
-      ]) {
-        const changed = new URL(compactVisual);
-        changed.searchParams.set(key, wrong);
-        assert.match(run(changed.href, '--legacy-handoff', payload).stderr, /选择不一致/, key);
-        assert.equal(readFileSync(output, 'utf8'), visualSnapshot);
-      }
-      const packed = Buffer.from(compact.toString(), 'utf8');
-      const compressed = deflateSync(packed).toString('base64url');
-      writeFileSync(payload, JSON.stringify(saved));
-      assert.equal(run(origin + '/design/?s=n&z=' + compressed + '#makeui', '--legacy-handoff', payload).status, 0);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('a copied v1 plan imports the original pre-foundation handoff without inventing semantic typography', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'makeui historical handoff '));
-  try {
-    const { link, handoff } = historicalV1.default;
-    const output = join(directory, 'snapshot.json');
-    const payload = join(directory, 'handoff.json');
-    const run = (value, source = link) => {
-      writeFileSync(payload, JSON.stringify(value));
-      return spawnSync(process.execPath, [importerFile, source, '--output', output, '--legacy-handoff', payload], { encoding: 'utf8' });
-    };
-    const result = run(handoff);
-    assert.equal(result.status, 0, result.stderr);
-    const snapshot = readFileSync(output, 'utf8');
-    const plan = JSON.parse(snapshot).designPlan;
-    assert.equal(plan.layout.navigation.mode, 'top');
-    assert.deepEqual(plan.layout.navigation.widths, { primaryRail: 64, secondarySidebar: 184, singleSidebar: 208 });
-    assert.deepEqual(plan.layout.detail, { mode: 'system', widths: { drawer: '50%', wideDrawer: '88%' } });
-    assert.deepEqual(plan.appearance.typography, {
-      body: handoff.controls.style['--mk-font'], heading: handoff.controls.style['--mk-heading-font'],
-    });
-    const { roles, sources } = resolveTypography(toFoundationDesign(JSON.parse(snapshot)));
-    assert.equal(roles.body, 14);
-    assert.equal(roles.pageTitle, 24);
-    assert.equal(sources.recordTitle, 'official-antd-v6:fontSizeHeading5');
-    assert.equal(sources.body, 'legacy:metrics.bodySize');
-    assert.equal(sources.pageTitle, 'legacy:metrics.headingSize');
-    for (const [mutate, message] of [
-      [value => { value.layout.structure.revision = 'unrecognized'; }, /旧方案.*导航/],
-      [value => { value.layout.structure.navigation.id = 'double'; }, /旧方案.*导航/],
-      [value => { value.layout.structure.widths.primaryRail = undefined; }, /旧方案.*导航/],
-      [value => { value.layout.structure.widths.wideDrawer = 990; }, /旧方案.*详情/],
-      [value => { value.metrics.bodySize = undefined; }, /字号/],
-      [value => { value.typography = null; }, /字号/],
-      [value => { value.layout.structure.resolvedNavigation = null; }, /导航/],
-      [value => { value.foundation = { contract: 'makeui-antd-foundation/v1', library: 'antd', asset: 'https://other.example/design/makeui/antd-foundation-v1.json' }; }, /同一 MakeDesign 部署/],
-    ]) {
-      const invalid = copy(handoff);
-      mutate(invalid);
-      const rejected = run(invalid);
-      assert.equal(rejected.status, 1, rejected.stderr);
-      assert.match(rejected.stderr, message);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-    }
-    const mismatch = run(handoff, link + '&n=d');
-    assert.equal(mismatch.status, 1, mismatch.stderr);
-    assert.match(mismatch.stderr, /交接与方案链接选择不一致/);
-    assert.equal(readFileSync(output, 'utf8'), snapshot);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('the historical v1 illustration resolves only a same-deployment asset with a digest', () => {
-  const { link, handoff } = historicalV1.illustrated;
-  const url = new URL(link);
-  const project = (value) => importDesignPlan(projectLegacyHandoff(value, url, readLegacySelection(url))).designPlan;
-  const plan = project(handoff);
-  assert.equal(plan.layout.navigation.mode, 'double');
-  assert.deepEqual(plan.layout.detail, { mode: 'wide-drawer', widths: { drawer: '50%', wideDrawer: '88%' } });
-  assert.equal(plan.illustration.asset, 'https://test-make.qtech.cn/design/assets/overview-glass.png');
-  assert.equal(plan.illustration.sha256, handoff.illustration.sha256);
-  for (const change of [
-    (value) => { value.illustration.path = 'assets/../overview-glass.png'; },
-    (value) => { value.illustration.path = '//other.example/assets/overview-glass.png'; },
-    (value) => { value.illustration.sha256 = undefined; },
-    (value) => { value.layout.structure.resolvedNavigation = { mode: 'double' }; },
-  ]) {
-    const invalid = copy(handoff);
-    change(invalid);
-    assert.throws(() => project(invalid), /旧版交接/);
-  }
-});
-
-test('legacy document whitespace is normalized after matching the original title', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'makeui-document-handoff-'));
-  try {
-    const output = join(directory, 'snapshot.json');
-    const payload = join(directory, 'browser handoff.json');
-    const script = fileURLToPath(new URL('../skills/makeui/scripts/import-design-plan.mjs', import.meta.url));
-    const run = (search, title) => {
-      const saved = currentNotionHandoff();
-      saved.choices.documentData = { title, alignment: 'center', showSubtitle: false };
-      writeFileSync(payload, JSON.stringify(saved));
-      return spawnSync(process.execPath, [
-        script, 'https://make.qfei.cn/design/?' + search, '--output', output, '--legacy-handoff', payload,
-      ], { encoding: 'utf8' });
-    };
-    for (const title of ['第二季度\t销售复盘', '第二季度\n销售复盘', '第二季度\r\n销售复盘']) {
-      const compact = new URLSearchParams({ ...notionCompact, dt: title, da: 'c', dsb: '0' });
-      const long = new URLSearchParams({
-        ...notionLong, docTitle: title, docAlign: 'center', docSubtitle: '0',
-      });
-      const packed = deflateSync(compact.toString()).toString('base64url');
-      for (const search of ['s=n&' + compact, long, 's=n&z=' + packed]) {
-        const result = run(search, title);
-        assert.equal(result.status, 0, result.stderr);
-        const snapshot = readFileSync(output, 'utf8');
-        assert.deepEqual(JSON.parse(snapshot).designPlan.layout.document, {
-          title: '第二季度 销售复盘', alignment: 'center', showSubtitle: false,
-        });
-        assert.match(run(search, '第二季度 销售复盘').stderr, /选择不一致/);
-        assert.equal(readFileSync(output, 'utf8'), snapshot);
-      }
-    }
-    const snapshot = readFileSync(output, 'utf8');
-    const title = '第二季度\f销售复盘';
-    const compact = new URLSearchParams({ ...notionCompact, s: 'n', dt: title, da: 'c', dsb: '0' });
-    assert.match(run(compact, title).stderr, /文档排版设置无效/);
-    assert.equal(readFileSync(output, 'utf8'), snapshot);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('visible legacy save options reject a stale same-origin handoff without replacing the snapshot', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'makeui-visual-handoff-'));
-  try {
-    const output = join(directory, 'snapshot.json');
-    const payload = join(directory, 'browser handoff.json');
-    const script = fileURLToPath(new URL('../skills/makeui/scripts/import-design-plan.mjs', import.meta.url));
-    const saved = currentNotionHandoff();
-    saved.layout.recipe = { id: 'outline', nav: 'side', surface: 'boxed' };
-    saved.layout.structure.resolvedNavigation.mode = 'single';
-    saved.layout.presentation = { id: 'bold' };
-    saved.layout.componentSuite = { id: 'line', rules: { rowHeight: 44 } };
-    saved.layout.secondaryCards = { enabled: false, style: 'accent', resolvedStyle: 'accent' };
-    saved.layout.framework.contentSource = 'existing';
-    Object.assign(saved.choices, {
-      layout: 'workbench', reference: 'bpm-form', recipe: 'outline', presentation: 'bold',
-      componentLanguage: 'line', secondaryCardsEnabled: false, secondaryCardStyle: 'accent',
-      tuning: { font: 'large', spacing: 'compact', controls: 'large', radius: 'small' },
-    });
-    const run = (search, handoff) => {
-      writeFileSync(payload, JSON.stringify(handoff));
-      return spawnSync(process.execPath, [
-        script, 'https://make.qfei.cn/design/?' + search, '--output', output, '--legacy-handoff', payload,
-      ], { encoding: 'utf8' });
-    };
-    const selections = {
-      l: 'w', b: 'f', i: 't', m: 'r', r: 'c', v: 'b', u: 'l',
-      sc: '0', cs: 'a', f: 'l', sp: 'c', h: 'l', rd: 's',
-    };
-    const combined = new URLSearchParams({ ...notionCompact, ...selections });
-    const long = new URLSearchParams({
-      ...notionLong, reference: 'bpm-form', recipe: 'outline', presentation: 'bold',
-      components: 'line', secondaryCards: '0', cardStyle: 'accent',
-      font: 'large', spacing: 'compact', controls: 'large', radius: 'small',
-    });
-    for (const search of ['s=n&' + combined, long, 's=n&z=' + deflateSync(combined.toString()).toString('base64url')]) {
-      const result = run(search, saved);
-      assert.equal(result.status, 0, result.stderr);
-    }
-    const snapshot = readFileSync(output, 'utf8');
-    const changes = {
-      l: ['layout', 'application'], b: ['reference', 'energy'], i: ['icon', 'default'],
-      m: ['motion', 'system'], r: ['recipe', 'document'], v: ['presentation', 'native'],
-      u: ['componentLanguage', 'system'], sc: ['secondaryCardsEnabled', true], cs: ['secondaryCardStyle', 'auto'],
-    };
-    const presetChanges = { f: 'font', sp: 'spacing', h: 'controls', rd: 'radius' };
-    for (const key of Object.keys(selections)) {
-      const stale = copy(saved);
-      if (changes[key]) {
-        const [field, wrong] = changes[key];
-        stale.choices[field] = wrong;
-        if (key === 'r') stale.layout.recipe.id = wrong;
-        if (key === 'v') stale.layout.presentation.id = wrong;
-        if (key === 'u') stale.layout.componentSuite.id = wrong;
-        if (key === 'sc') stale.layout.secondaryCards.enabled = wrong;
-        if (key === 'cs') stale.layout.secondaryCards.style = wrong;
-      } else {
-        stale.choices.tuning[presetChanges[key]] = 'default';
-      }
-      const result = run('s=n&' + combined, stale);
-      assert.equal(result.status, 1, key);
-      assert.match(result.stderr, /选择不一致/, key);
-      assert.equal(readFileSync(output, 'utf8'), snapshot);
-    }
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
-
-test('omitted v1 choices match only the published defaults and never overwrite a snapshot', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'makeui-default-handoff-'));
-  try {
-    const output = join(directory, 'snapshot.json');
-    const payload = join(directory, 'browser handoff.json');
-    const script = fileURLToPath(new URL('../skills/makeui/scripts/import-design-plan.mjs', import.meta.url));
-    const saved = copy(legacy);
-    saved.foundation.contract = 'makeui-antd-foundation/v1';
-    saved.choices = {
-      ds: 'github', layout: 'application', reference: 'energy', theme: 'light', icon: 'default',
-      motion: 'system', illustration: 'default', recipe: 'repository', navigation: 'system', detailOpening: 'system',
-      presentation: 'native', componentLanguage: 'system', secondaryCardsEnabled: true, secondaryCardStyle: 'auto',
-      tuning: { font: 'default', spacing: 'default', controls: 'default', radius: 'default' },
-    };
-    delete saved.layout.framework;
-    saved.layout.structure.resolvedNavigation.mode = 'top';
-    saved.layout.recipe = { id: 'repository', nav: 'top', surface: 'boxed' };
-    saved.layout.presentation = { id: 'native' };
-    saved.layout.componentSuite = { id: 'system', rules: {} };
-    saved.layout.secondaryCards = { enabled: true, style: 'auto', resolvedStyle: 'system' };
-    const run = (search, handoff) => {
-      writeFileSync(payload, JSON.stringify(handoff));
-      return spawnSync(process.execPath, [
-        script, 'https://make.qfei.cn/design/?' + search, '--output', output, '--legacy-handoff', payload,
-      ], { encoding: 'utf8' });
-    };
-    const defaults = 's=g';
-    const accepted = run(defaults, saved);
-    assert.equal(accepted.status, 0, accepted.stderr);
-    const original = readFileSync(output, 'utf8');
-    const mismatches = [
-      ['layout', value => { value.choices.layout = 'dual-navigation'; }],
-      ['reference', value => { value.choices.reference = 'bpm-form'; }],
-      ['icon', value => { value.choices.icon = 'thin'; }],
-      ['motion', value => { value.choices.motion = 'reduced'; }],
-      ['recipe', value => { value.choices.recipe = value.layout.recipe.id = 'projects'; }],
-      ['presentation', value => { value.choices.presentation = value.layout.presentation.id = 'bold'; }],
-      ['components', value => { value.choices.componentLanguage = value.layout.componentSuite.id = 'line'; }],
-      ['secondary cards', value => { value.choices.secondaryCardsEnabled = value.layout.secondaryCards.enabled = false; }],
-      ['card style', value => {
-        value.choices.secondaryCardStyle = value.layout.secondaryCards.style = value.layout.secondaryCards.resolvedStyle = 'accent';
-      }],
-      ...Object.entries({ font: 'large', spacing: 'compact', controls: 'large', radius: 'small' })
-        .map(([field, choice]) => [field, value => { value.choices.tuning[field] = choice; }]),
-      ['theme', value => { value.choices.theme = 'dark'; }],
-      ['navigation', value => { value.choices.navigation = value.layout.structure.resolvedNavigation.mode = 'double'; }],
-      ['illustration', value => { value.choices.illustration = 'glass'; }],
-      ['palette', value => { value.choices.tuning.palette = 'forest'; }],
-      ['fine', value => { value.choices.tuning.fine = { shadow: 'raised' }; }],
-    ];
-    for (const form of [defaults, 'mdv=1&ds=github', 's=g&z=' + deflateSync('k=2').toString('base64url')]) {
-      const valid = run(form, saved);
-      assert.equal(valid.status, 0, valid.stderr);
-      assert.equal(readFileSync(output, 'utf8'), original);
-    }
-    const acceptedMismatches = [];
-    for (const [name, mutate] of mismatches) {
-      const stale = copy(saved);
-      mutate(stale);
-      const result = run(defaults, stale);
-      const unchanged = readFileSync(output, 'utf8') === original;
-      if (result.status !== 1 || !/选择不一致/.test(result.stderr) || !unchanged) acceptedMismatches.push(name);
-      if (!unchanged) writeFileSync(output, original);
-    }
-    const selected = copy(saved);
-    selected.choices.layout = 'workbench';
-    const workbench = 's=g&l=w';
-    const documentDefault = run(workbench, selected);
-    assert.equal(documentDefault.status, 0, documentDefault.stderr);
-    const noOverride = readFileSync(output, 'utf8');
-    assert.equal(JSON.parse(noOverride).designPlan.layout.document, undefined);
-    const withTitle = copy(selected);
-    withTitle.choices.documentData = { title: '第二季度\t销售复盘', alignment: 'left', showSubtitle: true };
-    const docMismatch = run(workbench, withTitle);
-    if (docMismatch.status !== 1 || !/选择不一致/.test(docMismatch.stderr)) acceptedMismatches.push('workbench title');
-    assert.deepEqual(acceptedMismatches, []);
-    assert.equal(readFileSync(output, 'utf8'), noOverride);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
 });
 
 test('the neutral importer exposes no AntD adapter types or runtime exports', async () => {
@@ -528,7 +155,6 @@ if (dependencyOption) {
         for (const name of [
           'scripts/import-design-plan.mjs', 'scripts/import-design-plan.d.mts',
           'assets/design-plan/contract.mjs', 'assets/design-plan/contract.d.mts',
-          'assets/design-plan/legacy-handoff.mjs',
         ]) cpSync(join(skill, name), join(workspace, 'makeui', name));
       }
       symlinkSync(deps, join(antD, 'node_modules'), 'junction');
@@ -573,17 +199,18 @@ if (dependencyOption) {
   });
 }
 
-test('malformed or unsupported new disclosures never fall back to legacy', () => {
+test('the programmatic importer rejects malformed or unsupported plans and retired envelopes', () => {
+  const retiredEnvelope = { mdv: 1, choices: { ds: 'notion' } };
   for (const plan of [null, {}, { ...full(), contract: 'makedesign-plan/v9' }]) {
-    assert.throws(() => importDesignPlan({ ...legacy, designPlan: plan }), /合同|方案/);
+    assert.throws(() => importDesignPlan({ ...retiredEnvelope, designPlan: plan }), /合同|方案/);
   }
-  assert.throws(() => importDesignPlan({ ...legacy, designPlan: undefined }), /方案/);
+  assert.throws(() => importDesignPlan({ ...retiredEnvelope, designPlan: undefined }), /方案/);
   assert.throws(() => importDesignPlan({ ...full(), requiredCapabilities: ['new-resizable-panel'] }, { capabilities: [] }), /new-resizable-panel/);
   assert.throws(() => importDesignPlan({}, { sourceUrl: inputUrl }), /方案/);
   assert.throws(() => importDesignPlan(full(), { sourceUrl: 'https://other.example/design/?mdv=2#plan=' + planPacket }), /入口/);
   assert.doesNotThrow(() => importDesignPlan(full(), { sourceUrl: 'http://127.0.0.1:5175/?mdv=2#plan=' + planPacket }));
-  assert.throws(() => importDesignPlan(legacy), /合同|方案/);
-  assert.throws(() => importDesignPlan(legacy, { sourceUrl: inputUrl }), /合同|方案/);
+  assert.throws(() => importDesignPlan(retiredEnvelope), /合同|方案/);
+  assert.throws(() => importDesignPlan(retiredEnvelope, { sourceUrl: inputUrl }), /合同|方案/);
 });
 
 test('geometry, placements, role capabilities, assets and snapshots are validated', () => {
@@ -651,7 +278,7 @@ test('CLI decodes the only supplied link into a portable snapshot and keeps it o
     const corrupted = Buffer.from(compressed);
     corrupted[corrupted.length - 1] ^= 1;
     for (const invalid of [
-      '-', 'https://make.qfei.cn/design/?s=n', inputUrl + '&view=agent', inputUrl + '&view=record-preview',
+      '-', inputUrl + '&view=agent', inputUrl + '&view=record-preview',
       linkRoot + encodePacket(full()), linkRoot + encodePacket({ designPlan: full(), editorQuery: '?mdv=1' }),
       linkRoot + encodePacket({ designPlan: {} }), linkRoot + corrupted.toString('base64url'),
       linkRoot + compressed.subarray(0, -2).toString('base64url'),
@@ -786,12 +413,34 @@ test('CLI preserves the existing snapshot and writes no asset when image respons
   thumbnailHeader.writeUInt16BE(thumbnailHeader.length - 2 + jpeg.length, 2);
   const thumbnailOnlyJpeg = Buffer.concat([jpeg.subarray(0, 20), thumbnailHeader, jpeg]);
   const jpegWithThumbnail = Buffer.concat([thumbnailOnlyJpeg, jpeg.subarray(20)]);
+  const grayscaleAdam7 = Buffer.from(redPng.subarray(16, 29));
+  grayscaleAdam7.writeUInt32BE(2, 0);
+  grayscaleAdam7.writeUInt32BE(2, 4);
+  grayscaleAdam7[9] = 0;
+  grayscaleAdam7[12] = 1;
+  const compressedPasses = deflateSync(Buffer.from([0, 40, 0, 80, 0, 120, 160]));
+  const interlacedPng = Buffer.concat([
+    pngSignature, pngChunk('IHDR', grayscaleAdam7), pngChunk('IDAT', compressedPasses.subarray(0, 5)),
+    pngChunk('IDAT', Buffer.alloc(0)), pngChunk('IDAT', compressedPasses.subarray(5)), redPng.subarray(-12),
+  ]);
+  const badFilterPng = Buffer.concat([
+    redPng.subarray(0, 33), pngChunk('IDAT', deflateSync(Buffer.from([5, 255, 0, 0]))), redPng.subarray(-12),
+  ]);
+  const wrongRowLengthPng = Buffer.concat([
+    redPng.subarray(0, 33), pngChunk('IDAT', deflateSync(Buffer.from([0, 255]))), redPng.subarray(-12),
+  ]);
+  const badCrcPng = Buffer.from(redPng);
+  badCrcPng[32] ^= 1;
   const cases = [
     ['fallback.png', 200, 'text/html; charset=utf-8', html],
     ['wrong-header.png', 200, 'image/png', html],
     ['not-found.png', 404, 'text/html', html],
     ['empty.png', 200, 'image/png', Buffer.alloc(0)],
     ['truncated.png', 200, 'image/png', pngSignature],
+    ['invalid-deflate.png', 200, 'image/png', invalidDeflatePng],
+    ['invalid-filter.png', 200, 'image/png', badFilterPng],
+    ['wrong-row-length.png', 200, 'image/png', wrongRowLengthPng],
+    ['bad-crc.png', 200, 'image/png', badCrcPng],
     ['truncated.avif', 200, 'image/avif', truncatedAvif],
     ['metadata-only.avif', 200, 'image/avif', metadataOnlyAvif],
     ['truncated.gif', 200, 'image/gif', truncatedGif],
@@ -799,14 +448,15 @@ test('CLI preserves the existing snapshot and writes no asset when image respons
     ['wrong-type.png', 200, 'image/png', gifImage],
   ];
   const validFormats = [
+    ['interlaced-split.png', 200, 'image/png', interlacedPng],
     ['full-comment.gif', 200, 'image/gif', commentedGif],
     ['full-thumbnail.jpeg', 200, 'image/jpeg', jpegWithThumbnail],
   ];
   const formats = [...cases, ...validFormats];
-  let repairedFallback = false;
+  const repairedImages = new Set();
   const server = createServer((request, response) => {
     const [name, status, type, image] = formats.find(([entry]) => request.url === '/design/assets/' + entry);
-    if (name === 'fallback.png' && repairedFallback) {
+    if (repairedImages.has(name)) {
       response.writeHead(200, { 'Content-Type': 'image/png' });
       response.end(redPng);
       return;
@@ -839,35 +489,38 @@ test('CLI preserves the existing snapshot and writes no asset when image respons
       rmSync(join(directory, 'design-assets'), { recursive: true, force: true });
     });
   }
-  await context.test('legacy cache cannot make a fallback page pass', async () => {
-    const asset = origin + '/design/assets/fallback.png';
-    const sha256 = createHash('sha256').update(html).digest('hex');
-    const path = 'design-assets/' + sha256 + '.png';
-    const cached = {
-      ...importDesignPlan({ ...full(), illustration: { asset, sha256 } }),
-      localAssets: { illustration: { path, sha256 } },
-    };
-    const original = JSON.stringify(cached, null, 2) + '\n';
-    writeFileSync(output, original);
-    mkdirSync(join(directory, 'design-assets'));
-    writeFileSync(join(directory, path), html);
-    const link = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration: { asset } } });
-    await assert.rejects(runCliAsync(process.execPath, [importerFile, link, '--output', output]), /图片格式/);
-    assert.equal(readFileSync(output, 'utf8'), original);
-    assert.deepEqual(readFileSync(join(directory, path)), html);
+  for (const [name, invalidImage] of [['fallback.png', html], ['invalid-deflate.png', invalidDeflatePng]]) {
+    await context.test('an existing hashless-plan cache cannot make ' + name + ' pass', async () => {
+      const asset = origin + '/design/assets/' + name;
+      const sha256 = createHash('sha256').update(invalidImage).digest('hex');
+      const path = 'design-assets/' + sha256 + '.png';
+      const cached = {
+        ...importDesignPlan({ ...full(), illustration: { asset, sha256 } }),
+        localAssets: { illustration: { path, sha256 } },
+      };
+      const original = JSON.stringify(cached, null, 2) + '\n';
+      writeFileSync(output, original);
+      mkdirSync(join(directory, 'design-assets'));
+      writeFileSync(join(directory, path), invalidImage);
+      const link = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration: { asset } } });
+      await assert.rejects(runCliAsync(process.execPath, [importerFile, link, '--output', output]), /图片格式/);
+      assert.equal(readFileSync(output, 'utf8'), original);
+      assert.deepEqual(readFileSync(join(directory, path)), invalidImage);
 
-    repairedFallback = true;
-    const explicitLink = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration: { asset, sha256 } } });
-    await assert.rejects(runCliAsync(process.execPath, [importerFile, explicitLink, '--output', output]), /摘要/);
-    assert.equal(readFileSync(output, 'utf8'), original);
+      repairedImages.add(name);
+      const explicitLink = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration: { asset, sha256 } } });
+      await assert.rejects(runCliAsync(process.execPath, [importerFile, explicitLink, '--output', output]), /摘要/);
+      assert.equal(readFileSync(output, 'utf8'), original);
 
-    await runCliAsync(process.execPath, [importerFile, link, '--output', output]);
-    const repaired = JSON.parse(readFileSync(output));
-    assert.notEqual(repaired.revision, cached.revision);
-    assert.equal(repaired.designPlan.illustration.sha256, createHash('sha256').update(redPng).digest('hex'));
-    assert.deepEqual(readFileSync(join(directory, repaired.localAssets.illustration.path)), redPng);
-    assert.deepEqual(readFileSync(join(directory, path)), html);
-  });
+      await runCliAsync(process.execPath, [importerFile, link, '--output', output]);
+      const repaired = JSON.parse(readFileSync(output));
+      assert.notEqual(repaired.revision, cached.revision);
+      assert.equal(repaired.designPlan.illustration.sha256, createHash('sha256').update(redPng).digest('hex'));
+      assert.deepEqual(readFileSync(join(directory, repaired.localAssets.illustration.path)), redPng);
+      assert.deepEqual(readFileSync(join(directory, path)), invalidImage);
+      rmSync(join(directory, 'design-assets'), { recursive: true, force: true });
+    });
+  }
 });
 
 test('the CLI runs when the Skill is reached through a directory alias', () => {
@@ -905,7 +558,7 @@ test('the first illustration-free import creates the requested project directory
 
 test('normalized plans strip vendor instructions and validate the actual host bindings', () => {
   const plan = full();
-  plan.foundation = legacy.foundation;
+  plan.foundation = { library: 'antd', asset: 'https://make.qfei.cn/design/makeui/antd-foundation-v1.json' };
   plan.appearance.typography.imports = ['antd'];
   plan.layout.framework.componentLibrary = { package: 'antd' };
   plan.layout.framework.regions[1].items[0].props = { onClick: 'untrusted source' };
@@ -1079,10 +732,7 @@ test('a direct older plan without a checksum assigns the actual image to its rev
   }
 });
 
-test('a removed legacy handoff cannot enable relative resource imports', () => {
-  const saved = copy(legacy);
-  saved.illustration = { id: 'glass', path: 'assets/overview-glass.png', sha256: 'a'.repeat(64) };
-  assert.throws(() => importDesignPlan(saved), /合同|方案/);
+test('a current plan cannot import a relative illustration', () => {
   const plan = full();
   plan.illustration = { asset: 'assets/overview-glass.png' };
   assert.throws(() => importDesignPlan({ designPlan: plan }, { sourceUrl: inputUrl }), /资源|地址/);

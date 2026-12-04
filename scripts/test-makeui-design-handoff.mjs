@@ -84,7 +84,7 @@ for (const [name, check, key, before, after] of [
   });
 }
 
-test('the documented handoff accepts current-site and versioned links through their exact entry points', () => {
+test('the documented handoff imports a saved versioned link directly', () => {
   assert.equal(design.match(/\[MakeDesign\]\(([^)]+)\)/)?.[1], 'https://make.qfei.cn/design/');
   assert.match(design, /PRD\/DSL[\s\S]*复制方案链接/);
   assert.match(design, /原来源[^\n]*正式站[^\n]*测试站/);
@@ -92,14 +92,12 @@ test('the documented handoff accepts current-site and versioned links through th
   const reference = read(references + 'design-plan.md');
   assert.match(reference, /用户只需回传链接/);
   const quickStart = documents.entry.split('\n').find(line => line.startsWith('1. For every new Make App,'));
-  assert.match(quickStart, /according to its format[^.]*plan importer/);
+  assert.match(quickStart, /pass the saved plan URL directly to the plan importer/);
   assert.doesNotMatch(quickStart, /mdv=2/);
   assert.doesNotMatch(documents.readme, /回传[^\n]*mdv=2/);
   assert.match(reference, /\?mdv=2#plan=<base64url>/);
-  assert.match(reference, /\?s=…[^\n]*\?mdv=1&ds=…/);
-  assert.match(reference, /\x60#makeui\x60[^\n]*\x60#makeui-handoff\x60/);
+  assert.match(reference, /导入器直接解码并校验 `makedesign-plan\/v1`/);
   assert.match(reference, /"<用户复制的方案链接>" --output "<项目内快照路径>"/);
-  assert.match(reference, /--legacy-handoff "<临时交接 JSON 路径>"/);
   assert.match(reference, /完整链接[^\n]*不写入项目/);
   for (const source of [design, reference, documents.entry, documents.readme,
     read(references + 'public-component-theme.md'), read(references + 'record-detail-acceptance.md'),
@@ -112,6 +110,19 @@ test('import failure guidance covers invalid host manifests and non-image respon
   const reference = read(references + 'design-plan.md');
   assert.match(reference, /宿主能力清单[^\n]*未知字段[^\n]*保留[^\n]*原快照/);
   assert.match(reference, /HTTP 200[^\n]*HTML[^\n]*保留原有快照/);
+});
+
+test('old links route to a fresh copy and never to a legacy handoff', () => {
+  const reference = read(references + 'design-plan.md');
+  for (const source of [documents.entry, documents.readme, documents.usage, reference,
+    read(references + 'business-typography.md')]) {
+    assert.doesNotMatch(source, /mdv=1|#makeui(?:-handoff)?(?=[`'"\s]|$)|--legacy-handoff|旧部署选择链接|现网选择链接|原部署仍提供旧交接|临时交接/);
+  }
+  for (const source of [documents.entry, documents.readme, documents.usage, reference]) {
+    assert.match(source, /旧链接[^\n]*当前 MakeDesign[^\n]*重新保存并复制/);
+  }
+  assert.match(reference, /同一版官网[^\n]*重复打开和导入/);
+  assert.match(reference, /已导入的项目[^\n]*本地快照和资源[^\n]*无需访问官网/);
 });
 
 test('theme examples project the same fixed snapshot before invoking desktop and mobile consumers', () => {
@@ -132,10 +143,9 @@ test('theme examples project the same fixed snapshot before invoking desktop and
   assert.match(detail, /currentDesign[^\n]*MakeDesignProvider/);
 });
 
-test('legacy intake documents published defaults and rejects a differently configured handoff', () => {
-  const reference = read(references + 'design-plan.md');
-  assert.match(reference, /发布版[^\n]*还原[^\n]*缺省选项[^\n]*交接/);
-  assert.match(reference, /默认链接[^\n]*非默认交接[^\n]*拒绝/);
+test('persisted project typography keeps compatible defaults without a remote handoff', () => {
+  const reference = read(references + 'business-typography.md');
+  assert.match(reference, /旧项目快照缺少角色或字距分类[^\n]*兼容回退[^\n]*保留[^\n]*既有明确值/);
 });
 
 test('the browser gate verifies that content and geometry belong to one actual detail container', () => {
@@ -282,7 +292,6 @@ const assertPublicPackageThemeScope = ({ entry, usage, foundation, mobileTheme, 
   assert.match(scope, /不记作已实现/);
   assert.match(scope, /不作为宿主交付阻断/);
   assert.match(scope, /业务[^。\n]*权限[^。\n]*字段[^。\n]*手机合同继续生效/);
-  assert.match(foundation, /引用包自有 UI[^。\n]*正式版现有外观/);
   assert.match(foundation, /宿主提供的[^。\n]*展示插槽[^。\n]*AntD 上下文/);
   assert.match(mobileMapping, /只同步主题主色及对应选中／强调色/);
   assert.match(mobileMapping, /核对实际正式包/);
@@ -364,7 +373,7 @@ const assertSecondaryCardsGuidance = ({ foundation }) => {
     'card decoration settings must not become business visibility conditions');
 };
 
-test('导航指导与公开解析器在显式选择、system 和旧交接回退上保持一致', () => {
+test('导航指导与公开解析器在显式选择、system 和旧项目回退上保持一致', () => {
   assertNavigationGuidance(documents);
   for (const [input, expected] of [
     [{ choices: { navigation: 'double' }, layout: { framework: { id: 'main-aside' } } }, 'header'],

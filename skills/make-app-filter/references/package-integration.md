@@ -14,6 +14,8 @@ established; sibling sort/group Preset work remains owned by their Skills.
 
 Use `@qfei-design/make-app-filter@^1.0.0` for compiler-only and desktop/tablet advanced-filter integrations. This baseline covers Lookup filtering with source-field CEL expressions and the fixed panel structure. Phone advanced filtering uses `@qfei-design/make-app-filter@^1.1.0` and `@qfei-design/make-app-mobile@^0.1.11` together. The mobile package adds the filter Sheet and Select in 0.1.10, then the 32px Select/date-trigger fit and direct date-trigger `className` in 0.1.11. Filter 1.1.0 makes all injected `middle` controls 32px and marks controls in `layout="mobile"` with a mobile-scoped class. Verify the resolved public exports and types before integrating; declared ranges alone are insufficient.
 
+仅在启用高级筛选且需要 PC 深色接入时，按 [PC 深色主题](ui-style.md#pc-深色主题) 核对实际锁定版本的公开样式能力。无此需求的存量项目继续沿用自己的锁版。
+
 ## Public package surface
 
 Use only public package entrypoints:

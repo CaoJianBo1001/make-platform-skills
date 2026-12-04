@@ -15,7 +15,7 @@ interface VersionedRecordDetailPlan {
   } };
 }
 
-/** 直接接受旧交接、固定项目快照或独立的版本化方案。 */
+/** 接受固定项目快照、已解析的方案数据或宿主基座使用的展示数据。 */
 export type RecordDetailPlanInput = RecordDetailDesign | VersionedRecordDetailPlan | {
   readonly designPlan: VersionedRecordDetailPlan;
 };
