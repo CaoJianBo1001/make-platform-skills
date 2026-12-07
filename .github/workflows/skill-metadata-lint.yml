@@ -66,15 +66,20 @@ jobs:
             node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
 
-      - name: Check the local record Drawer after scrolling in Chromium
+      - name: Check local record Drawer and Select trigger spacing in Chromium
         run: |
           npm exec --yes --ignore-scripts \
             --package=esbuild@0.28.2 --package=playwright@1.62.1 \
             --package=antd@6.7.2 --package=dayjs@1.11.20 --package=lucide-react@1.47.0 \
             --package=react@19.3.0 --package=react-dom@19.3.0 -- sh -ec '
             makeui_browser_dependencies="$(dirname "$(dirname "$(command -v playwright)")")"
+            makeui_legacy_fixture="$(mktemp -d)"
+            trap "rm -rf -- \"$makeui_legacy_fixture\"" EXIT
+            npm install --prefix "$makeui_legacy_fixture" --no-save --no-package-lock --ignore-scripts --no-audit --no-fund \
+              antd@5.29.3 react@19.3.0 react-dom@19.3.0
             playwright install --with-deps chromium
-            node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" \
+              --legacy-dependencies="$makeui_legacy_fixture/node_modules" --browser
           '
 
       - name: Build and run pinned MakeDesign illustration with Vite 5 and 8
