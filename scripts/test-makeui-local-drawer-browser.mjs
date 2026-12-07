@@ -40,6 +40,7 @@ async function startFixture() {
       cp(join(skill, 'assets/antd-foundation'), join(installedAssets, 'antd-foundation'), { recursive: true }),
       cp(join(skill, 'assets/design-plan'), join(installedAssets, 'design-plan'), { recursive: true }),
       copyFile(join(skill, 'assets/record-page-patterns/record-detail-browser-acceptance.mjs'), join(gate, 'record-detail-browser-acceptance.mjs')),
+      copyFile(join(skill, 'assets/record-page-patterns/select-trigger-browser-acceptance.mjs'), join(gate, 'select-trigger-browser-acceptance.mjs')),
       copyFile(join(skill, 'scripts/record-surface-acceptance.mjs'), join(gate, 'record-surface-acceptance.mjs')),
     ]);
     ({ outputFiles } = await build({
@@ -99,11 +100,23 @@ async function openScrolledRecord(page, url) {
   return { list, scrollTop };
 }
 
+async function loadSelectFixture(page, url, parameters = '') {
+  await page.goto(`${url}?scenario=select-trigger${parameters}`);
+  await page.locator('.select-under-test .select-arrow').waitFor();
+}
+
+async function waitForAffix(page, selector, visible) {
+  await page.waitForFunction(([selector, visible]) => {
+    const node = document.querySelector(selector);
+    return node && Number(getComputedStyle(node).opacity) === (visible ? 1 : 0);
+  }, [selector, visible]);
+}
+
 if (serve) {
   const fixture = await startFixture();
   console.info('MakeUI local drawer regression fixture', { url: fixture.url, clipped: `${fixture.url}?mount=scroll` });
 } else {
-  test('local Drawer and its Select are clickable after scrolling the record list', {
+  test('local Drawer and Select browser acceptance', {
     skip: !browserCheck && 'CI invokes --browser with pinned AntD, React, esbuild and Playwright',
   }, async context => {
     const { url, server, require } = await startFixture();
@@ -113,6 +126,114 @@ if (serve) {
     context.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1160, height: 720 } });
     const closeButton = page.getByRole('button', { name: '关闭', exact: true });
+
+    await context.test('a visible Select arrow flush against its inner border must fail', async () => {
+      await loadSelectFixture(page, url);
+      await page.evaluate(() => window.checkSelectTrigger());
+      const fault = await page.addStyleTag({ content: '.select-under-test { padding-inline-end: 0 !important; }' });
+      try {
+        await page.waitForFunction(() => {
+          const trigger = document.querySelector('.select-under-test');
+          const arrow = trigger.querySelector('.select-arrow svg');
+          const innerRight = trigger.getBoundingClientRect().right - parseFloat(getComputedStyle(trigger).borderRightWidth);
+          return Math.abs(innerRight - arrow.getBoundingClientRect().right) < 0.5;
+        });
+        await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /图标.*内边距/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+      await page.evaluate(() => window.checkSelectTrigger());
+    });
+
+    await context.test('the theme baseline still catches inset drift when a host rule reaches both controls', async () => {
+      await loadSelectFixture(page, url);
+      const minimum = await page.evaluate(() => window.checkSelectTrigger());
+      const fault = await page.addStyleTag({
+        content: '.select-under-test, .select-reference { padding-inline-end: 2px !important; }',
+      });
+      try {
+        await assert.rejects(page.evaluate(minimum => window.checkSelectTrigger('arrow', minimum), minimum), /图标.*内边距/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+    });
+
+    await context.test('two visible icons must retain separate space in the same trigger', async () => {
+      await loadSelectFixture(page, url, '&two-icons');
+      await page.evaluate(() => window.checkSelectTrigger());
+      const fault = await page.addStyleTag({ content: '.select-under-test .select-chevron { transform: translateX(-8px); }' });
+      try {
+        await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /尾部图标重叠/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+    });
+
+    await context.test('an off-trigger arrow clipped by the control must fail even with its original inset', async () => {
+      await loadSelectFixture(page, url);
+      const fault = await page.addStyleTag({ content: `
+        .select-under-test { overflow: hidden; }
+        .select-under-test .select-arrow { transform: translateY(70px); }
+      ` });
+      try {
+        await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /图标.*超出触发器/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+    });
+
+    await context.test('selected long values reserve room in a narrow Select', async () => {
+      await loadSelectFixture(page, url, '&field=long');
+      await page.evaluate(() => window.checkSelectTrigger());
+      const content = page.locator('.select-under-test .select-value');
+      assert.match(await content.textContent(), /长期项目业务线/);
+      assert.ok(await content.evaluate(element => {
+        const style = getComputedStyle(element);
+        return element.scrollWidth > element.clientWidth && style.overflowX === 'hidden' && style.textOverflow === 'ellipsis';
+      }), 'the long value must exercise clipped text with ellipsis');
+      const fault = await page.addStyleTag({ content: '.select-under-test .select-value { margin-inline-end: -12px !important; }' });
+      try {
+        await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /内容区与尾部图标的间距/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+      await page.evaluate(() => window.checkSelectTrigger());
+    });
+
+    await context.test('clear replacing the arrow retains its inset and can be clicked', async () => {
+      await loadSelectFixture(page, url, '&field=long');
+      await page.locator('.select-reference').hover();
+      await waitForAffix(page, '.select-reference .select-clear', true);
+      const minimum = await page.evaluate(() => window.readClearReference());
+      await page.locator('.select-under-test').hover();
+      await waitForAffix(page, '.select-under-test .select-clear', true);
+      await waitForAffix(page, '.select-under-test .select-arrow', false);
+      await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /实际图标必须是实际可见节点/);
+      await page.evaluate(minimum => window.checkSelectTrigger('clear', minimum), minimum);
+      const fault = await page.addStyleTag({ content: '.select-under-test .select-clear { inset-inline-end: 0 !important; }' });
+      try {
+        await assert.rejects(page.evaluate(minimum => window.checkSelectTrigger('clear', minimum), minimum), /图标.*内边距/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+      await clickVisible(page, page.locator('.select-under-test .select-clear'), 'Select clear button');
+      await page.locator('.select-under-test .select-clear').waitFor({ state: 'detached' });
+      await waitForAffix(page, '.select-under-test .select-arrow', true);
+      await page.locator('.select-under-test').getByText('请选择业务线', { exact: true }).waitFor();
+    });
+
+    await context.test('multiple, disabled and error states keep the inset, including RTL', async () => {
+      for (const field of ['multiple', 'disabled', 'error']) {
+        await loadSelectFixture(page, url, `&field=${field}&direction=rtl`);
+        await page.evaluate(() => window.checkSelectTrigger());
+      }
+      const fault = await page.addStyleTag({ content: '.select-under-test { padding-inline-end: 0 !important; }' });
+      try {
+        await assert.rejects(page.evaluate(() => window.checkSelectTrigger()), /图标.*内边距/);
+      } finally {
+        await fault.evaluate(style => style.remove());
+      }
+    });
 
     await context.test('the former mount in the scrolled list clips the close button', async () => {
       await openScrolledRecord(page, `${url}?mount=scroll`);

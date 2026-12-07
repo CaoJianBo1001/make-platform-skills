@@ -1,10 +1,13 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, Select } from 'antd';
+import { ChevronDown, LoaderCircle } from 'lucide-react';
 import { MakeDesignProvider, MakeRecordSurface } from '../../skills/makeui/assets/antd-foundation/index';
 import { toFoundationDesign } from '../../skills/makeui/assets/design-plan/antd.mjs';
 import type { DesignPlan } from '../../skills/makeui/assets/design-plan/contract.mjs';
 import { assertOpenedRecordDetail } from '../../skills/makeui/assets/record-page-patterns/record-detail-browser-acceptance.mjs';
+import { assertSelectTriggerSpacing } from '../../skills/makeui/assets/record-page-patterns/select-trigger-browser-acceptance.mjs';
+import type { SelectTriggerSpacing } from '../../skills/makeui/assets/record-page-patterns/select-trigger-browser-acceptance.mjs';
 
 const query = new URLSearchParams(location.search);
 const mountInList = query.get('mount') === 'scroll';
@@ -28,7 +31,33 @@ const plan: DesignPlan = {
 const design = toFoundationDesign(plan);
 const records = Array.from({ length: 32 }, (_, index) => index + 1);
 const options = [{ value: 'open', label: '跟进中' }, { value: 'archived', label: '归档' }];
+const longLabel = '长期项目业务线（需要预留足够空间避免覆盖选择器尾部操作）';
+const triggerOptions = [...options, { value: 'long', label: longLabel }];
 const popupHost = document.querySelector<HTMLElement>('#popup-host')!;
+
+function SelectTriggerFixture() {
+  const field = query.get('field');
+  const multiple = field === 'multiple';
+  const value = multiple ? ['long', 'open'] : field ? 'long' : undefined;
+  const extraAffix = query.has('two-icons');
+  return <MakeDesignProvider design={design}>
+    <ConfigProvider direction={query.get('direction') === 'rtl' ? 'rtl' : 'ltr'}>
+      <main style={{ padding: 24, display: 'flex', alignItems: 'start', gap: 24 }}>
+        {['select-under-test', 'select-reference'].map((root, index) =>
+          <Select key={root} aria-label={index ? '业务线基准' : '业务线'} options={triggerOptions}
+            mode={multiple ? 'multiple' : undefined} defaultValue={value} allowClear
+            placeholder="请选择业务线"
+            status={field === 'error' ? 'error' : undefined} disabled={field === 'disabled'}
+            style={{ width: query.get('field') ? 180 : 264 }}
+            suffix={extraAffix ? <span style={{ display: 'flex', gap: 4 }}>
+              <LoaderCircle size={12} /><ChevronDown className="select-chevron" size={12} />
+            </span> : undefined}
+            classNames={{ root, content: 'select-value', suffix: 'select-arrow', clear: 'select-clear' }} />,
+        )}
+      </main>
+    </ConfigProvider>
+  </MakeDesignProvider>;
+}
 
 function Fixture() {
   const list = useRef<HTMLDivElement>(null);
@@ -68,7 +97,9 @@ function Fixture() {
   </MakeDesignProvider>;
 }
 
-createRoot(document.querySelector('#app')!).render(<Fixture />);
+createRoot(document.querySelector('#app')!).render(
+  query.get('scenario') === 'select-trigger' ? <SelectTriggerFixture /> : <Fixture />,
+);
 
 async function checkLocalDrawer() {
   const container = document.querySelector<HTMLElement>('#record-shell')!;
@@ -82,4 +113,27 @@ async function checkLocalDrawer() {
   });
 }
 
-Object.assign(window, { checkLocalDrawer });
+type Affix = 'arrow' | 'clear';
+
+function selectGeometry(root: string, affix: Affix) {
+  const trigger = document.querySelector(`.${root}`)!;
+  return {
+    trigger,
+    content: trigger.querySelector('.select-value')!,
+    affixes: Array.from(trigger.querySelectorAll(`.select-${affix} svg`)),
+  };
+}
+
+function checkSelectTrigger(affix: Affix = 'arrow', minimum?: SelectTriggerSpacing) {
+  const actual = selectGeometry('select-under-test', affix);
+  return minimum
+    ? assertSelectTriggerSpacing({ actual, minimum })
+    : assertSelectTriggerSpacing({ actual, reference: selectGeometry('select-reference', affix) });
+}
+
+function readClearReference() {
+  const actual = selectGeometry('select-reference', 'clear');
+  return assertSelectTriggerSpacing({ actual, minimum: { endInset: 1, contentGap: 1 } });
+}
+
+Object.assign(window, { checkLocalDrawer, checkSelectTrigger, readClearReference });

@@ -66,7 +66,7 @@ jobs:
             node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
 
-      - name: Check the local record Drawer after scrolling in Chromium
+      - name: Check local record Drawer and Select trigger spacing in Chromium
         run: |
           npm exec --yes --ignore-scripts \
             --package=esbuild@0.28.2 --package=playwright@1.62.1 \
