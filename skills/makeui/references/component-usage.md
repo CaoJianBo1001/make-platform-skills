@@ -10,6 +10,7 @@
 - [Default candidate mapping](#default-candidate-mapping)
 - [Make field-metadata-driven components](#make-field-metadata-driven-components)
 - [Field-type icons](#field-type-icons)
+- [桌面选择器触发器留白](#桌面选择器触发器留白)
 - [Make field properties contract](#make-field-properties-contract)
 - [Numeric input and IME composition](#numeric-input-and-ime-composition)
 - [Host form controlled field contract](#host-form-controlled-field-contract)
@@ -223,6 +224,16 @@ The table above names value semantics, not a requirement to reuse the same visua
 If a field type is unknown, prefer a read-only display or an explicit unsupported-field fallback. Do not pretend it is a plain text field unless the user confirms that downgrade.
 
 File fields are mode-sensitive. If the host exposes only `.../records/:recordID/files/:fieldKey`, create forms must omit `Make.Field.File` controls. A create control is allowed only when the host explicitly implements and tests pre-upload/direct-create returning the backend-approved attachment array without `recordID`; submit that array, never browser `File`, `blob:` or `data:` values. Render persisted-record attachment upload/edit only after a record exists and the stable id is available. Detail views may display existing attachments.
+
+## 桌面选择器触发器留白
+
+桌面／平板表单的有边框选择器共用此规则，覆盖单选、多选、人员、部门和可编辑的 Lookup。复用项目所选组件库的公开触发器或满足同一规则的宿主共享控件。普通表单和复用宿主字段的审批表单从同一个字段注册表接入。手机字段继续按 [手机表单视觉骨架](mobile-form-controls.md#表单视觉骨架) 对齐。
+
+- 从项目已确认的主题或控件 token 取得末端内边距和内容避让距离。缺少对应值时，使用同一组件库版本、主题、尺寸、变体、宽度、书写方向和状态的公开组件作独立参照。参照沿用确认的主题，隔离待验的宿主 CSS 和重置规则，并记录来源。
+- 在实际绘制边框的触发器内，为箭头、清空、加载等当前可见的末端图标保留内边距。空值提示、已选文本、搜索输入和多选标签与可见图标之间保留内容间距。长值和多选标签按控件原有规则在内容区内缩略或换行。
+- 有多个可见图标时，保留各自的显示空间与交互区域。组件库在特定状态用清空或加载图标替换箭头时，按当时显示的图标核对间距，并保留官方交互。
+
+生成后按 [选择器触发器验收](page-design-quality.md#选择器触发器验收) 使用真实页面和实际字段状态验证。
 
 ## Make field properties contract
 
