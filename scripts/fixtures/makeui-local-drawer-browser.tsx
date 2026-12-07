@@ -16,7 +16,7 @@ const plan: DesignPlan = {
   contract: 'makedesign-plan/v1',
   provenance: { style: 'antd' },
   appearance: {
-    theme: 'light', icon: 'default', motion: 'reduced',
+    theme: 'light', icon: 'default', motion: query.get('field') === 'loading' ? 'system' : 'reduced',
     colors: { accent: '#245dec', bg: '#f4f6fb', surface: '#ffffff', fg: '#242c3a' },
     metrics: {}, controls: {}, typography: {},
   },
@@ -35,17 +35,36 @@ const longLabel = '长期项目业务线（需要预留足够空间避免覆盖�
 const triggerOptions = [...options, { value: 'long', label: longLabel }];
 const popupHost = document.querySelector<HTMLElement>('#popup-host')!;
 
+function PaddedInputFixture() {
+  return <main dir={query.get('direction') === 'rtl' ? 'rtl' : 'ltr'} style={{ padding: 24, display: 'flex', gap: 24 }}>
+    {['select-under-test', 'select-reference'].map(root =>
+      <div key={root} className={root} style={{
+        width: 180, height: 32, border: '1px solid', position: 'relative', boxSizing: 'border-box',
+      }}>
+        <input aria-label="搜索业务线" className="select-value" defaultValue={longLabel} style={{
+          width: '100%', height: '100%', border: 0, boxSizing: 'border-box', paddingInline: '8px 36px',
+        }} />
+        <span className="select-arrow" style={{ position: 'absolute', insetInlineEnd: 10, top: 9, display: 'flex' }}>
+          <ChevronDown size={12} />
+        </span>
+      </div>,
+    )}
+  </main>;
+}
+
 function SelectTriggerFixture() {
   const field = query.get('field');
   const multiple = field === 'multiple';
   const value = multiple ? ['long', 'open'] : field ? 'long' : undefined;
   const extraAffix = query.has('two-icons');
+  if (field === 'padded-input') return <PaddedInputFixture />;
   return <MakeDesignProvider design={design}>
     <ConfigProvider direction={query.get('direction') === 'rtl' ? 'rtl' : 'ltr'}>
       <main style={{ padding: 24, display: 'flex', alignItems: 'start', gap: 24 }}>
         {['select-under-test', 'select-reference'].map((root, index) =>
           <Select key={root} aria-label={index ? '业务线基准' : '业务线'} options={triggerOptions}
-            mode={multiple ? 'multiple' : undefined} defaultValue={value} allowClear
+            mode={multiple ? 'multiple' : undefined} defaultValue={value} allowClear={field !== 'loading'}
+            loading={field === 'loading'}
             placeholder="请选择业务线"
             status={field === 'error' ? 'error' : undefined} disabled={field === 'disabled'}
             style={{ width: query.get('field') ? 180 : 264 }}
@@ -117,10 +136,12 @@ type Affix = 'arrow' | 'clear';
 
 function selectGeometry(root: string, affix: Affix) {
   const trigger = document.querySelector(`.${root}`)!;
+  const slot = trigger.querySelector(`.select-${affix}`)!;
+  const icons = Array.from(slot.querySelectorAll('svg'));
   return {
     trigger,
     content: trigger.querySelector('.select-value')!,
-    affixes: Array.from(trigger.querySelectorAll(`.select-${affix} svg`)),
+    affixes: query.get('field') === 'loading' ? icons.map(icon => ({ icon, slot })) : icons,
   };
 }
 

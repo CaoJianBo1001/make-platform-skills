@@ -76,10 +76,14 @@ Agent 在既有授权内自行检查和修复，不要求用户逐页批准。�
 
 按 [桌面选择器触发器留白](component-usage.md#桌面选择器触发器留白) 检查代表性的新建和编辑表单。项目包含审批时，也检查复用宿主字段的审批表单。在正常和窄内容容器中按实际字段能力覆盖空值、回填、长值、多选、焦点、清空、禁用、必填错误和远程候选加载。通过页面实际操作进入相应状态，验证长文本和标签在内容区安全缩略或换行，并核对清空、选择及键盘交互。
 
-将 [几何断言](../assets/record-page-patterns/select-trigger-browser-acceptance.mjs) 和 [类型声明](../assets/record-page-patterns/select-trigger-browser-acceptance.d.mts) 复制到宿主已有测试中，在真实浏览器的页面上下文调用 `assertSelectTriggerSpacing`。先确认当前状态应显示的图标均已出现且样式稳定，再传入 `actual`。`trigger` 为实际绘制边框的元素，`content` 为值、占位提示、标签或搜索输入的实际内容区，`affixes` 为该状态全部可见的末端图标元素。用宿主自己的引用或组件库公开的语义插槽定位。插槽有包装层或多个图标时，分别传实际图标元素。
+将 [几何断言](../assets/record-page-patterns/select-trigger-browser-acceptance.mjs) 和 [类型声明](../assets/record-page-patterns/select-trigger-browser-acceptance.d.mts) 复制到宿主已有测试中，在真实浏览器的页面上下文 `await assertSelectTriggerSpacing(...)`。这套断言适用于横排且行末有可测量边框的触发器。让触发器在视口内，并等到当前状态的布局与可见图标就绪。优先使用宿主引用或公开语义插槽。旧版缺少对应插槽时，可在锁版测试中定位经核验的实际节点，产品样式仍沿公开接口接入。
 
-调用 `assertSelectTriggerSpacing({ actual, minimum })` 时，`minimum` 的 `endInset` 和 `contentGap` 为正数，单位为 CSS px，数值取自已确认主题或独立参照的实测结果。参照能在同一页面隔离宿主样式时，可调用 `assertSelectTriggerSpacing({ actual, reference })` 并传入同样结构的参照元素。宿主的全局 CSS 或交互状态无法在同页隔离时，先在隔离环境实测参照，再将数值传给 `minimum`。
+- `actual.trigger` 为包含内容和图标的触发器根。边框由根绘制时省略 `actual.border`，由内层节点绘制时传入该节点。
+- `actual.content` 为承担值、占位提示、标签或搜索输入布局的内容元素。断言在书写方向上扣除它自己的边框和内边距，用剩余的文字空间核对避让。长值的缩略和换行仍由宿主实际检查。
+- `actual.affixes` 传入当前状态全部可见的末端图标。普通图标传实际元素。平面旋转的圆形加载图标传 `{ icon, slot }`，其中 `icon` 是实际图形，`slot` 是包住它、由单个图标独占且不随动画旋转的布局盒。多个图标分别传元素或各自的布局盒。旋转图形放大或倾斜时，裁剪仍按浏览器实际测得的边界判断。
 
-断言检查内容和图标是否在触发器内、图标到边框内沿的末端留白、内容区到最近图标的间距，以及可见图标之间的重叠。存量原生 `<select>` 的浏览器箭头无法取得独立 DOM 元素时，在目标浏览器与独立参照做视觉对照，记录浏览器、字段状态与观察结果。
+传 `minimum` 时，`endInset` 和 `contentGap` 取自已确认主题或独立参照的实测结果，单位为 CSS px，均须为正数。参照能在同一页面隔离宿主样式时，可传入与 `actual` 结构相同的 `reference`。宿主样式或交互状态无法在同页隔离时，先在隔离环境实测，再将数值传给 `minimum`。
+
+断言检查边框内沿到最外侧图标、文字区到最近图标的距离及图标之间的重叠，并用浏览器的 `IntersectionObserver` 检测实际图标被祖先或视口裁剪的情况。遮盖、透明滤镜、遮罩和图形自身绘制仍需实际观察。存量原生 `<select>` 的浏览器箭头无法取得独立 DOM 节点时，在目标浏览器与独立参照做视觉对照，记录浏览器、字段状态与观察结果。
 
 首次接入时临时把箭头推到内边框，确认浏览器用例报错，恢复样式后再运行通过。

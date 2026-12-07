@@ -1,7 +1,10 @@
+export type SelectTriggerAffix = Element | { icon: Element; slot: Element };
+
 export type SelectTriggerElements = {
   trigger: Element;
+  border?: Element;
   content: Element;
-  affixes: readonly Element[];
+  affixes: readonly SelectTriggerAffix[];
 };
 
 export type SelectTriggerSpacing = {
@@ -14,4 +17,4 @@ export function assertSelectTriggerSpacing(
     | { reference: SelectTriggerElements; minimum?: never }
     | { minimum: SelectTriggerSpacing; reference?: never }
   ),
-): SelectTriggerSpacing;
+): Promise<SelectTriggerSpacing>;
