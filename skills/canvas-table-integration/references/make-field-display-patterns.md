@@ -54,7 +54,7 @@ Default visual rules:
 - number, currency, and percent cells accept only finite numbers or pure numeric strings from backend/API data. Parse through a finite-number guard before display formatting. Invalid, blank, formatted, `NaN`, `Infinity`, or unparseable values render muted `-`, never `NaN`, `Infinity`, or parser error text. `Make.Field.Number` display uses `field.properties.precision` when present.
 - 金额和百分比由前端按字段类型展示。`Make.Field.Currency` 必须读取 `field.properties.symbol`、`field.properties.decimalPlaces` 和 `field.properties.useGrouping`，缺失默认及非法配置按数值主合同处理；`Make.Field.Percent` 在有限数值校验后按 `field.properties.decimalPlaces` 添加 `%`。API payload、编辑行值与提交值保持原数值合同，展示符号和分隔符不写回。
 - date and date-range cells render formatted text, ellipsize when clipped, and use the same overflow-only tooltip. `Make.Field.Date` and `Make.Field.DateTime` use `field.properties.format` when present; `Make.Field.DateRange` displays the record value range, while schema `begin` / `end` remains the editor selectable-boundary contract.
-- tags are 22px tall, 4px radius, 12px text, 8px horizontal text padding, and use `+N` overflow when space runs out. A visible tag's tooltip appears only when that tag label is ellipsized; a `+N` tag's tooltip contains the full label list joined with `、`
+- tags are 22px tall, 4px radius, 12px text, 8px horizontal text padding on each side, and use a [content-sized background](#compact-tag-width). Use `+N` when space runs out. Show a visible tag's tooltip only when its label is ellipsized. The `+N` tag's tooltip contains the full label list joined with `、`.
 - select tags use `#eef4ff` background and `#1677ff` text, with option labels resolved from field properties before falling back to raw values
 - department tags use `#f2f4f7` background and `#344054` text, with the same tag overflow and tooltip behavior as select fields
 - user values render a fixed compact avatar plus name text and `+N` overflow. Avatar image and fallback color circle both use the shared compact avatar token: fixed 22px diameter, 11px radius, no layout-driven resizing, and no content-sized background. Fallback avatar background follows the project primary/avatar token, defaulting to a restrained blue when no token exists; only use a hash color palette when the host already has that convention and the colors are muted. Fallback avatar text uses 9px white centered text, 400 weight, and at most two display characters. The renderer may use the last two Chinese characters for compact CJK display, but it must never shrink the circle, enlarge the font, or draw a small pill/tag background around the text. Visible user names get tooltip only when ellipsized; `+N` gets a tooltip with all names
@@ -167,13 +167,61 @@ Keep renderers focused and canvas-only:
 - Every text-bearing shape should calculate whether it actually overflows, render ellipsis when it does, and only then set `tooltip`. Do not assign a tooltip just because a value exists.
 - `text` / `number` / `date` / unknown: `TextShape`, ellipsis, overflow-only tooltip, muted `-` for empty
 - `url`: validate href; render clickable text only for safe `http(s)`, protocol-relative, or absolute app paths; use overflow-only tooltip
-- `select` and `department`: tag renderer; reserve room for `+N`; visible tag tooltip only when its label is ellipsized; `+N` tooltip contains the complete label list
+- `select` and `department` use the [compact Tag layout](#compact-tag-width) and reserve room for `+N` when values overflow.
 - `user`: avatar image if present, otherwise a stable compact color circle plus fallback text; use an actual 22px circle/image, not a text tag or content-sized background. Render the full display name outside the avatar with ellipsis and overflow-only tooltip; use `+N` with full-name tooltip for hidden users
 - `file`: image attachments use `ImgShape`; other files use a file icon/extension block; bind click to open safe URL; show `+N` only when width cannot fit all visible items; use the `+N` tooltip for full attachment names instead of flattening the cell to text
 - `lookup`: normalize to explicit reference items when possible; render openable references as blue clickable text, deleted references muted with strikethrough, collapsed references as `+N` with full-label tooltip
 - clickable lookup text should use shape-level click handlers only for valid reference items; missing `recordID` or deleted references render as plain text
 
 Use package text utilities such as `textEllipsis` and `getTextWidth` when available. Add an estimate fallback so unit tests and non-browser environments do not break.
+
+### Compact Tag Width
+
+Draw a separate background for each visible select or department Tag in single-value and multi-value cells. Use the same font for measurement, ellipsis, and drawing. Compare the measured label width plus the left and right text padding with the available space before capping the background width. When the Tag fits, use the original measured label width for the text shape so fractional widths stay intact. Once a short label fits, its background keeps the same width when the column grows.
+
+Pass the available width after subtracting the cell insets, previously placed Tags and gaps, and any space reserved for `+N` and its gap. Pass the public root exports from `@qfei-design/canvas-table` as the final argument. Use the text returned by `textEllipsis` for `TextShape.attrs.text` when the label overflows. Attach the full label to the clipped text's tooltip and skip creating both shapes if the result is empty. The returned width is the space used by a visible Tag. Size the `+N` background by the same width rule, reserve space for the entire count, and keep the full label list in its tooltip.
+
+```js
+export function renderLabelTag(
+  group,
+  label,
+  { x, cellHeight, availableWidth, background, color },
+  { RectShape, TextShape, getTextWidth, textEllipsis },
+) {
+  const paddingX = 8;
+  const height = 22;
+  const fontSize = 12;
+  const fontWeight = 400;
+  const fontFamily = 'sans-serif';
+  const font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+  const textWidth = getTextWidth(label, font);
+  const paddingWidth = 2 * paddingX;
+  const naturalWidth = textWidth + paddingWidth;
+  const fits = naturalWidth <= availableWidth;
+  const width = Math.min(naturalWidth, Math.max(0, availableWidth));
+  const maxWidth = fits ? textWidth : width - paddingWidth;
+  if (maxWidth <= 0) return 0;
+
+  const { text, isOverflow } = fits
+    ? { text: label, isOverflow: false }
+    : textEllipsis(label, maxWidth, font);
+  if (text === '') return 0;
+
+  const tag = new RectShape({
+    x,
+    y: (cellHeight - height) / 2,
+    attrs: { width, height, borderRadius: 4, fill: background },
+  });
+  tag.addChild(new TextShape({
+    x: paddingX,
+    y: height / 2,
+    attrs: { text, maxWidth, fontSize, fontWeight, fontFamily, fill: color, verticalAlign: 'middle' },
+    ...(isOverflow ? { tooltip: label } : {}),
+  }));
+  group.addChild(tag);
+  return width;
+}
+```
 
 ## Column Defaults
 
@@ -210,6 +258,7 @@ Add focused tests before or with implementation:
 - user backend shapes with `name`, `userName`, `recordID`, `userId`, and avatar keys
 - user renderer uses a fixed compact avatar: 22px circle/image, 11px radius, 9px fallback text, one or two short display characters, and a separate ellipsized user-name text. It must not render oversized Chinese characters, shrink the avatar background around text, or replace the circle with a pill/tag.
 - department backend shapes with `name`, `departmentName`, `recordID`, and tree/candidate data when relevant
+- verify the actual Tag background width for the same short label in a normal and wider column. Both backgrounds must equal the measured text width plus its left and right padding. Check that a long label draws the ellipsis result and exposes the original value in its tooltip. A result with no visible text draws neither shape. For multiple values, verify separate backgrounds and a visible `+N` count when needed.
 - file URL/object/JSON normalization and image vs file rendering
 - lookup `{ entity, field, data }` object and JSON-string wrappers
 - renderer overflow: tags, users, attachments, and lookup references keep a visible `+N` and expose the complete hidden list via tooltip
