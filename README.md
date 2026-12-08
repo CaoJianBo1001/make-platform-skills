@@ -62,7 +62,7 @@ Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用
 
 | Skill | 当前源码版本 |
 | --- | --- |
-| makeui | `0.4.122` |
+| makeui | `0.4.125` |
 | makedsl | `0.2.18` |
 | canvas-table-integration | `0.1.30` |
 
@@ -105,7 +105,7 @@ Codex 判断优先级：
 | 筛选、高级筛选、表格筛选、表头筛选、筛选条件组、AND/OR、字段类型操作符、CEL/DNF、系统变量、DateRange/File/Lookup 筛选、filter expression、筛选值归一化、表头按字段筛选联动、`@qfei-design/make-app-filter` | `make-app-filter` | `search-only` 仅用包 core 编译关键词为 `filter.expression`，不读写筛选 Preset、不挂载 Controller／面板；`advanced-filter` 才共用 Controller、Preset 与表达式，desktop/tablet 配套 CanvasTable 表头联动，手机使用顶部筛选入口和移动安全面板、不挂载 CanvasTable；不负责页面 Shell、Service 实现、认证或发布 |
 | 排序、高级排序、多字段排序、排序优先级、升序/降序、拖拽排序条件、表头排序、`openWithField`、`capabilities.sortable`、Entity Preset sort、records sort、dnd-kit | `make-app-sort` | 负责排序模型、Preset 与 records sort；desktop/tablet 提供工具栏和 CanvasTable 表头联动，手机默认隐藏排序入口并保留已应用的排序结果；不负责页面 Shell、CanvasTable API 细节、Service 实现或分组 |
 | 分组、高级分组、多级分组、分组条件、拖拽分组、表头分组、`capabilities.groupable`、Entity Preset group、record-groups、groupFilter、分组叶子明细分页、`@qfei-design/make-app-group` | `make-app-group` | 负责分组模型、Preset、Service group 合同和 CanvasTable 分组渲染；desktop/tablet 显示分组能力，手机使用普通卡片记录查询、不挂载分组表格且不清除已保存的分组 Preset；不负责页面 Shell、CanvasTable 内部或筛选/排序模型 |
-| 助手、AI助手、MakeAI AI 助手、Make AI 助手、AI 对话框、SSE、Agent Gateway、`@qfei-design/make-ai-assistant`、make-ai-assistant 包 | `make-ai-assistant` | 负责 Make App AI 助手接入：官方 0.4.6 公开契约、受限 webchat 发现、25 项 App 代理组合、多会话/队列/停止/问题/流式响应/文件图片与包内 UI；不负责普通 Dialog、业务 Agent 提示词、权限算法、认证实现、发布或 DSL |
+| 助手、AI助手、MakeAI AI 助手、Make AI 助手、AI 对话框、SSE、Agent Gateway、`@qfei-design/make-ai-assistant`、make-ai-assistant 包 | `make-ai-assistant` | 负责 Make App AI 助手接入：新项目使用正式 0.4.10 的公开契约、受限 webchat 发现、25 项 App 代理组合、多会话/队列/停止/问题/流式响应/文件图片与包内 UI；不负责普通 Dialog、业务 Agent 提示词、权限算法、认证实现、发布或 DSL |
 | Service 接口、`apps/service` API、UI-Service 合同、`apps/docs/api.md`、schema `fields/createFields`、records/users/departments/lookup/file 代理接口、Make Data API adapter、Service 网关 origin 与服务 scope 配置语义 | `make-app-service` | 只负责 Service API、薄编排、Schema 集合无损传输和按主体隔离缓存，不负责 UI、认证、权限算法、打包发布、端口/构建产物、DSL 建模、Make CLI、CanvasTable |
 | Make App 业务报表、分析指标卡、图表、趋势、构成、排名、数据分析 | [make-app-analytics](skills/make-app-analytics/SKILL.md) + `make-app-service` + `makeui` | 仅在 PRD 或迭代已提出分析需求时进入；按业务问题、口径和实际数据选择最小展示，实际制品按接入合同核验 |
 | 临时查数、现有列表总数、记录列表折叠分组、打印／导出明细 | 查询用 `makecli`；列表及导出用现有链路，折叠分组用 `make-app-group` | 不因“统计／报表”词语默认接入分析模块；统计实现仍优先复用 Data API 聚合能力 |
@@ -146,7 +146,7 @@ Codex 判断优先级：
 - 新建完整 Make App：默认包含 `make-app-observability`、`make-app-permission` 和 `make-app-actions`，通常组合 `makedsl` + `makecli` + `make-app-auth` + `make-app-service` + `make-app-permission` + `make-app-observability` + `makeui` + `canvas-table-integration` + `make-app-actions`
 - 每个新项目在 PRD／DSL 确认后、搭建 UI 前，都必须询问用户是否使用 MakeDesign 并等待答复。只有 PRD 或用户描述已明确指定 UI 组件库，或已提供有效的 MakeDesign 方案链接时，才直接采用该选择。选择 MakeDesign 后，主动打开选择页面，同时在会话中提供可点击链接及复制回传步骤。视觉来源与唯一组件基座分开，MakeDesign 默认使用 Ant Design 并告知用户；已指定其他库则保留，不增加必答问题或混入另一套库。完整方案驱动 PC／平板所有页面的布局、导航、颜色、字体、间距、控件及细节；手机只跟主题主色／选中强调色，保留原移动专用控件、布局、字号及交互，验收样例不是新项目默认；不能只应用主色或静默忽略未支持的选择。两条视觉路线都遵守统一 Form／Detail、字段图标及 Make 平台合同，默认不复制原型控件。交互细节见 [视觉来源与组件基座](skills/makeui/references/component-usage.md#selection-strategy)、[完整方案应用](skills/makeui/references/component-usage.md#完整方案应用与差异记录) 和 [AntD 基座接入](skills/makeui/references/antd-foundation.md)。已有项目沿用现有组件库。用户只需回传复制的方案链接，Agent 按 [方案导入流程](skills/makeui/references/design-plan.md) 直接导入版本化链接。旧链接请用户在当前 MakeDesign 重新保存并复制。项目使用固定快照，分享链接仅在导入时使用。
 - MakeDesign 负责风格、布局选择、预览和方案交接。makeui 统一维护组件行为及 Make 表单／详情标准。见 [维护边界](skills/makeui/references/component-usage.md#设计方案与组件实现的维护边界)。
-- 明确纳入公共组件主题同步时，按 [公共组件语义主题](skills/makeui/references/public-component-theme.md) 固定项目方案并主动更新。makeui 唯一适配层把语义值传给各包公开 API；更换已有颜色、字号或间距只更新方案数据。Canvas `1.3.5`／审批 `0.2.17` 的语义主题接口已按正式产物核验，旧项目保留锁版与兼容路径，其他组件包保持原接入，手机仅品牌色；正式包核验不替代真实宿主验收。
+- 明确纳入公共组件主题同步时，按 [公共组件语义主题](skills/makeui/references/public-component-theme.md) 固定项目方案并主动更新。makeui 按 [正式包能力表](skills/makeui/references/public-component-theme.md#公共包能力与后续顺序) 将同一份语义主题投影到各包已核验的公开 API。更换已有颜色、字号或间距只更新方案数据。存量项目保留锁版与兼容路径，手机仅同步品牌色。交付前核对目标 App 实际安装的制品和真实宿主渲染结果。
 - 新项目（含 POC／模板）在确定组件库与视觉来源后，先按 [页面设计基线与视觉验收](skills/makeui/references/page-design-quality.md) 记录区域、视觉尺度、移动适配及差异，再生成代表页面并验证后复用。桌面默认按实际容器适配，所选风格与 Make 稳定合同分别保留；手机继续遵守冻结规范和相关 Skill，不从桌面网格推导。源指导、定向安装及真实项目验收分别记录，本项不要求更新 MakeDesign 或其他 npm 包。
 - 列表、手机新建入口与 Lookup 组合使用 [随包宿主示例和验收门禁](skills/makeui/references/record-page-patterns.md)：搜索不遗漏，悬浮按钮实际避让底部导航，Lookup 保留显式确定，手机自绘元素使用正式公开颜色变量，卡片视觉／触控沿冻结标准。宿主原生输入／触发器还须完成自身无框、44px、16px输入及焦点适配，不能只加包的对齐类。示例保持受控，不包含业务授权或请求；门禁进入宿主默认测试并单独做浏览器命中与交互检查。
 - 用户明确指定其他图标库时遵从其要求；否则新建 Make App 的图标默认统一使用 [Lucide](https://lucide.dev/icons/)。桌面／平板字段类型图标按 [`makeui` 默认映射](skills/makeui/references/field-type-icons.md) 覆盖 CanvasTable 表头、新建／编辑／详情字段标签及已有字段选择列表，手机字段名保持纯文本，不需用户再次提示。
@@ -424,13 +424,13 @@ npx skills update make-app-sort
 - 页面位置交给 `makeui`，CanvasTable 表头菜单机制交给 `canvas-table-integration`，Service 路由和 Make adapter 交给 `make-app-service`
 
 ### make-ai-assistant
-指导 Make App 接入正式 `@qfei-design/make-ai-assistant@0.4.6`。接入以包公开类型及随包固定合同为基线，覆盖 23 个数据面操作与 Agent Get/List 共 25 项 Service 组合。
+指导新建 Make App 在 UI 与消费 SDK 的 Service 中精确锁定正式 `@qfei-design/make-ai-assistant@0.4.10`，存量项目按各自锁文件接入。Service 代理仍使用固定的 23 个数据面操作与 Agent Get/List 共 25 项组合。
 
 ```bash
 makecli skills update
 ```
 
-按当前通道同步关联技能；本次协议升级不能只替换助手技能而继续混用旧 auth/service 副本。切换分支与 npx 方式见仓库顶部安装说明。
+按当前通道同步关联技能，接入时读取同一通道的 auth 与 Service 指引。Skill 更新后，已有项目的 SDK 仍按各自锁文件安装。切换分支与 npx 方式见仓库顶部安装说明。
 
 - 使用 `/agent` 的 createAgentClient 和 `/react` 的 MakeAppAssistantEntry；包负责受限 `view:"webchat"` 发现、冲突/错误与内部 UI，宿主不再分页筛选或补查管理详情。
 - 宿主负责真实 app.id、稳定身份生命周期、同源认证字节桥和显式 Service 代理；普通导航与关闭保留会话，身份/App 切换释放旧客户端。

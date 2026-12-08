@@ -5,7 +5,7 @@ import { ChevronDown, LoaderCircle } from 'lucide-react';
 import { MakeDesignProvider, MakeRecordSurface } from '../../skills/makeui/assets/antd-foundation/index';
 import { toFoundationDesign } from '../../skills/makeui/assets/design-plan/antd.mjs';
 import type { DesignPlan } from '../../skills/makeui/assets/design-plan/contract.mjs';
-import { assertOpenedRecordDetail } from '../../skills/makeui/assets/record-page-patterns/record-detail-browser-acceptance.mjs';
+import { assertOpenedRecordDetail, readRecordIdentityText } from '../../skills/makeui/assets/record-page-patterns/record-detail-browser-acceptance.mjs';
 import { assertSelectTriggerSpacing } from '../../skills/makeui/assets/record-page-patterns/select-trigger-browser-acceptance.mjs';
 import type { SelectTriggerSpacing } from '../../skills/makeui/assets/record-page-patterns/select-trigger-browser-acceptance.mjs';
 
@@ -116,9 +116,114 @@ function Fixture() {
   </MakeDesignProvider>;
 }
 
-createRoot(document.querySelector('#app')!).render(
-  query.get('scenario') === 'select-trigger' ? <SelectTriggerFixture /> : <Fixture />,
-);
+type IdentityCase = {
+  id: string;
+  label: string;
+  expected: 'accepted' | 'rejected';
+  fragmentStyle?: string;
+  paintStyle?: string;
+};
+
+const identityCases: IdentityCase[] = [
+  { id: 'plain', label: '普通文字', expected: 'accepted' },
+  { id: 'transparent-color', label: '透明前景色', expected: 'rejected', fragmentStyle: 'color:transparent' },
+  { id: 'wide-gamut-alpha', label: '广色域零 alpha', expected: 'rejected', fragmentStyle: 'color:color(display-p3 1 0 0 / 0)' },
+  { id: 'wide-gamut-missing-alpha', label: '广色域显式缺失 alpha', expected: 'rejected',
+    fragmentStyle: 'color:color(display-p3 1 0 0 / none)' },
+  { id: 'wide-gamut-default-alpha', label: '广色域省略 alpha', expected: 'accepted',
+    fragmentStyle: 'color:color(display-p3 1 0 0)' },
+  { id: 'transparent-fill', label: '透明文字填充', expected: 'rejected', fragmentStyle: 'color:#242c3a;-webkit-text-fill-color:transparent' },
+  { id: 'visible-fill', label: '显式可见填充', expected: 'accepted', fragmentStyle: 'color:transparent;-webkit-text-fill-color:teal' },
+  { id: 'nonzero-alpha', label: '非零 alpha', expected: 'accepted', fragmentStyle: 'color:rgb(15 15 15 / .35)' },
+  { id: 'visible-stroke', label: '可见描边', expected: 'accepted', fragmentStyle: 'color:transparent;-webkit-text-stroke:1px teal' },
+  { id: 'transparent-shadow', label: '零 alpha 阴影', expected: 'rejected',
+    fragmentStyle: 'color:transparent;text-shadow:0 0 0 rgba(0,0,0,0)' },
+  { id: 'mixed-shadow', label: '含可见层的阴影', expected: 'accepted',
+    fragmentStyle: 'color:transparent;text-shadow:0 0 0 rgba(0,0,0,0),0 0 1px teal' },
+  { id: 'clipped-gradient', label: '祖先裁剪渐变', expected: 'accepted', fragmentStyle: 'color:transparent',
+    paintStyle: 'background-image:linear-gradient(teal,blue);background-clip:text' },
+];
+
+function checkIdentity(identity: HTMLElement, fragment: HTMLElement, expectedText: string, scenario: IdentityCase) {
+  const paint = fragment.parentElement!;
+  const previousFragmentStyle = fragment.style.cssText;
+  const previousPaintStyle = paint.style.cssText;
+  try {
+    fragment.style.cssText = scenario.fragmentStyle ?? '';
+    paint.style.cssText = scenario.paintStyle ?? '';
+    const range = fragment.ownerDocument.createRange();
+    range.selectNodeContents(fragment);
+    const style = getComputedStyle(fragment);
+    const paintStyle = getComputedStyle(paint);
+    const proof = {
+      text: identity.innerText.replace(/\s+/g, ' ').trim(),
+      hasTextBox: Array.from(range.getClientRects()).some(box => box.width > 0 && box.height > 0),
+      color: style.color,
+      fill: style.getPropertyValue('-webkit-text-fill-color'),
+      strokeWidth: style.getPropertyValue('-webkit-text-stroke-width'),
+      shadow: style.textShadow,
+      backgroundClip: paintStyle.backgroundClip,
+      backgroundImage: paintStyle.backgroundImage,
+    };
+    if (proof.text !== expectedText || !proof.hasTextBox) return { outcome: 'invalid', proof } as const;
+    try {
+      return { outcome: readRecordIdentityText(identity) === expectedText ? 'accepted' : 'invalid', proof } as const;
+    } catch (error) {
+      const rejected = error instanceof Error && /记录身份文字存在不可见内容/.test(error.message);
+      return { outcome: rejected ? 'rejected' : 'invalid', proof } as const;
+    }
+  } finally {
+    fragment.style.cssText = previousFragmentStyle;
+    paint.style.cssText = previousPaintStyle;
+  }
+}
+
+type IdentityResult = ReturnType<typeof checkIdentity>;
+type IdentityRow = IdentityCase & { title: IdentityResult; number: IdentityResult };
+const outcomeText = { accepted: '采信', rejected: '拒绝', invalid: '证据不完整' };
+
+function IdentityFixture() {
+  const titleFragment = useRef<HTMLSpanElement>(null);
+  const numberFragment = useRef<HTMLSpanElement>(null);
+  const number = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(true);
+  const [rows, setRows] = useState<IdentityRow[]>([]);
+  const passed = rows.every(row => row.title.outcome === row.expected && row.number.outcome === row.expected);
+
+  function run() {
+    const title = titleFragment.current!.closest('h2')!;
+    setRows(identityCases.map(scenario => ({
+      ...scenario,
+      title: checkIdentity(title, titleFragment.current!, '合同 A', scenario),
+      number: checkIdentity(number.current!, numberFragment.current!, '合同编号 CT-01', scenario),
+    })));
+  }
+
+  return <MakeDesignProvider design={design}>
+    <MakeRecordSurface mode="detail" open={open} onClose={() => setOpen(false)}
+      title={<>合同 <span><span ref={titleFragment}>A</span></span></>}>
+      <p ref={number}>合同编号 <span><span ref={numberFragment}>CT-01</span></span></p>
+      <button type="button" onClick={run}>运行身份文字验收</button>
+      {rows.length > 0 && <>
+        <p role="status">{passed ? '全部通过' : '有用例失败'}</p>
+        <table id="identity-report" data-status={passed ? 'passed' : 'failed'} style={{ width: '100%', textAlign: 'left' }}>
+          <thead><tr><th scope="col">样式</th><th scope="col">标题</th><th scope="col">编号</th></tr></thead>
+          <tbody>{rows.map(row => <tr key={row.id} data-case={row.id}>
+            <th scope="row">{row.label}</th>
+            {(['title', 'number'] as const).map(target => <td key={target} data-target={target}
+              data-outcome={row[target].outcome} data-proof={JSON.stringify(row[target].proof)}>
+              {row[target].outcome === row.expected ? '通过' : '失败'}（{outcomeText[row[target].outcome]}）
+            </td>)}
+          </tr>)}</tbody>
+        </table>
+      </>}
+    </MakeRecordSurface>
+  </MakeDesignProvider>;
+}
+
+const ActiveFixture = query.get('scenario') === 'select-trigger' ? SelectTriggerFixture
+  : query.get('identity') === '1' ? IdentityFixture : Fixture;
+createRoot(document.querySelector('#app')!).render(<ActiveFixture />);
 
 async function checkLocalDrawer() {
   const container = document.querySelector<HTMLElement>('#record-shell')!;

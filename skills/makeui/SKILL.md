@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.122
+  version: 0.4.125
 ---
 
 # makeui
@@ -51,7 +51,7 @@ Use this skill for Make App frontend UI work in `apps/ui`. The default stack is 
 
 MakeDesign 负责风格、布局选择、预览和方案交接。makeui 统一维护组件行为与 Make 表单／详情标准。按 [方案导入与快照](references/design-plan.md) 直接导入版本化链接。旧链接请用户在当前 MakeDesign 重新保存并复制。先固定项目数据，再按实际组件库实现。官网预览的依赖和生成应用的基座分别锁定，遵循 [维护边界](references/component-usage.md#设计方案与组件实现的维护边界)。
 
-明确将公共组件主题同步纳入范围时，读取 [公共组件语义主题](references/public-component-theme.md)：项目固定方案、主动更新，由单一语义适配层驱动各包公开 API；已有颜色／字号／间距值更新无需逐包改代码。语义主题已核验正式 Canvas `1.3.5`／审批 `0.2.17`，按实际安装产物门禁接入，存量锁版保留原兼容路径。手机只投影既有品牌色，不传 PC 的字体、密度、表面或布局。
+明确将公共组件主题同步纳入范围时，读取 [公共组件语义主题](references/public-component-theme.md)：项目固定方案、主动更新，由单一语义适配层驱动各包公开 API；已有颜色／字号／间距值更新无需逐包改代码。按 Canvas、审批、分组、排序、批量操作和助手各自已核验的正式公开接口接入，存量项目保留原锁版。手机只投影既有品牌色，不传 PC 的字体、密度、表面或布局。
 
 ## Quick start
 

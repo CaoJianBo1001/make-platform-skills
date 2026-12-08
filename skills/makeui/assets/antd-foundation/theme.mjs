@@ -1,3 +1,5 @@
+import { frameworkLayouts } from './framework-layouts.mjs';
+
 export const MAKEUI_ANTD_FOUNDATION_CONTRACT = 'makeui-antd-foundation/v1';
 
 const dimension = (value, fallback, allowZero = false) => {
@@ -154,14 +156,6 @@ export function toAntdComponentTokens(design = {}) {
   return resolveAntdThemeTokens(design).components;
 }
 
-const workbenches = new Map([
-  ['sidebar', { mode: 'single', regions: ['main'] }],
-  ['double-sidebar', { mode: 'double', regions: ['main'] }],
-  ['top', { mode: 'top', regions: ['main'] }],
-  ['main-aside', { mode: 'header', regions: ['main', 'aside'] }],
-  ['canvas', { mode: 'bottom', regions: ['rail', 'main', 'aside'] }],
-]);
-
 const regionSpacings = new Map([
   ['compact', { gap: 6, gutter: 10, rowHeight: 36 }],
   ['standard', { gap: 16, gutter: 18, rowHeight: 48 }],
@@ -225,7 +219,10 @@ export function resolveAppPresentation(design = {}) {
   const recipe = design.layout?.recipe;
   const recipeMode = recipe?.nav;
   const framework = design.layout?.framework;
-  const workbench = workbenches.get(framework?.id);
+  const frameworkId = framework?.id;
+  const workbench = typeof frameworkId === 'string' && Object.hasOwn(frameworkLayouts, frameworkId)
+    ? frameworkLayouts[frameworkId]
+    : undefined;
   const rawMode = explicit && explicit !== 'system' ? explicit : resolved.mode ?? recipeMode ?? 'single';
   const mode = workbench?.mode ?? (['single', 'double', 'top', 'rail', 'workspace'].includes(rawMode) ? rawMode : 'single');
   const defaults = { singleSidebar: 208, primaryRail: 64, secondarySidebar: 184, rail: 68, workspaceSidebar: 240 };

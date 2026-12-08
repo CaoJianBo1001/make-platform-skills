@@ -2,7 +2,7 @@
 name: make-app-actions
 description: "Use when generating, integrating, refactoring, reviewing, or debugging Make record-list actions: CanvasTable actions are the default desktop/tablet selection and batch workflow, while 手机/phone 卡片/card and mobile detail pages reuse single edit/delete actions. Triggered by 复选框, 行操作, 选择操作栏, 编辑, 删除, 批量编辑, 暂无可用的操作, selectAll, Shift selection, selectionIntent, 手机卡片操作, 手机详情操作栏, 行级写权限预检, noPermissionRecordIds, record-write-permission, records/bulk, @qfei-design/make-app-actions, or action tests. Covers headless single-record action reuse, independent update/delete/bulkUpdate permissions, Canvas selection intent, immutable snapshots, Service precheck/bulk contracts, denial feedback, stale safety, and tests. Does not own CanvasTable internals, principal IAM policy, general Service layering, page shell, field editor internals, auth, runtime packaging, DSL, Make CLI, or filter/sort/group semantics."
 metadata:
-  version: 0.1.26
+  version: 0.1.27
 ---
 
 # make-app-actions
@@ -88,7 +88,9 @@ requests, query context, field controls, business feedback, and list refresh.
    Desktop/tablet batch-edit **field choices** show the default
    [Make field-type icon](../makeui/references/field-type-icons.md) before each
    field name; value, mode and candidate options do not receive field icons.
-   Reuse the frozen operation snapshot on submit.
+   Reuse the frozen operation snapshot on submit. When desktop/tablet action
+   surfaces are included in the project's MakeDesign scope, follow the
+   [theme wiring](references/package-integration.md#makedesign-action-theme).
 9. Send one host Service batch request. Service sends one Make
    `/data/v1/field` request; do not loop single-record updates and do not use
    `runRecordBatchMutation` as the Make default path.

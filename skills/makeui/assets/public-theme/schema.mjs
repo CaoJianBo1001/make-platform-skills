@@ -1,6 +1,15 @@
 export const MAKEUI_PUBLIC_THEME_CONTRACT = 'makeui-public-theme/v1';
 export const PUBLIC_THEME_PACKAGE_CONTRACTS = Object.freeze({canvas:'canvas-table/semantic-theme/v1',approval:'make-app-approval/semantic-theme/v1'});
-export const PUBLIC_THEME_COPY_CLOSURE = Object.freeze(['public-theme/','antd-foundation/theme.mjs','mobile-brand-theme.mjs','mobile-brand-theme.d.mts']);
+export const PUBLIC_THEME_COPY_CLOSURE = Object.freeze([
+ 'public-theme/',
+ 'antd-foundation/framework-layouts.mjs',
+ 'antd-foundation/theme.mjs',
+ 'antd-foundation/theme.d.mts',
+ 'antd-foundation/types.ts',
+ 'design-plan/',
+ 'mobile-brand-theme.mjs',
+ 'mobile-brand-theme.d.mts',
+]);
 export const PUBLIC_THEME_TARGETS = Object.freeze({
   canvas:Object.freeze({contract:PUBLIC_THEME_PACKAGE_CONTRACTS.canvas,availability:'released',compatibility:'explicit legacy ITableStyle subset',hostOwned:'page/drawer recipes; field shape renderer colors; field/section gaps; panel shadows; typography tracking/lineHeight/headingFontFamily; controlHeight; border width'}),
   approval:Object.freeze({contract:PUBLIC_THEME_PACKAGE_CONTRACTS.approval,availability:'released',compatibility:'explicit host renderField/renderLayout slots only; no new props on an older package',hostOwned:'page/drawer recipe, pageTitle and mono font'}),

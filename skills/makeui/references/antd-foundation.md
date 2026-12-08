@@ -14,7 +14,7 @@
 
 ## 取得并核对资产
 
-1. 按 [方案导入与快照](design-plan.md) 取得已校验的完整 `snapshot`。新版宿主以当前已加载 Skill 的完整 `assets/antd-foundation/` 为基座，保留入口、类型、声明及样式的全部相对依赖，记录实际资产版本与来源。历史 App 沿用自己已固定的数据、资源和基座。源仓库、安装副本和远端部署分别核对。
+1. 新版宿主复制当前已加载 Skill 的完整 `assets/antd-foundation/`，保留入口、类型、声明、样式及 [框架布局映射](../assets/antd-foundation/framework-layouts.mjs) 的相对路径，记录实际资产版本与来源。组件库默认主题可以直接接入基座并省略方案。采用 MakeDesign 时，按 [方案导入与快照](design-plan.md) 取得已校验的完整 `snapshot`。历史 App 沿用自己已固定的数据、资源和基座。源仓库、安装副本和远端部署分别核对。
 2. 把 `assets/design-plan/` 与 `assets/antd-foundation/` 按原相对位置复制到项目。把完整快照投影为 `currentDesign`，再传给根 `MakeDesignProvider`。无插图时调用 `toFoundationDesign(snapshot)`。项目接线始终传完整快照，使插图从项目已固定的本地资源读取。有插图的 Vite 客户端按下方 [Vite 插图接线](#vite-插图接线)取得项目静态资源路径。其他宿主通过自己的静态资源机制解析 `snapshot.localAssets.illustration.path`，将项目内可请求的路径作为第二个参数传入。同一已排序区域内，用项目已有业务视图与真实控件实现 `renderItem`。业务 Controller 位于区域层之外。
 3. `foundation.json` 固定运行依赖。当前验证组合为 `antd 6.7.2`、`dayjs 1.11.20`、`lucide-react 1.47.0`，React／React DOM peer 为 `>=18.0.0`。核对宿主真实运行时及其他包的兼容性，通过现有依赖门禁后再复制同版源码与 CSS。沿用项目的依赖与包管理方式。
 4. 已接入 `makeui-controls/v1` 的存量项目继续使用自己已固定的本地资产。统一导入器接收当前 MakeDesign 方案链接。新应用使用所选组件库及当前 Skill 同版基座。

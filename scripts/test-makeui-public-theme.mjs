@@ -7,6 +7,7 @@ import {join,resolve} from 'node:path';
 import {pathToFileURL,fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
+import {runInNewContext} from 'node:vm';
 const flags=new Map();
 for(const arg of process.argv.slice(2)){
  const match=/^--(skill|dependencies|canvas-types|approval-types)=(.*)$/.exec(arg);
@@ -21,9 +22,9 @@ const assetRoot=join(skillRoot,'assets');
 const theme=await import(pathToFileURL(join(assetRoot,'public-theme/index.mjs')).href);
 async function copyClosure(directory){
  const assets=join(directory,'assets');
- await cp(join(assetRoot,'public-theme'),join(assets,'public-theme'),{recursive:true});
- await cp(join(assetRoot,'antd-foundation/theme.mjs'),join(assets,'antd-foundation/theme.mjs'),{recursive:true});
- for(const name of ['mobile-brand-theme.mjs','mobile-brand-theme.d.mts'])await cp(join(assetRoot,name),join(assets,name));
+ for (const path of theme.PUBLIC_THEME_COPY_CLOSURE) {
+  await cp(join(assetRoot, path), join(assets, path), {recursive: path.endsWith('/')});
+ }
  return assets;
 }
 const A={choices:{ds:'intercom',theme:'light'},colors:{accent:'#c41c1c','accent-on':'#ffffff',fg:'#171a1d',surface:'#ffffff',bg:'#faf9f6',muted:'#7b7b78',meta:'#9c9fa5',border:'#dedbd6','border-soft':'#ebe9e4'},metrics:{bodySize:18,headingSize:34,padding:36,rowHeight:56,controlHeight:40,radius:4},typography:{body:'Inter, sans-serif',roles:{fieldLabel:15,controlText:16,recordTitle:21,meta:13}}};
@@ -54,22 +55,224 @@ test('固定v1合同从默认和两方案生成稳定语义，不携带设计ID/
   for(const output of [canvas,approval])for(const key of ['choices','design','source','url','layout','recipe','ds','contract'])assert.equal(Object.hasOwn(output,key),false,key);
  }
 });
-test('原始方案不能静默回退，适配后桌面和手机收到同一品牌色', async () => {
- const designPlan = {
+test('排序面板及拖拽预览共用真实方案，未选方案时保留包默认', () => {
+ assert.equal(theme.toSortTheme(undefined), undefined);
+ for (const design of [A, B]) {
+  const snapshot = normalized(design);
+  const {colors, border, shadow} = snapshot.tokens;
+  assert.deepEqual(theme.toSortTheme(snapshot), {
+   background: colors.elevatedSurface,
+   border: border.color,
+   text: colors.text,
+   muted: colors.secondaryText,
+   primary: colors.primary,
+   primaryBackground: colors.primarySoft,
+   danger: colors.danger,
+   dragHandle: colors.secondaryText,
+   dragHandleActive: colors.primary,
+   focusRing: colors.focusRing,
+   fieldPreviewBorder: border.color,
+   dragOverlayShadow: shadow.popup,
+   error: colors.danger,
+  });
+ }
+ assert.throws(() => theme.toSortTheme(A), theme.PublicThemeError);
+});
+
+test('分组和批量操作复用方案的公开颜色，缺少方案时保留包默认', async () => {
+ const stylesheet = await readFile(join(assetRoot, 'public-theme/record-tools.css'), 'utf8');
+ const rules = [...stylesheet.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]+)\}/g)];
+ for (const [target, project] of [['group', theme.toGroupTheme], ['actions', theme.toActionsTheme]]) {
+  assert.equal(project(undefined), undefined);
+  assert.throws(() => project(A), theme.PublicThemeError);
+  for (const design of [A, B]) {
+   const snapshot = normalized(design);
+   const original = structuredClone(snapshot);
+   const {colors, border} = snapshot.tokens;
+   const expected = {
+    bg: colors.elevatedSurface,
+    border: border.color,
+    muted: colors.secondaryText,
+    text: colors.text,
+    primary: colors.primary,
+    'primary-bg': colors.primarySoft,
+    danger: colors.danger,
+    ...(target === 'actions' ? {divider: border.color} : {}),
+   };
+   const scope = project(snapshot);
+   assert.equal(scope.className, `makeui-${target}-theme`);
+   const selector = `.make-app-${target}.${scope.className}`;
+   const rule = rules.find(([, candidate]) => candidate.trim() === selector);
+   assert.ok(rule, `Missing scoped CSS rule for ${target}`);
+   const aliases = Object.fromEntries(
+    [...rule[2].matchAll(/(--make-app-[\w-]+): var\((--makeui-[\w-]+)\);/g)]
+     .map(([, property, variable]) => [property, variable]),
+   );
+   assert.deepEqual(aliases, Object.fromEntries(Object.keys(expected).map(key => [
+    `--make-app-${target}-${key}`, `--makeui-${target}-${key}`,
+   ])));
+   assert.deepEqual(scope.style, Object.fromEntries(Object.entries(expected).map(([key, value]) => [
+    `--makeui-${target}-${key}`, value,
+   ])));
+   assert.deepEqual(snapshot, original);
+  }
+ }
+});
+
+test('助手桌面消费当前方案，手机只消费品牌色并显式保留包默认面板底色', () => {
+ for (const presentation of ['desktop', 'mobile']) {
+  assert.equal(theme.toAssistantTheme(undefined, {presentation}), undefined);
+ }
+ for (const design of [A, B]) {
+  const snapshot = normalized(design);
+  const before = structuredClone(snapshot);
+  const {colors, border} = snapshot.tokens;
+  const brand = {primary: colors.primary, onPrimary: colors.onPrimary};
+  const primaryHover = design === A ? '#8d1313' : 'color-mix(in oklab, #7c3aed, white 10%)';
+  assert.deepEqual(theme.toAssistantTheme(snapshot), {
+   ...brand,
+   background: colors.page,
+   surface: colors.surface,
+   surfaceStrong: colors.subtleSurface,
+   text: colors.text,
+   textSecondary: colors.secondaryText,
+   border: border.color,
+   overlay: colors.elevatedSurface,
+   onOverlay: colors.text,
+  });
+  assert.deepEqual(theme.toAssistantTheme(snapshot, {presentation: 'mobile', primaryHover}), {
+   ...brand,
+   primaryHover,
+   background: 'var(--make-ai-default-bg)',
+  });
+  assert.deepEqual(theme.toAssistantTheme(snapshot, {presentation: 'mobile'}), {
+   ...brand,
+   background: 'var(--make-ai-default-bg)',
+  });
+  assert.equal(theme.toAssistantTheme(snapshot, {primaryHover}).primaryHover, primaryHover);
+  assert.deepEqual(snapshot, before);
+ }
+ assert.throws(() => theme.toAssistantTheme(B), theme.PublicThemeError);
+});
+
+async function loadThemeGuideExample() {
+ const guide = await readFile(join(assetRoot, 'public-theme/README.md'), 'utf8');
+ const example = guide.match(/```js\nimport \{normalizePublicTheme, toSortTheme, toAssistantTheme\}[^\n]*\n([\s\S]*?)\n```/)?.[1];
+ assert.ok(example, '缺少可执行的排序和助手主题接线示例');
+ return ({currentDesign, projectFoundation = options.foundation, isPhone = false, existingAssistantTheme, existingSortTheme}) =>
+  runInNewContext(example + '\n({semanticTheme, sortTheme, assistantTheme});', {
+   normalizePublicTheme: theme.normalizePublicTheme,
+   toSortTheme: theme.toSortTheme,
+   toAssistantTheme: theme.toAssistantTheme,
+   currentDesign, projectFoundation, isPhone, existingAssistantTheme, existingSortTheme,
+  });
+}
+
+test('公共主题接线示例使用非 AntD 项目的基线和当前方案解析器', async () => {
+ const project = await loadThemeGuideExample();
+ const baseline = structuredClone(normalized().tokens);
+ baseline.colors.elevatedSurface = '#112233';
+ let resolvedDesign;
+ const projectFoundation = {
+  library: 'arco',
+  baseline,
+  resolveDesign(design) {
+   resolvedDesign = design;
+   return {colors: {primary: design.colors.accent}};
+  },
+ };
+ const {semanticTheme, sortTheme, assistantTheme} = project({currentDesign: A, projectFoundation});
+ assert.equal(sortTheme.background, '#112233');
+ assert.equal(assistantTheme.overlay, '#112233');
+ assert.equal(theme.toGroupTheme(semanticTheme).style['--makeui-group-bg'], '#112233');
+ assert.equal(theme.toActionsTheme(semanticTheme).style['--makeui-actions-bg'], '#112233');
+ assert.equal(semanticTheme.source.library, 'arco');
+ assert.equal(resolvedDesign, A);
+ assert.equal(sortTheme.primary, A.colors.accent);
+});
+
+test('排序接线示例在项目移除方案后恢复宿主显式主题，未配置时使用包默认', async () => {
+ const project = await loadThemeGuideExample();
+ const existingSortTheme = Object.freeze({background: '#112233', text: '#e2e8f0'});
+ const themed = project({currentDesign: B, existingSortTheme});
+ assert.equal(themed.sortTheme.primary, B.colors.accent);
+ assert.equal(themed.sortTheme.background, B.colors.surface);
+ assert.equal(project({existingSortTheme}).sortTheme, existingSortTheme);
+ assert.equal(project({}).sortTheme, undefined);
+ assert.equal(project({currentDesign: B, isPhone: true, existingSortTheme}).sortTheme, undefined);
+});
+
+test('主题接线示例保留无方案和手机原有助手中性色', async () => {
+ const project = await loadThemeGuideExample();
+ const existingAssistantTheme = {
+  primary: '#432345',
+  primaryHover: '#522651',
+  background: '#c4c0dc',
+  surface: '#f1efff',
+ };
+ for (const isPhone of [true, false]) {
+  const result = project({isPhone, existingAssistantTheme});
+  assert.equal(result.assistantTheme, existingAssistantTheme);
+  assert.equal(result.sortTheme, undefined);
+ }
+ for (const design of [A, B]) {
+  const phone = project({currentDesign: design, isPhone: true, existingAssistantTheme});
+  assert.equal(phone.assistantTheme.background, existingAssistantTheme.background);
+  assert.equal(phone.assistantTheme.surface, existingAssistantTheme.surface);
+  assert.equal(phone.assistantTheme.primary, design.colors.accent);
+  assert.equal(phone.assistantTheme.primaryHover, undefined);
+  assert.equal(phone.sortTheme, undefined);
+  for (const background of [undefined, '', '   ']) {
+   const previousTheme = {...existingAssistantTheme, background};
+   const result = project({currentDesign: design, isPhone: true, existingAssistantTheme: previousTheme});
+   assert.equal(result.assistantTheme.background,
+    'var(--make-ai-bg, var(--make-color-bg, color-mix(in srgb, #432345 2%, #fcfcff)))');
+  }
+  const desktop = project({currentDesign: design, existingAssistantTheme});
+  assert.equal(desktop.assistantTheme.background, design.colors.bg);
+  assert.equal(desktop.sortTheme.primary, design.colors.accent);
+ }
+});
+
+test('手机助手保留宿主默认底色和既有主色表达式', async () => {
+ const project = await loadThemeGuideExample();
+ const isPhone = true;
+ const primary = 'var(--original-brand, #e11d48)';
+ const existingAssistantTheme = Object.freeze({primary: ` ${primary} `});
+ for (const currentDesign of [A, B]) {
+  const {assistantTheme: themed} = project({currentDesign, isPhone, existingAssistantTheme});
+  assert.equal(themed.primary, currentDesign.colors.accent);
+  assert.equal(themed.background,
+   `var(--make-ai-bg, var(--make-color-bg, color-mix(in srgb, ${primary} 2%, #fcfcff)))`);
+  assert.equal(project({currentDesign, isPhone}).assistantTheme.background, 'var(--make-ai-default-bg)');
+  assert.equal(project({currentDesign, isPhone, existingAssistantTheme: {primary: ' '}})
+   .assistantTheme.background, 'var(--make-ai-default-bg)');
+  assert.equal(project({currentDesign, isPhone, existingAssistantTheme: {
+   primary, background: 'var(--host-assistant-background)',
+  }}).assistantTheme.background, 'var(--host-assistant-background)');
+ }
+ assert.equal(project({isPhone, existingAssistantTheme}).assistantTheme, existingAssistantTheme);
+});
+
+const projectSnapshot = {
+ revision: 'sha256:' + 'a'.repeat(64),
+ designPlan: {
   contract: 'makedesign-plan/v1', provenance: { style: 'github' },
   appearance: { theme: 'light', icon: 'default', motion: 'system', colors: A.colors, metrics: A.metrics,
    typography: A.typography, controls: {} },
   layout: { navigation: { mode: 'single', widths: {} }, detail: { mode: 'wide-drawer', widths: { drawer: '50%', wideDrawer: '88%' } },
    presentation: 'native', surface: 'flat' },
   requiredCapabilities: [],
- };
- const original = { designPlan };
- for (const raw of [original, designPlan]) {
+ },
+};
+
+test('原始方案不能静默回退，适配后桌面和手机收到同一品牌色', async () => {
+ for (const raw of [projectSnapshot, projectSnapshot.designPlan]) {
   assert.throws(() => normalized(raw), { code: 'DESIGN_ADAPTER_REQUIRED' });
  }
  const { toFoundationDesign } = await import(pathToFileURL(join(assetRoot, 'design-plan/antd.mjs')).href);
  const { resolveRecordSurface, toMakeMobileTheme } = await import(pathToFileURL(join(assetRoot, 'antd-foundation/theme.mjs')).href);
- const currentDesign = toFoundationDesign(original);
+ const currentDesign = toFoundationDesign(projectSnapshot);
  const semanticTheme = normalized(currentDesign);
  assert.equal(theme.toCanvasTableStyle(semanticTheme, { capability: capability.canvas, resolveColor }).primaryColor, A.colors.accent);
  assert.equal(theme.toApprovalTheme(semanticTheme, { capability: capability.approval }).colors.primary, A.colors.accent);
@@ -206,8 +409,50 @@ test('颜色I/O边界不接受invalid-at-computed-value继承黑；此受控stub
  assert.equal(canvasReads,0);assert.equal(count,0);
 });
 
-test('完整复制闭包在含空格独立目录可ESM加载，无React/AntD runtime及DOM依赖',async()=>{
- const directory=await mkdtemp(join(tmpdir(),'makeui public theme '));try{const assets=await copyClosure(directory);const entry=pathToFileURL(join(assets,'public-theme/index.mjs')).href;const result=spawnSync(process.execPath,['--input-type=module','-e',`delete globalThis.window;delete globalThis.document;const m=await import(${JSON.stringify(entry)});const x=m.normalizePublicTheme({foundation:{library:'antd'}});if(x.contract!=='makeui-public-theme/v1')throw Error('contract');for(const target of ['canvas','approval'])if(m.PUBLIC_THEME_TARGETS[target].availability!=='released')throw Error('copied target must retain released status');`],{encoding:'utf8'});assert.equal(result.status,0,result.stderr);assert.ok(theme.PUBLIC_THEME_COPY_CLOSURE.includes('antd-foundation/theme.mjs'));}finally{await rm(directory,{recursive:true,force:true});}
+test('随包快照接线可在含空格的独立复制目录执行，无 React、AntD 或 DOM 运行依赖', async () => {
+ const directory = await mkdtemp(join(tmpdir(), 'makeui public theme '));
+ try {
+  const assets = await copyClosure(directory);
+  const readme = await readFile(join(assets, 'public-theme/README.md'), 'utf8');
+  const guide = readme.match(/## 受控接入\n[\s\S]*?```js\n([\s\S]*?)\n```/)?.[1];
+  assert.ok(guide, '缺少随包的快照接线示例');
+  const projector = guide.match(/^import \{toFoundationDesign\} from .*;$/m)?.[0];
+  const update = guide.slice(guide.indexOf('const currentDesign ='));
+  assert.ok(projector && update.startsWith('const currentDesign ='), '缺少快照适配入口');
+
+  const consumer = join(assets, 'consumer.mjs');
+  await writeFile(consumer, `
+import assert from 'node:assert/strict';
+import {createFixedProjectThemeHost, normalizePublicTheme, PUBLIC_THEME_TARGETS} from './public-theme/index.mjs';
+${projector}
+assert.equal(typeof window, 'undefined');
+assert.equal(typeof document, 'undefined');
+assert.equal(normalizePublicTheme({foundation:{library:'antd'}}).contract, 'makeui-public-theme/v1');
+for (const target of ['canvas', 'approval']) assert.equal(PUBLIC_THEME_TARGETS[target].availability, 'released');
+const snapshot = ${JSON.stringify(projectSnapshot)};
+const illustrationUrl = undefined;
+const updates = [];
+const visualHost = createFixedProjectThemeHost({
+  approval: {contract:'make-app-approval/semantic-theme/v1', setTheme:value=>updates.push(value.colors.primary)},
+  mobile: {setTheme:value=>updates.push(value.primary)},
+  logger: () => {},
+});
+${update}
+assert.deepEqual(updates, ${JSON.stringify([A.colors.accent, A.colors.accent])});
+`);
+  const result = spawnSync(process.execPath, [consumer], {cwd: directory, encoding: 'utf8'});
+  assert.equal(result.status, 0, result.stderr);
+ } finally {
+  await rm(directory, {recursive:true, force:true});
+ }
+});
+
+test('公共主题复制说明与公开清单列出同一批资产', async () => {
+ const readme = await readFile(join(assetRoot, 'public-theme/README.md'), 'utf8');
+ const copyList = readme.match(/## 复制闭包\n[\s\S]*?```text\n([\s\S]*?)\n```/)?.[1];
+ assert.ok(copyList, '缺少面向宿主的复制清单');
+ const documented = copyList.split('\n').map((line) => line.trim().split(/\s+/)[0]);
+ assert.deepEqual(documented.sort(), [...theme.PUBLIC_THEME_COPY_CLOSURE].sort());
 });
 
 async function compilePublicTypes(target){
@@ -215,14 +460,34 @@ async function compilePublicTypes(target){
  try {
   await copyClosure(directory);
   await symlink(flags.get('dependencies'),join(directory,'node_modules'),'dir');
-  let consumer=`import {normalizePublicTheme,toCanvasTableStyle,toApprovalTheme,toMobileBrandTheme,createControlledPublicThemeBinding,PublicThemeError,type CanvasPublicThemeStyle,type ApprovalPublicTheme} from './assets/public-theme/index.mjs';
+  let consumer=`import {normalizePublicTheme,toCanvasTableStyle,toApprovalTheme,toMobileBrandTheme,toSortTheme,toAssistantTheme,toGroupTheme,toActionsTheme,createControlledPublicThemeBinding,PublicThemeError,type CanvasPublicThemeStyle,type ApprovalPublicTheme} from './assets/public-theme/index.mjs';
+import {toFoundationDesign} from './assets/design-plan/antd.mjs';
+import type {DesignSnapshot} from './assets/design-plan/contract.mjs';
+import type {MakeDesignPresentation} from './assets/antd-foundation/types.js';
+import {resolveRecordSurface} from './assets/antd-foundation/theme.mjs';
+declare const projectSnapshot: DesignSnapshot;
+const currentDesign=toFoundationDesign(projectSnapshot) satisfies MakeDesignPresentation;
+resolveRecordSurface(currentDesign,'detail').kind satisfies 'page'|'drawer';
+// @ts-expect-error the projected detail selection is typed
+currentDesign.choices!.detailOpening='fullscreen';
 const resolverFailure=new PublicThemeError('COLOR_RESOLVER_REQUIRED','Missing scoped variable',{path:'colors.primary'});
 resolverFailure.code satisfies string;
-const snapshot=normalizePublicTheme({foundation:{library:'antd'},overrides:{typography:{tracking:{body:0,heading:-.03}},spacing:{section:33}}});
+const snapshot=normalizePublicTheme({foundation:{library:'antd'},design:currentDesign,overrides:{typography:{tracking:{body:0,heading:-.03}},spacing:{section:33}}});
 const canvas=toCanvasTableStyle(snapshot,{capability:'canvas-table/semantic-theme/v1'});
 const approval=toApprovalTheme(snapshot,{capability:'make-app-approval/semantic-theme/v1'});
 toApprovalTheme(snapshot,{capability:'make-app-approval/semantic-theme/v1',resolveColor:value=>value});
 const phone=toMobileBrandTheme(snapshot);phone.actionText satisfies string|undefined;
+const sortTheme=toSortTheme(snapshot);sortTheme?.dragOverlayShadow satisfies string|undefined;
+const groupTheme=toGroupTheme(snapshot);groupTheme?.className satisfies 'makeui-group-theme'|undefined;
+const actionsTheme=toActionsTheme(snapshot);actionsTheme?.style['--makeui-actions-divider'] satisfies string|undefined;
+// @ts-expect-error layout stays owned by the existing host and package
+groupTheme?.style['--makeui-group-panel-width'];
+const assistantTheme=toAssistantTheme(snapshot,{presentation:'mobile',primaryHover:'#234567',existingMobileTheme:{primary:'#123456'}});
+assistantTheme?.background satisfies string|undefined;
+// @ts-expect-error the existing primary must be a CSS color
+toAssistantTheme(snapshot,{presentation:'mobile',existingMobileTheme:{primary:123}});
+// @ts-expect-error invalid presentation
+toAssistantTheme(snapshot,{presentation:'phone'});
 createControlledPublicThemeBinding({canvas:{contract:'canvas-table/semantic-theme/v1',instance:{updateProps(patch){patch.style.fontSize satisfies number;}}}});
 // @ts-expect-error unknown semantic token
 normalizePublicTheme({foundation:{library:'antd'},overrides:{colors:{typo:'#fff'}}});

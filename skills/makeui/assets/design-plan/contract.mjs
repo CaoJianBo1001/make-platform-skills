@@ -1,4 +1,8 @@
-// Shared data contract. The website pins an identical copy for offline builds.
+import { frameworkLayouts } from '../antd-foundation/framework-layouts.mjs';
+
+export { frameworkLayouts };
+
+// The website pins the design contract used for its offline build.
 export const DESIGN_PLAN_CONTRACT = 'makedesign-plan/v1';
 export const DESIGN_PLAN_CAPABILITIES = ['responsive-record-detail', 'framework-regions'];
 export const DESIGN_LINK_MAX_ENCODED_LENGTH = 100000;
@@ -24,13 +28,6 @@ export function validateDesignLinkPayload(packet) {
 }
 
 const views = ['summary', 'records', 'detail'];
-export const frameworkLayouts = Object.freeze({
-  sidebar: { mode: 'single', regions: ['main'] },
-  'double-sidebar': { mode: 'double', regions: ['main'] },
-  top: { mode: 'top', regions: ['main'] },
-  'main-aside': { mode: 'header', regions: ['main', 'aside'] },
-  canvas: { mode: 'bottom', regions: ['rail', 'main', 'aside'] },
-});
 const navigationModes = ['single', 'double', 'top', 'rail', 'workspace', 'header', 'bottom'];
 const detailModes = ['system', 'page', 'drawer', 'wide-drawer'];
 const controlNames = 'Button FloatButton Typography Input Select DatePicker Form AutoComplete Cascader Checkbox ColorPicker InputNumber Mentions Radio Rate Slider Switch TimePicker Transfer TreeSelect Upload Table Card Tag Statistic Descriptions Avatar Badge Calendar Carousel Collapse Empty Image Listy Popover QRCode Segmented Timeline Tooltip Tour Tree Tabs Steps Dropdown Breadcrumb Menu Pagination Anchor Modal Drawer Alert Message Notification Popconfirm Progress Result Skeleton Spin Watermark Divider Flex Grid Layout Masonry Space Splitter Affix BorderBeam'.split(' ');

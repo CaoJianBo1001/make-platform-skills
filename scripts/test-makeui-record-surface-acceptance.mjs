@@ -424,7 +424,108 @@ test('the copied browser checks reject offscreen content and wait for the actual
   t.after(() => rm(copy, { recursive: true, force: true }));
   await cp(filename, join(copy, 'record-surface-acceptance.mjs'));
   await cp(join(browserAssets, browserFilename), join(copy, browserFilename));
-  const { assertOpenedRecordDetail, assertRecordFormSize } = await import(pathToFileURL(join(copy, browserFilename)));
+  const { assertOpenedRecordDetail, assertRecordFormSize, readRecordIdentityText } = await import(pathToFileURL(join(copy, browserFilename)));
+
+  await t.test('record identity rejects zero-alpha glyph fill and preserves supported visible text', realDomOptions, async (t) => {
+    const require = createRequire(join(flags.get('dependencies'), '__record_identity_text__.cjs'));
+    const { JSDOM } = require('jsdom');
+    const dom = new JSDOM('<h2>合同 <span id="suffix">A</span></h2>');
+    t.after(() => dom.window.close());
+    const heading = dom.window.document.querySelector('h2');
+    const suffix = dom.window.document.querySelector('#suffix');
+    // JSDOM has no innerText or laid-out text rectangles.
+    let renderedText = '合同 A';
+    Object.defineProperty(heading, 'innerText', { get: () => renderedText });
+    let unlaidFragment;
+    dom.window.Range.prototype.getClientRects = function () {
+      return this.startContainer === unlaidFragment ? [] : [rectangle(0, 16, 18)];
+    };
+
+    for (const [label, css, computedProperty, computedValue] of [
+      ['transparent foreground', 'color:transparent', 'color', 'rgba(0, 0, 0, 0)'],
+      ['zero percent alpha', 'color:rgb(255 32 32 / 0%)', 'color', 'rgba(255, 32, 32, 0)'],
+      ['wide-gamut zero alpha', 'color:color(display-p3 1 0 0 / 0)', 'color', 'color(display-p3 1 0 0 / 0)'],
+      ['wide-gamut missing alpha', 'color:color(display-p3 1 0 0 / none)', 'color', 'color(display-p3 1 0 0 / none)'],
+      ['missing text fill alpha overrides a visible foreground', 'color:teal;-webkit-text-fill-color:oklch(0.75 0.3 33 / none)', '-webkit-text-fill-color', 'oklch(0.75 0.3 33 / none)'],
+      ['zero alpha text fill overrides a visible foreground', 'color:teal;-webkit-text-fill-color:transparent', '-webkit-text-fill-color', 'rgba(0, 0, 0, 0)'],
+    ]) {
+      await t.test(label, () => {
+        suffix.style.cssText = css;
+        assert.equal(dom.window.getComputedStyle(suffix).getPropertyValue(computedProperty), computedValue);
+        assert.throws(() => readRecordIdentityText(heading), /记录身份文字存在不可见内容/);
+      });
+    }
+
+    await t.test('foreground inheritance uses the fragment’s computed color', () => {
+      heading.style.color = 'transparent';
+      suffix.style.color = 'teal';
+      suffix.style.removeProperty('-webkit-text-fill-color');
+      assert.equal(dom.window.getComputedStyle(suffix).color, 'rgb(0, 128, 128)');
+      assert.throws(() => readRecordIdentityText(heading), /记录身份文字存在不可见内容/);
+      heading.firstChild.data = '';
+      renderedText = 'A';
+      assert.equal(readRecordIdentityText(heading), 'A', 'the visible override must not inherit a color-based rejection');
+      heading.firstChild.data = '合同 ';
+      renderedText = '合同 A';
+      heading.style.color = '';
+    });
+
+    await t.test('explicitly transparent shadows cannot paint a transparent glyph', () => {
+      for (const shadows of [
+        '0px 0px 1px rgba(0, 0, 0, 0)',
+        '0px 0px 1px rgba(0, 0, 0, 0), 0px 0px 2px color(display-p3 1 0 0 / 0)',
+        '0px 0px 1px rgba(0, 0, 0, 0), 0px 0px 2px color(display-p3 1 0 0 / none)',
+      ]) {
+        suffix.style.cssText = `color:transparent;text-shadow:${shadows}`;
+        assert.equal(dom.window.getComputedStyle(suffix).textShadow, shadows);
+        assert.throws(() => readRecordIdentityText(heading), /记录身份文字存在不可见内容/);
+      }
+    });
+
+    for (const [label, css] of [
+      ['nonzero alpha', 'color:rgb(255 32 32 / .01)'],
+      ['omitted alpha keeps its opaque default', 'color:color(display-p3 1 0 0)'],
+      ['missing hue does not affect alpha', 'color:oklch(0.75 0.3 none / 0.35)'],
+      ['explicit visible text fill', 'color:transparent;-webkit-text-fill-color:teal'],
+      ['visible text stroke', 'color:transparent;-webkit-text-stroke-width:1px;-webkit-text-stroke-color:teal'],
+      ['visible text shadow', 'color:transparent;text-shadow:0 0 1px teal'],
+      ['a visible shadow alongside a transparent one', 'color:transparent;text-shadow:0px 0px 1px rgba(0, 0, 0, 0), 0px 0px 2px teal'],
+    ]) {
+      await t.test(label, () => {
+        suffix.style.cssText = css;
+        assert.equal(readRecordIdentityText(heading), '合同 A');
+      });
+    }
+
+    await t.test('an ancestor can paint its descendants’ transparent text through a clipped background', () => {
+      suffix.style.cssText = 'color:transparent';
+      heading.style.cssText = 'background-image:linear-gradient(red, blue);background-clip:text';
+      assert.equal(dom.window.getComputedStyle(heading).backgroundClip, 'text');
+      assert.equal(readRecordIdentityText(heading), '合同 A');
+    });
+
+    await t.test('an SVG descendant can paint its own text fill', () => {
+      heading.style.cssText = '';
+      suffix.style.cssText = '';
+      suffix.insertAdjacentHTML('beforeend', '<svg><text style="color:transparent;fill:teal">图标</text></svg>');
+      const svgText = suffix.querySelector('text');
+      try {
+        assert.equal(dom.window.getComputedStyle(svgText).color, 'rgba(0, 0, 0, 0)');
+        assert.equal(dom.window.getComputedStyle(svgText).fill, 'rgb(0, 128, 128)');
+        assert.equal(readRecordIdentityText(heading), '合同 A');
+      } finally {
+        suffix.querySelector('svg').remove();
+      }
+    });
+
+    await t.test('a transparent fragment without text rectangles is not evidence', () => {
+      heading.style.cssText = '';
+      suffix.style.cssText = 'color:transparent';
+      unlaidFragment = suffix.firstChild;
+      renderedText = '合同';
+      assert.equal(readRecordIdentityText(heading), '合同');
+    });
+  });
 
   // Simulated frames and rectangles exercise the adapter, not browser layout.
   function mounted(fixtureOptions, onFrame = () => {}) {

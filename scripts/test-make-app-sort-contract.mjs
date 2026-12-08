@@ -149,6 +149,16 @@ assert.match(
 );
 assert.match(
   uiAndDrag,
+  /`RecordSortPanel` from `@qfei-design\/make-app-sort\/react`/,
+  'the generic sort panel must use the public React entry point',
+);
+assert.match(
+  uiAndDrag,
+  /`AntdRecordSortPanel` from `@qfei-design\/make-app-sort\/adapters\/antd`/,
+  'the Ant Design sort panel must use the public adapter entry point',
+);
+assert.match(
+  uiAndDrag,
   /openWithField\s*\(\s*fieldKey\s*,\s*order\??\s*\)/,
   'table header sorting must open the shared draft through openWithField',
 );

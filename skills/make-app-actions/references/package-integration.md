@@ -125,6 +125,45 @@ interfaces.
 Import `styles.css` once in the host UI entry. Do not import it per page or add
 global AntD overrides for package internals.
 
+## MakeDesign action theme
+
+Use this desktop/tablet integration when the selection bar and batch modal are
+included in the project's MakeDesign scope. It was verified with the published
+`@qfei-design/make-app-actions@0.3.1`. Check the resolved package's documented
+CSS variables and public generic component props before applying the adapter.
+Existing projects keep their lockfile and supported interfaces.
+
+The published `0.3.1` `/react` declarations were verified with TypeScript
+`Bundler` resolution. Under `NodeNext`, the package's extensionless declaration
+re-exports can produce `TS2305` for public types such as
+`RecordSelectionActionBarProps` and `MakeAppBatchEditModalShellProps`. Run the
+host's existing type check with its current `tsconfig` before adopting the theme
+adapter. If it fails for this reason, record the public declaration
+compatibility gap and defer the theme change for that workspace.
+
+Read the [makeui theme assets](../../makeui/assets/public-theme/README.md).
+Import the shared `public-theme/record-tools.css` once with the package
+stylesheet. Call `toActionsTheme` with the shared semantic theme snapshot from
+the active project plan. Add its `className` through
+`RecordSelectionActionBar.className` and apply its `style` to the local host
+wrapper. For `RecordBatchEditModal`, keep the injected `Modal` component stable
+and pass the current theme through the host context or its existing controlled
+theme boundary. Append the theme class to the package-supplied `className` and
+apply its style on the actual modal portal root. Preserve its existing classes
+and styles. The shared stylesheet applies the package's public variables at
+their declarations. The host design system still owns the dialog surface,
+native buttons, injected controls, and child overlays through public APIs.
+
+For the no-plan case, pass `undefined` to the projection and omit its class
+and style. The components use the package defaults and keep the original host
+wrappers. Use the same fallback when the installed package lacks the required
+public interface. Phone cards and detail actions use the existing one-record
+headless workflow.
+
+A plan change updates only theme values. Retain the existing operation
+snapshot, selection, controlled field drafts, permission checks, row denial
+colors and submit lifecycle.
+
 ## Ownership boundary
 
 The package owns:

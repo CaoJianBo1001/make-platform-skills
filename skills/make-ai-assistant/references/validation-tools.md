@@ -9,9 +9,11 @@ App 保留既有编译器和构建命令。审计及文档示例按能力依次�
 项目可使用现有包管理器，仅为开发工具安装正式兼容包并核对实际解析结果；不替换主编译器、不增加生产依赖。也可使用精确版本别名 `typescript-compiler-api: npm:typescript@6.0.3`，或显式提供已有工具工作区：
 
 ```bash
-node scripts/audit-make-ai-assistant-project.mjs "<project-root>" --expected-package-version=0.4.6 --compiler-workspace="<tooling-workspace>"
+node scripts/audit-make-ai-assistant-project.mjs "<project-root>" --expected-package-version=0.4.10 --compiler-workspace="<tooling-workspace>"
 node scripts/verify-host-example.mjs "<consumer-workspace>" --compiler-workspace="<tooling-workspace>"
 ```
+
+审计新项目使用上例的版本。审计存量项目时，将 `--expected-package-version` 设为锁文件中的实际版本。执行 [MakeDesign 手机主题验收](package-integration.md#makedesign-手机主题制品验收) 时，为 `verify-agent-ui.mjs` 追加 `--verify-makedesign-theme`，验证已启用的公开底色和品牌色接口。
 
 省略参数时按消费工作区的 Node 依赖规则解析，不主动扫描全局安装或开发者私有目录。显式工具工作区必须存在；缺少能力时返回 `compiler_api_unavailable`，不改用消费工作区兜底。纯 Service 的生产依赖预检仍不强制安装解析器；无法证明纯类型引用时不能豁免运行时依赖。
 
@@ -44,6 +46,16 @@ node scripts/verify-agent-ui.mjs "<consumer-workspace-with-jsdom>"
 按可访问标签/角色操作日期、日期时间确认/取消、秒编辑和日期范围起点边界；检查非敏感草稿同身份恢复、用户/租户/App/Agent/Session/问题隔离、密码及显式敏感值不落 sessionStorage、关闭题面清理草稿。DOM 未处理错误也会使验证失败。示例 schema 的日期控件扩展只测试既有渲染，不授权宿主改写服务端题面；普通 `format: date-time` 不保证渲染同一控件。可追加 `--report="<json-file>"` 保存报告。
 
 DOM 模拟不证明真实弹窗定位、原生交互、焦点/滚动几何或手机布局。真实 App 仍需桌面/手机浏览器验收，未覆盖项单列记录。
+
+## 新项目默认合同
+
+在安装正式 0.4.10 的消费工作区执行：
+
+```bash
+node scripts/verify-agent-default-contract.mjs "<consumer-workspace>"
+```
+
+此检查使用公开 SDK 和隔离 Gateway 夹具，覆盖空输入能力、文档处理状态、普通发送与显式 Skill 引用、运行中任务的详情补读和 400 回退。存量项目运行与锁定版本匹配的验证；基础 SDK、终态通知与 UI 继续分别检查。
 
 ## 门禁结果与包问题
 

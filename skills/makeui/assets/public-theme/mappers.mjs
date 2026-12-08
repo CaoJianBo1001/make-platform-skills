@@ -32,3 +32,80 @@ export function toApprovalTheme(snapshot,options={}){
  }
  return {colors,typography:{fontFamily:t.typography.fontFamily,headingFontFamily:t.typography.headingFontFamily,roles:Object.fromEntries(approvalRoles.map(role=>[role,t.typography.roles[role]])),lineHeight:t.typography.lineHeight,weights:{...t.typography.weights},tracking:{...t.typography.tracking}},density:{...t.density},spacing:{...t.spacing},radius:{...t.radius},border,shadow:{...t.shadow}};
 }
+
+/** The sort panel uses the same public theme for its portalled drag preview. */
+export function toSortTheme(snapshot) {
+ if (snapshot === undefined) return undefined;
+ const {colors, border, shadow} = assertPublicTheme(snapshot).tokens;
+ return {
+  background: colors.elevatedSurface,
+  border: border.color,
+  text: colors.text,
+  muted: colors.secondaryText,
+  primary: colors.primary,
+  primaryBackground: colors.primarySoft,
+  danger: colors.danger,
+  dragHandle: colors.secondaryText,
+  dragHandleActive: colors.primary,
+  focusRing: colors.focusRing,
+  fieldPreviewBorder: border.color,
+  dragOverlayShadow: shadow.popup,
+  error: colors.danger,
+ };
+}
+
+function projectRecordToolTheme(snapshot, target) {
+ if (snapshot === undefined) return undefined;
+ const {colors, border} = assertPublicTheme(snapshot).tokens;
+ const palette = {
+  bg: colors.elevatedSurface,
+  border: border.color,
+  text: colors.text,
+  muted: colors.secondaryText,
+  primary: colors.primary,
+  'primary-bg': colors.primarySoft,
+  danger: colors.danger,
+ };
+ if (target === 'actions') palette.divider = border.color;
+ return {
+  className: `makeui-${target}-theme`,
+  style: Object.fromEntries(Object.entries(palette).map(
+   ([name, value]) => [`--makeui-${target}-${name}`, value],
+  )),
+ };
+}
+
+export function toGroupTheme(snapshot) {
+ return projectRecordToolTheme(snapshot, 'group');
+}
+
+export function toActionsTheme(snapshot) {
+ return projectRecordToolTheme(snapshot, 'actions');
+}
+
+export function toAssistantTheme(snapshot, {presentation = 'desktop', primaryHover, existingMobileTheme} = {}) {
+ if (snapshot === undefined) return undefined;
+ const {colors, border} = assertPublicTheme(snapshot).tokens;
+ const brand = {primary: colors.primary, onPrimary: colors.onPrimary};
+ if (primaryHover) brand.primaryHover = primaryHover;
+ if (presentation === 'mobile') {
+  const existingBackground = existingMobileTheme?.background?.trim();
+  const existingPrimary = existingMobileTheme?.primary?.trim();
+  // 0.4.10 mixes the previous explicit primary only after the two host background tokens.
+  const background = existingBackground || (existingPrimary
+   ? `var(--make-ai-bg, var(--make-color-bg, color-mix(in srgb, ${existingPrimary} 2%, #fcfcff)))`
+   : 'var(--make-ai-default-bg)');
+  return {...brand, background};
+ }
+ return {
+  ...brand,
+  background: colors.page,
+  surface: colors.surface,
+  surfaceStrong: colors.subtleSurface,
+  text: colors.text,
+  textSecondary: colors.secondaryText,
+  border: border.color,
+  overlay: colors.elevatedSurface,
+  onOverlay: colors.text,
+ };
+}

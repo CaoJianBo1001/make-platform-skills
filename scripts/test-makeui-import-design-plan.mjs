@@ -152,11 +152,18 @@ if (dependencyOption) {
       for (const workspace of [neutral, antD]) {
         mkdirSync(join(workspace, 'makeui', 'scripts'), { recursive: true });
         mkdirSync(join(workspace, 'makeui', 'assets', 'design-plan'), { recursive: true });
+        mkdirSync(join(workspace, 'makeui', 'assets', 'antd-foundation'), { recursive: true });
         for (const name of [
           'scripts/import-design-plan.mjs', 'scripts/import-design-plan.d.mts',
           'assets/design-plan/contract.mjs', 'assets/design-plan/contract.d.mts',
+          'assets/antd-foundation/framework-layouts.mjs',
         ]) cpSync(join(skill, name), join(workspace, 'makeui', name));
       }
+      const neutralImporter = join(neutral, 'makeui', 'scripts', 'import-design-plan.mjs');
+      const output = join(neutral, 'snapshot.json');
+      const result = spawnSync(process.execPath, [neutralImporter, inputUrl, '--output', output], { cwd: neutral, encoding: 'utf8' });
+      assert.equal(result.status, 0, result.stderr);
+      assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), importDesignPlan(full()));
       symlinkSync(deps, join(antD, 'node_modules'), 'junction');
       cpSync(join(skill, 'assets', 'antd-foundation'), join(antD, 'makeui', 'assets', 'antd-foundation'), { recursive: true });
       for (const file of ['antd.mjs', 'antd.d.mts'])

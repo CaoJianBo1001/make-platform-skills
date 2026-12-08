@@ -2,7 +2,7 @@
 name: make-app-group
 description: "Use when integrating, generating, refactoring, reviewing, or debugging Make App record-list grouping with @qfei-design/make-app-group and @qfei-design/canvas-table GroupTableComponent. Triggered by 列表分组, 高级分组, 多级分组, 分组条件, 拖拽分组, 表头分组, 表头分组 openWithField, capabilities.groupable, Entity Preset group save/load/echo, record-groups, groupFilter, grouped leaf pagination, or grouping tests. Covers one integrated toolbar, CanvasTable grouped rendering, Entity Preset, Service group contracts, Make Data ListResources grouping mode, groupFilter expression composition, and leaf-record pagination. When make-app-actions is present, a successfully applied group must clear its selection and invalidate pending action work; draft edits and failures preserve selection. Statistical aggregation uses make-app-service. Does not own page shell/layout, CanvasTable internals, package internals, permission policy, auth, runtime packaging, DSL modeling, Make CLI execution, filtering, sorting, or cell editing."
 metadata:
-  version: 0.1.10
+  version: 0.1.11
 ---
 
 # make-app-group
@@ -47,7 +47,9 @@ This capability is a desktop/tablet presentation. The standard 手机／phone ca
    `RecordGroupPanel`, `useRecordGroupController`, the host component adapter, and
    a stable `resetKey`. Treat all portalled/teleported child popups as part of the
    outer interaction boundary; never close from hover, pointer leave, blur, child
-   value selection, or child-overlay close.
+   value selection, or child-overlay close. When the desktop/tablet grouping
+   panel is included in the project's MakeDesign scope, read the
+   [theme wiring](references/ui-and-drag.md#makedesign-grouping-theme).
 8. Let `onConfirm` persist only `{ group }`, let synchronous `onApplied` replace
    applied group state, and let a separate data lifecycle react to object context
    plus applied filter/sort/group. Always provide `onApplyError`.
