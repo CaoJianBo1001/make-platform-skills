@@ -310,7 +310,7 @@ test('import failure guidance covers invalid host manifests and non-image respon
 test('old links route to a fresh copy and never to a legacy handoff', () => {
   const reference = read(references + 'design-plan.md');
   for (const source of [documents.entry, documents.readme, documents.usage, reference,
-    read(references + 'business-typography.md')]) {
+    read(references + 'business-typography.md'), read('../skills/makeui/assets/public-theme/README.md')]) {
     assert.doesNotMatch(source, /mdv=1|#makeui(?:-handoff)?(?=[`'"\s]|$)|--legacy-handoff|旧部署选择链接|现网选择链接|原部署仍提供旧交接|临时交接/);
   }
   for (const source of [documents.entry, documents.readme, documents.usage, reference]) {
@@ -336,6 +336,14 @@ test('theme examples project the same fixed snapshot before invoking desktop and
     assert.match(source, /antd-foundation\.md#vite-插图接线/);
   }
   assert.match(detail, /currentDesign[^\n]*MakeDesignProvider/);
+});
+
+test('the repository guide routes explicitly scoped package themes to the maintained capability table', () => {
+  const guide = documents.readme.split('\n').find((line) => line.startsWith('- 明确纳入公共组件主题同步时')) ?? '';
+  assert.match(guide, /\]\(skills\/makeui\/references\/public-component-theme\.md#公共包能力与后续顺序\)/);
+  assert.match(guide, /存量项目[^。]*锁版[^。]*兼容路径/);
+  assert.match(guide, /手机[^。]*仅同步品牌色/);
+  assert.doesNotMatch(guide, /其他组件包保持原接入/);
 });
 
 test('persisted project typography keeps compatible defaults without a remote handoff', () => {

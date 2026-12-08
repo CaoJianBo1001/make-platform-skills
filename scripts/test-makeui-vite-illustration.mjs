@@ -73,6 +73,9 @@ test('Vite production build uses the pinned project image offline from the deplo
   assert.throws(() => toFoundationDesign(snapshot, '//unrelated.example/external.png'), /项目本地静态资源地址/);
 
   await cp(new URL('../skills/makeui/assets/design-plan', import.meta.url), join(app, 'makeui/assets/design-plan'), { recursive: true });
+  await mkdir(join(app, 'makeui/assets/antd-foundation'), { recursive: true });
+  await cp(new URL('../skills/makeui/assets/antd-foundation/framework-layouts.mjs', import.meta.url),
+    join(app, 'makeui/assets/antd-foundation/framework-layouts.mjs'));
   await writeFile(snapshotPath, JSON.stringify(snapshot));
   await writeFile(join(app, 'index.html'), '<!doctype html><body><img id="illustration"><script type="module" src="/main.js"></script></body>');
   const renderIllustration = "\ndocument.querySelector('#illustration').src = currentDesign.illustration.asset;\n";

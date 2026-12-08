@@ -101,9 +101,13 @@ async function openScrolledRecord(page, url) {
 
 if (serve) {
   const fixture = await startFixture();
-  console.info('MakeUI local drawer regression fixture', { url: fixture.url, clipped: `${fixture.url}?mount=scroll` });
+  console.info('MakeUI record detail regression fixture', {
+    url: fixture.url,
+    clipped: `${fixture.url}?mount=scroll`,
+    identity: `${fixture.url}?identity=1`,
+  });
 } else {
-  test('local Drawer and its Select are clickable after scrolling the record list', {
+  test('record detail uses real browser layout and identity text', {
     skip: !browserCheck && 'CI invokes --browser with pinned AntD, React, esbuild and Playwright',
   }, async context => {
     const { url, server, require } = await startFixture();
@@ -144,5 +148,65 @@ if (serve) {
         assert.equal(await list.evaluate(element => element.scrollTop), scrollTop);
       });
     }
+
+    await context.test('the real record title and number reject transparent text and preserve painted text', async () => {
+      await page.goto(`${url}?identity=1`);
+      await page.getByRole('button', { name: '运行身份文字验收', exact: true }).click();
+      const report = page.locator('#identity-report');
+      await report.waitFor();
+      const cases = [
+        ['plain', 'accepted'],
+        ['transparent-color', 'rejected'],
+        ['wide-gamut-alpha', 'rejected'],
+        ['wide-gamut-missing-alpha', 'rejected'],
+        ['wide-gamut-default-alpha', 'accepted'],
+        ['transparent-fill', 'rejected'],
+        ['visible-fill', 'accepted'],
+        ['nonzero-alpha', 'accepted'],
+        ['visible-stroke', 'accepted'],
+        ['transparent-shadow', 'rejected'],
+        ['mixed-shadow', 'accepted'],
+        ['clipped-gradient', 'accepted'],
+      ];
+      const checkStyle = {
+        'transparent-color': ({ color }) => assert.match(color, /rgba\([^)]*, *0\)/),
+        'wide-gamut-alpha': ({ color }) => assert.match(color, /^color\(display-p3 [^)]*\/ 0\)$/),
+        'wide-gamut-missing-alpha': ({ color }) => assert.match(color, /^color\(display-p3 [^)]*\/ none\)$/),
+        'wide-gamut-default-alpha': ({ color }) => assert.match(color, /^color\(display-p3 [^/)]+\)$/),
+        'transparent-fill': ({ color, fill }) => {
+          assert.match(color, /^rgb\(/);
+          assert.match(fill, /rgba\([^)]*, *0\)/);
+        },
+        'visible-fill': ({ color, fill }) => {
+          assert.match(color, /rgba\([^)]*, *0\)/);
+          assert.match(fill, /^rgb\(/);
+        },
+        'nonzero-alpha': ({ color }) => assert.match(color, /rgba\([^)]*, *0\.35\)/),
+        'visible-stroke': ({ strokeWidth }) => assert.equal(strokeWidth, '1px'),
+        'transparent-shadow': ({ shadow }) => assert.match(shadow, /rgba\([^)]*, *0\)/),
+        'mixed-shadow': ({ shadow }) => {
+          assert.match(shadow, /rgba\([^)]*, *0\)/);
+          assert.match(shadow, /rgb\(/);
+        },
+        'clipped-gradient': ({ backgroundClip, backgroundImage }) => {
+          assert.equal(backgroundClip, 'text');
+          assert.match(backgroundImage, /^linear-gradient\(/);
+        },
+      };
+
+      assert.equal(await report.locator('tbody tr').count(), cases.length);
+      for (const [name, expected] of cases) {
+        const row = report.locator(`tr[data-case="${name}"]`);
+        for (const [target, text] of [['title', '合同 A'], ['number', '合同编号 CT-01']]) {
+          const cell = row.locator(`[data-target="${target}"]`);
+          const proof = JSON.parse(await cell.getAttribute('data-proof'));
+          assert.equal(proof.text, text, `${target}/${name} must come from native innerText`);
+          assert.equal(proof.hasTextBox, true, `${target}/${name} must have a nonzero native Range rectangle`);
+          checkStyle[name]?.(proof);
+          assert.equal(await cell.getAttribute('data-outcome'), expected, `${target}/${name}`);
+        }
+      }
+      assert.equal(await report.getAttribute('data-status'), 'passed');
+    });
   });
 }

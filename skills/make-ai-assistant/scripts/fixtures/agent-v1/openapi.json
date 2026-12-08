@@ -272,10 +272,14 @@
               "type": "string",
               "enum": [
                 "MakeService.ListResources",
-                "MakeService.GetResource"
+                "MakeService.GetResource",
+                "MakeService.CreateResource",
+                "MakeService.UpdateResource",
+                "MakeService.DeleteResource",
+                "MakeService.StatusResource"
               ],
               "minLength": 23,
-              "maxLength": 25
+              "maxLength": 26
             }
           }
         ],
@@ -317,11 +321,32 @@
                   "==",
                   "in"
                 ]
+              },
+              "ownerScope": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginOwnerScope"
+                },
+                "operators": [
+                  "==",
+                  "in"
+                ]
+              },
+              "appKey": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "operators": [
+                  "=="
+                ]
               }
             },
             "x-make-sort-fields": [
               "key",
-              "name"
+              "name",
+              "createdAt",
+              "updatedAt"
             ],
             "x-make-maxRequestBytes": 8388608,
             "x-make-maxResponseBytes": 8388608
@@ -332,6 +357,58 @@
             },
             "response": {
               "$ref": "#/components/schemas/plugin_GetResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.CreateResource": {
+            "request": {
+              "$ref": "#/components/schemas/PluginCreate"
+            },
+            "response": {
+              "$ref": "#/components/schemas/plugin_CreateResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.UpdateResource": {
+            "request": {
+              "$ref": "#/components/schemas/PluginUpdate"
+            },
+            "response": {
+              "$ref": "#/components/schemas/plugin_UpdateResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.DeleteResource": {
+            "request": {
+              "$ref": "#/components/schemas/PluginDelete"
+            },
+            "response": {
+              "$ref": "#/components/schemas/plugin_DeleteResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.StatusResource": {
+            "request": {
+              "$ref": "#/components/schemas/PluginOperationGet"
+            },
+            "response": {
+              "$ref": "#/components/schemas/plugin_StatusResourceResult"
             },
             "successStatus": 200,
             "mode": "json",
@@ -351,6 +428,18 @@
                   },
                   {
                     "$ref": "#/components/schemas/PluginGet"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PluginCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PluginUpdate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PluginDelete"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PluginOperationGet"
                   }
                 ]
               }
@@ -369,6 +458,18 @@
                     },
                     {
                       "$ref": "#/components/schemas/plugin_GetResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/plugin_CreateResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/plugin_UpdateResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/plugin_DeleteResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/plugin_StatusResourceResult"
                     }
                   ]
                 }
@@ -810,6 +911,256 @@
             "$ref": "#/components/responses/DomainError"
           },
           "405": {
+            "$ref": "#/components/responses/DomainError"
+          }
+        }
+      }
+    },
+    "/plugin/file": {
+      "post": {
+        "operationId": "pluginFileResource",
+        "summary": "plugin/file 资源操作",
+        "parameters": [
+          {
+            "name": "X-Make-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MakeService.GetResource"
+              ],
+              "minLength": 23,
+              "maxLength": 23
+            }
+          }
+        ],
+        "x-make-targets": {
+          "MakeService.GetResource": {
+            "request": {
+              "$ref": "#/components/schemas/PluginFileGet"
+            },
+            "response": {
+              "$ref": "#/components/schemas/plugin_file_GetResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PluginFileGet"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "返回任意带文件清单对客可见 Plugin 已校验归属、权限和 SHA-256 摘要的规范化包文件内容。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/plugin_file_GetResourceResult"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "401": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "403": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "404": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "405": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "409": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "410": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "413": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "415": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "422": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "429": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "500": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "503": {
+            "$ref": "#/components/responses/DomainError"
+          }
+        }
+      }
+    },
+    "/agent/plugin-binding": {
+      "post": {
+        "operationId": "agentPluginBindingResource",
+        "summary": "agent/plugin-binding 资源操作",
+        "parameters": [
+          {
+            "name": "X-Make-Target",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "MakeService.GetResource",
+                "MakeService.UpdateResource",
+                "MakeService.StatusResource"
+              ],
+              "minLength": 23,
+              "maxLength": 26
+            }
+          }
+        ],
+        "x-make-targets": {
+          "MakeService.GetResource": {
+            "request": {
+              "$ref": "#/components/schemas/AgentPluginBindingGet"
+            },
+            "response": {
+              "$ref": "#/components/schemas/agent_plugin_binding_GetResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.UpdateResource": {
+            "request": {
+              "$ref": "#/components/schemas/AgentPluginBindingPatch"
+            },
+            "response": {
+              "$ref": "#/components/schemas/agent_UpdateResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          },
+          "MakeService.StatusResource": {
+            "request": {
+              "$ref": "#/components/schemas/AgentPluginBindingVerify"
+            },
+            "response": {
+              "$ref": "#/components/schemas/agent_plugin_binding_StatusResourceResult"
+            },
+            "successStatus": 200,
+            "mode": "json",
+            "requestContentType": "application/json",
+            "x-make-maxRequestBytes": 8388608,
+            "x-make-maxResponseBytes": 8388608
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentPluginBindingGet"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AgentPluginBindingPatch"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AgentPluginBindingVerify"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "按 X-Make-Target 返回单绑定详情、更新后的完整 Agent 配置或实时核验后的绑定状态。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/agent_plugin_binding_GetResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/agent_UpdateResourceResult"
+                    },
+                    {
+                      "$ref": "#/components/schemas/agent_plugin_binding_StatusResourceResult"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "401": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "403": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "404": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "405": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "409": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "410": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "413": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "415": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "422": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "429": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "500": {
+            "$ref": "#/components/responses/DomainError"
+          },
+          "503": {
             "$ref": "#/components/responses/DomainError"
           }
         }
@@ -1790,11 +2141,31 @@
           "pagination": {
             "$ref": "#/components/schemas/PageRequest",
             "description": "分页参数或当前页的分页结果，见对应子结构。"
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S",
+            "description": "可选应用 key；提供时返回平台提供项与该原应用实例的用户自定义项。"
+          },
+          "expand": {
+            "type": "array",
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "usage",
+                "files"
+              ]
+            },
+            "description": "可选按需展开：usage 批量聚合当前原应用实例的使用统计与影响摘要，files 展开包文件清单；省略时不隐式展开。"
           }
         },
         "additionalProperties": false,
         "description": "每 key 最高 available 版本，再按 key/name/type 筛选；不以目录查询代替准确版本读取。",
-        "maxProperties": 3
+        "maxProperties": 5
       },
       "PluginBindingCreate": {
         "type": "object",
@@ -1832,18 +2203,23 @@
             }
           },
           "pluginVersion": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "versionPolicy": {
+            "$ref": "#/components/schemas/PluginVersionPolicy"
           }
         },
         "additionalProperties": false,
         "required": [
           "pluginKey",
-          "config",
-          "pluginVersion"
+          "config"
         ],
-        "maxProperties": 4,
+        "maxProperties": 5,
         "description": "新建绑定输入；服务端生成稳定 ID，使用准确插件版本。"
       },
       "PluginBindingWrite": {
@@ -1887,19 +2263,24 @@
             }
           },
           "pluginVersion": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "versionPolicy": {
+            "$ref": "#/components/schemas/PluginVersionPolicy"
           }
         },
         "additionalProperties": false,
         "required": [
           "pluginKey",
-          "config",
-          "pluginVersion"
+          "config"
         ],
         "description": "绑定列表整体替换输入；已有 ID 固定原 Agent 和 pluginKey。",
-        "maxProperties": 5
+        "maxProperties": 6
       },
       "AgentPluginBinding": {
         "type": "object",
@@ -1943,10 +2324,10 @@
               "maxLength": 128
             }
           },
-          "channelEndpoint": {
-            "$ref": "#/components/schemas/ChannelEndpoint",
-            "description": "仅配置管理者可见的 HTTP 渠道公网回调地址；非 HTTP 渠道省略。",
-            "readOnly": true
+          "bindingStatus": {
+            "$ref": "#/components/schemas/PluginBindingStatus",
+            "readOnly": true,
+            "description": "当前绑定的实时就绪状态、核验能力与回调地址只读投影；历史 AgentConfigVersion 快照内省略。"
           },
           "secretFields": {
             "type": "object",
@@ -1963,9 +2344,21 @@
             "description": "可选新增只读投影；JSON Pointer 到 writeOnly 字段状态，包括未配置字段。旧客户端忽略此响应字段，不得原样回写。"
           },
           "pluginVersion": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "versionPolicy": {
+            "$ref": "#/components/schemas/PluginVersionPolicy"
+          },
+          "resolvedPluginVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "readOnly": true
           }
         },
         "additionalProperties": false,
@@ -1976,8 +2369,8 @@
           "config",
           "pluginVersion"
         ],
-        "description": "当前保存的准确版本绑定；凭据材料剔除，阶段保留只读秘密摘要和渠道地址。",
-        "maxProperties": 7
+        "description": "当前保存的插件绑定视图；凭据材料剔除，保留只读秘密摘要与实时绑定状态。",
+        "maxProperties": 9
       },
       "AgentDelete": {
         "type": "object",
@@ -2045,24 +2438,120 @@
         ],
         "maxProperties": 4
       },
-      "ChannelEndpoint": {
+      "PluginChannelEndpoint": {
         "type": "object",
         "properties": {
           "serverURL": {
             "type": "string",
             "format": "uri",
             "pattern": "^https://",
+            "minLength": 1,
             "maxLength": 2048,
-            "description": "获权配置管理者可见的 HTTP 渠道入口地址；不含内部连接或凭据定位。",
-            "minLength": 1
+            "description": "获权配置管理者可见的 HTTP 渠道入口地址（含 tenant、appKey、agentKey、bindingId）；不含内部连接或凭据秘密。"
           }
         },
-        "additionalProperties": false,
         "required": [
           "serverURL"
         ],
-        "description": "所属绑定的获权 HTTP 回调展示信息，不表示连接已就绪。",
-        "maxProperties": 1
+        "additionalProperties": false,
+        "maxProperties": 1,
+        "description": "所属绑定的获权 HTTP 回调展示信息。"
+      },
+      "ChannelCapabilities": {
+        "type": "object",
+        "properties": {
+          "receiveMentions": {
+            "type": "boolean"
+          },
+          "receiveAllMessages": {
+            "type": "boolean"
+          },
+          "reply": {
+            "type": "boolean"
+          },
+          "readHistory": {
+            "type": "boolean"
+          },
+          "media": {
+            "type": "boolean"
+          },
+          "streamingCard": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receiveMentions",
+          "receiveAllMessages",
+          "reply",
+          "readHistory",
+          "media",
+          "streamingCard"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 6,
+        "description": "已核实的外部渠道机器人实际收发与卡片能力。"
+      },
+      "PluginBindingStatus": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "unconfigured",
+              "pending",
+              "active",
+              "degraded",
+              "failed",
+              "disabled"
+            ],
+            "minLength": 6,
+            "maxLength": 12,
+            "description": "绑定当前运行就绪状态。"
+          },
+          "activationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "capabilities": {
+            "$ref": "#/components/schemas/ChannelCapabilities"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "maxItems": 32
+          },
+          "collectionMode": {
+            "type": "string",
+            "enum": [
+              "trigger_only",
+              "continuous"
+            ],
+            "minLength": 10,
+            "maxLength": 12
+          },
+          "deploymentReady": {
+            "type": "boolean"
+          },
+          "agentComponentState": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "endpoint": {
+            "$ref": "#/components/schemas/PluginChannelEndpoint"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 8,
+        "description": "插件绑定的实时激活、应用部署就绪度与回调端点只读状态。"
       },
       "ModelProvider": {
         "type": "string",
@@ -2209,6 +2698,14 @@
             "minLength": 7,
             "maxLength": 9
           },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "type": {
+            "$ref": "#/components/schemas/PluginType"
+          },
           "configSchema": {
             "type": "object",
             "additionalProperties": true,
@@ -2231,13 +2728,34 @@
               "maxLength": 128
             }
           },
-          "version": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 9007199254740991
+          "ownerScope": {
+            "$ref": "#/components/schemas/PluginOwnerScope",
+            "readOnly": true
           },
-          "type": {
-            "$ref": "#/components/schemas/PluginType"
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginAllowedAction"
+            },
+            "maxItems": 6,
+            "uniqueItems": true,
+            "readOnly": true
+          },
+          "package": {
+            "$ref": "#/components/schemas/PluginPackageInfo",
+            "readOnly": true
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PluginSpec",
+            "readOnly": true
+          },
+          "audit": {
+            "$ref": "#/components/schemas/PluginAudit",
+            "readOnly": true
+          },
+          "usage": {
+            "$ref": "#/components/schemas/PluginUsageSummary",
+            "readOnly": true
           }
         },
         "additionalProperties": false,
@@ -2250,17 +2768,73 @@
           "version",
           "type"
         ],
-        "description": "准确平台定义版本的公开投影；目录每个 key 选择最高 available 版本。",
-        "maxProperties": 7,
+        "description": "准确定义版本的公开统一投影；目录每个 key 选择最高 available 版本，usage/files 按 expand 显式展开。",
+        "maxProperties": 13,
         "x-make-json-limits": {
-          "maxBytes": 65536,
+          "maxBytes": 131072,
           "maxDepth": 20,
-          "maxNodes": 4608,
+          "maxNodes": 8192,
           "maxPropertiesPerObject": 128,
           "maxArrayItems": 128,
           "maxStringCharacters": 32768,
           "maxKeyCharacters": 128
         }
+      },
+      "PluginPackageInfo": {
+        "type": "object",
+        "properties": {
+          "sourceType": {
+            "$ref": "#/components/schemas/PluginSourceType"
+          },
+          "entryPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "manifestDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginFileEntry"
+            },
+            "maxItems": 128,
+            "description": "仅当请求 expand 包含 files（或导入候选预览）时返回。"
+          }
+        },
+        "required": [
+          "sourceType",
+          "entryPath",
+          "manifestDigest"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4,
+        "description": "带文件资产的 Plugin 不可变包元信息与可选文件清单。"
+      },
+      "PluginSpec": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "const": "skill"
+          },
+          "packageName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "Skill frontmatter 中的规范包名。"
+          }
+        },
+        "required": [
+          "kind",
+          "packageName"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 2,
+        "description": "按 kind 区分的插件类型专属规格投影（与 PluginOption.type 对应）。"
       },
       "AgentList": {
         "type": "object",
@@ -2365,25 +2939,41 @@
       "PluginGet": {
         "type": "object",
         "properties": {
-          "key": {
+          "appKey": {
             "type": "string",
             "minLength": 1,
             "maxLength": 128,
-            "readOnly": true,
-            "description": "权威目录生成并返回的可读标识，与该目录内部技术 id 独立；更新名称或发布修订不改变 key，不作为内部 id 的别名。"
+            "pattern": "\\S"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
           },
           "version": {
             "type": "integer",
             "minimum": 1,
             "maximum": 9007199254740991
+          },
+          "expand": {
+            "type": "array",
+            "maxItems": 2,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "enum": [
+                "usage",
+                "files"
+              ]
+            }
           }
         },
         "required": [
-          "key",
-          "version"
+          "key"
         ],
         "additionalProperties": false,
-        "maxProperties": 2
+        "maxProperties": 4,
+        "description": "读取对客可见插件；省略 version 时返回当前最新发布版本，提供 version 时返回准确版本。"
       },
       "AgentConfigVersion": {
         "type": "object",
@@ -2577,6 +3167,22 @@
               "minLength": 1
             },
             "uniqueItems": true
+          },
+          "documentContentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "MIME types supported by the enabled document-processing plugin, independently of model-native media. Omitted when unavailable."
+          },
+          "mentionablePlugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MentionablePlugin"
+            },
+            "maxItems": 64,
+            "description": "当前 Agent 已启用的对客可引用 Plugin 候选（用于对话输入 / 或 @ 引用）；严格排除 internal。"
           }
         },
         "required": [
@@ -2587,6 +3193,58 @@
           "supportedContentTypes"
         ],
         "additionalProperties": false
+      },
+      "MentionablePlugin": {
+        "type": "object",
+        "properties": {
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "ownerScope": {
+            "$ref": "#/components/schemas/PluginOwnerScope"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "packageName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "pluginKey",
+          "pluginType",
+          "name",
+          "description",
+          "ownerScope",
+          "version"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 8,
+        "description": "当前 Agent 已启用的对客可引用 Plugin 候选；严格排除 internal。"
       },
       "WebchatEntry": {
         "type": "object",
@@ -2658,6 +3316,1054 @@
           }
         ],
         "description": "省略 view 返回管理列表，webchat 视图返回应用内可使用的助手。"
+      },
+      "PluginOwnerScope": {
+        "type": "string",
+        "enum": [
+          "platform",
+          "app"
+        ],
+        "minLength": 3,
+        "maxLength": 8,
+        "description": "Plugin 目录归属范围；platform 为平台发布，app 为当前原应用实例自定义。"
+      },
+      "PluginVersionPolicy": {
+        "type": "string",
+        "enum": [
+          "pinned",
+          "latest"
+        ],
+        "minLength": 6,
+        "maxLength": 6,
+        "description": "Agent 绑定版本策略：pinned 固定准确版本，latest 在新 Task 受理时解析为当前最新发布版本。"
+      },
+      "PluginSourceType": {
+        "type": "string",
+        "enum": [
+          "platform",
+          "editor",
+          "markdown_upload",
+          "zip_upload",
+          "github"
+        ],
+        "minLength": 6,
+        "maxLength": 15,
+        "description": "Plugin 内容版本来源。"
+      },
+      "PluginAllowedAction": {
+        "type": "string",
+        "enum": [
+          "read",
+          "download",
+          "update",
+          "replace",
+          "delete",
+          "bind"
+        ],
+        "minLength": 4,
+        "maxLength": 8,
+        "description": "按当前权限与归属投影的界面可用动作提示，不代替服务端鉴权。"
+      },
+      "PluginActor": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "user",
+              "platform"
+            ],
+            "minLength": 4,
+            "maxLength": 8
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 2,
+        "description": "插件创建或更新的可信审计身份；用户项由 Console 复用组织目录投影真实姓名和头像。"
+      },
+      "PluginAudit": {
+        "type": "object",
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "minLength": 20,
+            "maxLength": 35
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "minLength": 20,
+            "maxLength": 35
+          },
+          "createdBy": {
+            "$ref": "#/components/schemas/PluginActor"
+          },
+          "updatedBy": {
+            "$ref": "#/components/schemas/PluginActor"
+          }
+        },
+        "required": [
+          "createdAt",
+          "updatedAt"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4
+      },
+      "PluginFileEntry": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "mediaType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 262144
+          },
+          "digestSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "path",
+          "mediaType",
+          "size",
+          "digestSha256"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4
+      },
+      "PluginUsageAgent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$",
+            "minLength": 38,
+            "maxLength": 38
+          },
+          "key": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "enabled",
+              "disabled"
+            ],
+            "minLength": 7,
+            "maxLength": 8
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "versionPolicy": {
+            "$ref": "#/components/schemas/PluginVersionPolicy"
+          },
+          "pluginVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "key",
+          "name",
+          "status",
+          "bindingId",
+          "enabled",
+          "versionPolicy",
+          "pluginVersion"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 8
+      },
+      "PluginUsageSummary": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "impactDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginUsageAgent"
+            },
+            "minItems": 0,
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "count",
+          "impactDigest",
+          "agents"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 3,
+        "description": "当前原应用实例内使用该插件的 Agent 列表及删除确认摘要；不暴露其他应用的使用情况。"
+      },
+      "PluginWriteSource": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "editor",
+              "markdown_upload",
+              "zip_upload",
+              "github"
+            ],
+            "minLength": 6,
+            "maxLength": 15
+          },
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "content": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 524288
+          },
+          "archiveBase64": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 7340032
+          },
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 5,
+        "description": "应用级 Plugin 写入或预检的统一来源载荷。"
+      },
+      "PluginCreate": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "type": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false,
+            "description": "为 true 时仅解析校验并返回候选与冲突预检结果，不写入数据库或对象存储。"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginWriteSource"
+          }
+        },
+        "required": [
+          "requestId",
+          "appKey",
+          "type",
+          "source"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 5
+      },
+      "PluginUpdate": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false,
+            "description": "为 true 时仅校验版本与新内容并返回预检结果，不生成新版本。"
+          },
+          "source": {
+            "$ref": "#/components/schemas/PluginWriteSource"
+          }
+        },
+        "required": [
+          "requestId",
+          "appKey",
+          "key",
+          "expectedVersion",
+          "source"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 6
+      },
+      "PluginOperationGet": {
+        "type": "object",
+        "properties": {
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "appKey",
+          "requestId"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 2,
+        "description": "按原 appKey 与 requestId 回读已提交的应用级 Plugin 写入幂等结果。"
+      },
+      "PluginWriteWarning": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          },
+          "path": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 256
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 3
+      },
+      "PluginWriteCandidate": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "package": {
+            "$ref": "#/components/schemas/PluginPackageInfo"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/PluginSpec"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 262144
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "package",
+          "size"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 5
+      },
+      "PluginWriteConflict": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "app_name_exists",
+              "platform_name_conflict",
+              "version_conflict"
+            ],
+            "minLength": 15,
+            "maxLength": 22
+          },
+          "existingKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "existingName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "existingVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "existingOwnerScope": {
+            "$ref": "#/components/schemas/PluginOwnerScope"
+          },
+          "canReplace": {
+            "type": "boolean"
+          },
+          "usageCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "reason",
+          "existingKey",
+          "existingName",
+          "existingVersion",
+          "existingOwnerScope",
+          "canReplace"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 7
+      },
+      "PluginWriteResult": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "conflict",
+              "published"
+            ],
+            "minLength": 5,
+            "maxLength": 9
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": [
+              "editor",
+              "markdown_upload",
+              "zip_upload",
+              "github"
+            ],
+            "minLength": 6,
+            "maxLength": 15
+          },
+          "candidate": {
+            "$ref": "#/components/schemas/PluginWriteCandidate"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginWriteWarning"
+            },
+            "maxItems": 32
+          },
+          "conflict": {
+            "$ref": "#/components/schemas/PluginWriteConflict"
+          },
+          "plugin": {
+            "$ref": "#/components/schemas/PluginOption"
+          }
+        },
+        "required": [
+          "requestId",
+          "dryRun",
+          "status",
+          "sourceKind",
+          "warnings"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 8
+      },
+      "PluginDelete": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "expectedImpactDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "requestId",
+          "appKey",
+          "key",
+          "expectedVersion",
+          "expectedImpactDigest"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 5
+      },
+      "PluginDeleteResult": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "deletedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "unboundAgentCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "unboundAgentKeys": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 20
+            },
+            "maxItems": 200
+          }
+        },
+        "required": [
+          "key",
+          "deletedVersion",
+          "unboundAgentCount",
+          "unboundAgentKeys"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4
+      },
+      "PluginFileGet": {
+        "type": "object",
+        "properties": {
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "path"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4
+      },
+      "PluginFileContent": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "mediaType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 262144
+          },
+          "digestSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "encoding": {
+            "const": "utf8"
+          },
+          "content": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 524288
+          }
+        },
+        "required": [
+          "key",
+          "version",
+          "path",
+          "mediaType",
+          "size",
+          "digestSha256",
+          "encoding",
+          "content"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 8
+      },
+      "plugin_CreateResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/PluginWriteResult",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "plugin_UpdateResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/PluginWriteResult",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "plugin_DeleteResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/PluginDeleteResult",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "plugin_file_GetResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/PluginFileContent",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "plugin_StatusResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/PluginWriteResult",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "AgentPluginBindingGet": {
+        "type": "object",
+        "properties": {
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "agentKey": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_]{1,19}$",
+            "not": {
+              "pattern": "[^A-Za-z0-9_]"
+            }
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "appKey",
+          "agentKey",
+          "bindingId"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 3,
+        "description": "按原应用、Agent key 与稳定 bindingId 读取单条绑定及其实时 bindingStatus。"
+      },
+      "AgentPluginBindingPatch": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "agentKey": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_]{1,19}$",
+            "not": {
+              "pattern": "[^A-Za-z0-9_]"
+            }
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "description": "已有绑定的稳定 ID；对单例插件首次新增或定位时可省略而按 pluginKey 匹配。"
+          },
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "versionPolicy": {
+            "$ref": "#/components/schemas/PluginVersionPolicy"
+          },
+          "pluginVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "config": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "当前 configSchema 的普通参数和 writeOnly 密钥；秘密以认证密文保存于所属绑定 config 与完整配置版本，查询不回显秘密。普通字段整体替换；已有项父对象保留时沿用省略密钥，新增或重建分支重新提供必填密钥。 秘密字段省略保留、完整字符串替换、null 明确删除后校验最终 Schema；必需秘密不可清空，展示摘要不能回写。",
+            "x-make-json-limits": {
+              "maxBytes": 65536,
+              "maxDepth": 16,
+              "maxNodes": 8192,
+              "maxPropertiesPerObject": 128,
+              "maxArrayItems": 256,
+              "maxStringCharacters": 32768,
+              "maxKeyCharacters": 128
+            },
+            "minProperties": 0,
+            "maxProperties": 128,
+            "propertyNames": {
+              "type": "string",
+              "minLength": 0,
+              "maxLength": 128
+            }
+          }
+        },
+        "required": [
+          "requestId",
+          "appKey",
+          "agentKey"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 9,
+        "description": "原子新增或局部更新单条插件绑定，保持 Agent 其他 plugins[] 不变；已有绑定省略 config 时保留原配置与全部已存密钥，发生实际变更时生成新 AgentConfigVersion 并返回完整 Agent 配置。"
+      },
+      "AgentPluginBindingVerify": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "appKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "\\S"
+          },
+          "agentKey": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_]{1,19}$",
+            "not": {
+              "pattern": "[^A-Za-z0-9_]"
+            }
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "appKey",
+          "agentKey",
+          "bindingId"
+        ],
+        "additionalProperties": false,
+        "maxProperties": 4,
+        "description": "在当前应用 Agent 管理写权限下触发指定绑定的实时就绪度/渠道能力核验，并返回更新后的单条绑定。"
+      },
+      "agent_plugin_binding_GetResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentPluginBinding",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
+      },
+      "agent_plugin_binding_StatusResourceResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "const": 200,
+            "description": "与 HTTP 状态一致的业务状态码。"
+          },
+          "msg": {
+            "type": "string",
+            "description": "供人阅读的结果说明；客户端按 code 和 reason 判断分支。",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "data": {
+            "$ref": "#/components/schemas/AgentPluginBinding",
+            "description": "当前操作的获权结果。"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "msg",
+          "data"
+        ],
+        "maxProperties": 3
       }
     }
   },

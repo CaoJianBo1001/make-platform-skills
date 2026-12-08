@@ -72,6 +72,18 @@ Verify:
 - non-sortable but groupable field has disabled direction controls and persists
   `asc`
 
+## MakeDesign browser acceptance
+
+When the grouping theme is in scope, generate one new host with the verified
+package and shared makeui adapter. Compare the actual open panel and drag
+preview in light, dark, and no-plan modes. Verify the public color values on
+the panel and independently mounted Portal. No-plan keeps the package defaults.
+Switch plans with a draft and a drag preview active. The draft, applied group
+and controller stay intact with zero Preset writes or group/record requests.
+Then reorder and confirm using the original flow. Verify query/selection
+handoff occurs only when the new group is successfully applied. The standard
+phone list keeps its original behavior and omits the grouping panel.
+
 ## Integration tests
 
 Verify:

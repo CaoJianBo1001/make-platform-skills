@@ -5,10 +5,71 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const themeUrl = new URL('../skills/makeui/assets/antd-foundation/theme.mjs', import.meta.url);
 const theme = () => import(themeUrl.href);
+
+test('the copied design contract and AntD foundation use the same framework navigation and region order', async (context) => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'makeui framework contract '));
+  context.after(() => fs.rmSync(directory, { recursive: true, force: true }));
+  const assets = new URL('../skills/makeui/assets/', import.meta.url);
+  for (const name of ['antd-foundation', 'design-plan']) {
+    fs.cpSync(new URL(name + '/', assets), path.join(directory, name), { recursive: true });
+  }
+
+  // Change one declaration in this isolated copy and exercise both runtime consumers.
+  const framework = { mode: 'header', regions: ['main', 'aside'] };
+  fs.writeFileSync(path.join(directory, 'antd-foundation', 'framework-layouts.mjs'),
+    'export const frameworkLayouts = ' + JSON.stringify({ canvas: framework }));
+  const foundation = await import(pathToFileURL(path.join(directory, 'antd-foundation', 'theme.mjs')).href);
+  const presentation = foundation.resolveAppPresentation({
+    choices: { navigation: 'double' },
+    layout: { framework: { id: 'canvas' } },
+  });
+  assert.equal(presentation.navigation.mode, framework.mode);
+  assert.deepEqual(presentation.regions.map(({ id }) => id), framework.regions);
+
+  const contract = await import(pathToFileURL(path.join(directory, 'design-plan', 'contract.mjs')).href);
+  const plan = {
+    contract: contract.DESIGN_PLAN_CONTRACT,
+    provenance: { style: 'antd' },
+    appearance: {
+      theme: 'light', icon: 'default', motion: 'system',
+      colors: { accent: '#1677ff', bg: '#fff', surface: '#fff', fg: '#111' },
+      metrics: {}, controls: {}, typography: {},
+    },
+    layout: {
+      navigation: { mode: framework.mode, widths: {} },
+      detail: { mode: 'page', widths: { drawer: '50%', wideDrawer: '88%' } },
+      presentation: 'native', surface: 'flat',
+      framework: { id: 'canvas', contentSource: 'target-page', regions: [
+        { id: 'main', items: [{ kind: 'view', role: 'summary' }, { kind: 'view', role: 'records' }] },
+        { id: 'aside', items: [{ kind: 'view', role: 'detail' }] },
+      ] },
+    },
+    requiredCapabilities: [],
+  };
+  assert.deepEqual(contract.validateDesignPlan(plan).layout.framework.regions, plan.layout.framework.regions);
+  assert.throws(() => contract.validateDesignPlan({
+    ...plan,
+    layout: { ...plan.layout, framework: { ...plan.layout.framework, regions: plan.layout.framework.regions.toReversed() } },
+  }), /工作台布局或业务区域/);
+  const unknown = foundation.resolveAppPresentation({ choices: { navigation: 'double' }, layout: { framework: { id: 'toString' } } });
+  assert.equal(unknown.navigation.mode, 'double');
+  assert.equal(unknown.regions, undefined);
+});
+
+test('the published framework map cannot change the foundation through its exported entries', async () => {
+  const { frameworkLayouts } = await import('../skills/makeui/assets/design-plan/contract.mjs');
+  const { resolveAppPresentation } = await theme();
+  const sidebar = { layout: { framework: { id: 'sidebar' } } };
+  assert.throws(() => { frameworkLayouts.sidebar.mode = 'bottom'; }, TypeError);
+  assert.throws(() => { frameworkLayouts.sidebar.regions.push('aside'); }, TypeError);
+  const presentation = resolveAppPresentation(sidebar);
+  assert.equal(presentation.navigation.mode, 'single');
+  assert.deepEqual(presentation.regions.map(({ id }) => id), ['main']);
+});
 
 test('MakeDesign colors, control overrides and semantic colors become official Ant Design tokens without changing the plan', async () => {
   const { toAntdTokens, isDarkDesign } = await theme();
@@ -425,9 +486,11 @@ async function documentedDetailBodyRegression(root) {
 
  const widths = { drawer:'50%', wideDrawer:'88%' };
  const surfaceDesign = mode => ({ choices:{ detailOpening:mode, motion:'reduced' }, layout:{ structure:{ detailWidths:widths } } });
+ // JSDOM does not resolve the inherited AntD color variable for computed text fill.
+ const fixtureTextStyle = { color:'#1f2329' };
  function body(id, number, extra) {
   return element('div', { id, 'data-testid':'record-detail-body' },
-   number && element('span', { 'data-testid':'record-detail-number' }, number), extra);
+   number && element('span', { 'data-testid':'record-detail-number', style:fixtureTextStyle }, number), extra);
  }
  function recordText(value, hiddenSuffix, backup, visibleOverride) {
   if (visibleOverride) return element('span', { style:{ visibility:'hidden' } }, '备用文字',
@@ -464,7 +527,7 @@ async function documentedDetailBodyRegression(root) {
       nestedCloseName && element('button', { 'aria-label':nestedCloseName, hidden:replaceOwnClose, onClick:() => unrelatedCloses++ }))));
    const onClose = () => { closes++; render(false, false); };
    const shownDetail = publicClose ? element(Drawer, {
-    open, closable:false, classNames:{ section:'makeui-record-mode-detail' }, title:element('h2', null, shownTitle),
+    open, closable:false, classNames:{ section:'makeui-record-mode-detail' }, title:element('h2', { style:fixtureTextStyle }, shownTitle),
     extra:element(Button, { 'aria-label':record.closeAction ?? closeName, onClick:record.closeAction
      ? () => { otherActions++; render(false, false); }
      : onClose }, record.closeAction ?? closeName),
@@ -515,6 +578,10 @@ async function documentedDetailBodyRegression(root) {
    const surface = activeBody.closest('.makeui-record-mode-detail');
    const heading = surface.querySelector('h2');
    assert.ok(heading && !activeBody.contains(heading), 'the official header is separate from the host body');
+   // JSDOM leaves the heading's color variable unresolved when it computes the default text fill.
+   const themeRoot = heading.closest('.makeui-antd-surface, .makeui-antd-page');
+   const ink = themeRoot?.style.getPropertyValue('--makeui-ink');
+   if (ink && getComputedStyle(heading).color === 'var(--makeui-ink)') heading.style.color = ink;
    for (const node of [heading, field].filter(Boolean)) {
     Object.defineProperty(node, 'innerText', { get:() => renderedText(node) });
    }

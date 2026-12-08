@@ -10,10 +10,13 @@ assert.ok(
   'usage: node verify-agent-ui.mjs <consumer-workspace-with-jsdom>',
 );
 const args = process.argv.slice(3);
+const themeFlagIndex = args.indexOf('--verify-makedesign-theme');
+const verifyMakeDesignTheme = themeFlagIndex >= 0;
+if (verifyMakeDesignTheme) args.splice(themeFlagIndex, 1);
 assert.ok(
   args.length <= 1 &&
     args.every((arg) => arg.startsWith('--report=') && arg.slice(9)),
-  'optional --report=<json-file>',
+  'optional --report=<json-file> and --verify-makedesign-theme',
 );
 const require = createRequire(path.join(workspace, '__agent_ui__.cjs'));
 const { JSDOM, VirtualConsole } = require('jsdom');
@@ -45,6 +48,7 @@ for (const name of [
   'NodeFilter',
   'Document',
   'DocumentFragment',
+  'ShadowRoot',
   'HTMLInputElement',
   'HTMLButtonElement',
   'HTMLTextAreaElement',
@@ -80,6 +84,11 @@ for (const name of [
     );
 }
 global('IS_REACT_ACT_ENVIRONMENT', true);
+global('ResizeObserver', dom.window.ResizeObserver ?? class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+});
 global('CSS', {
   escape: (value) => String(value).replace(/[^a-zA-Z0-9_-]/g, (c) => '\\' + c),
 });
@@ -221,10 +230,10 @@ async function click(element) {
   assert.ok(element, 'missing accessible control');
   await act(async () => element.click());
 }
-const group = (title) =>
+const pickerTrigger = (title) =>
   [...document.querySelectorAll('[role="group"]')].find(
     (element) => element.getAttribute('aria-label') === title,
-  );
+  ) ?? document.querySelector(`button[aria-label="选择${title}"]`);
 const day = (date) =>
   [...document.querySelectorAll('[role="button"][aria-label]')].find(
     (element) => element.getAttribute('aria-label').includes(date),
@@ -258,16 +267,40 @@ async function check(name, run) {
   }
 }
 try {
+  if (verifyMakeDesignTheme) {
+    await check('published MakeDesign mobile background and brand theme', () => {
+      const { createMakeAiThemeStyle } = require('@qfei-design/make-ai-assistant/react');
+      const stylesheet = fs.readFileSync(
+        require.resolve('@qfei-design/make-ai-assistant/styles.css'), 'utf8',
+      );
+      assert.match(stylesheet, /--make-ai-default-bg\s*:/);
+      // The makeui mobile projection preserves the pre-plan theme.primary fallback of this release.
+      const declarations = stylesheet.replace(/\s+/g, '');
+      assert.ok(declarations.includes(
+        '--make-ai-internal-accent:var(--make-ai-theme-primary,var(--make-ai-internal-fallback-accent));',
+      ), 'the existing theme primary must feed the original background fallback');
+      assert.ok(declarations.includes(
+        '--make-ai-internal-bg:var(--make-ai-theme-bg,var(--make-ai-bg,var(--make-color-bg,color-mix(in srgb,var(--make-ai-internal-accent) 2%,#fcfcff))));'
+          .replace(/\s+/g, ''),
+      ), 'the installed stylesheet must match the preserved host background precedence and tint');
+      const background = 'var(--make-ai-default-bg)';
+      const style = createMakeAiThemeStyle({ primary: '#0969da', onPrimary: '#fff', background });
+      assert.equal(style['--make-ai-theme-bg'], background);
+      assert.equal(style['--make-ai-theme-primary'], '#0969da');
+      assert.equal(style['--make-ai-theme-on-primary'], '#fff');
+      assert.equal(createMakeAiThemeStyle(undefined), undefined);
+    });
+  }
   await check('date selection stays a local calendar date', async () => {
     const view = await mount();
-    await click(group('日期'));
+    await click(pickerTrigger('日期'));
     await click(day('2026年11月16日'));
     assert.equal(view.answers.length, 0);
     assert.equal((await submit(view)).date, '2026-11-16');
   });
   await check('datetime cancel preserves the original value', async () => {
     const view = await mount();
-    await click(group('日期时间'));
+    await click(pickerTrigger('日期时间'));
     await click(day('2026年11月16日'));
     await click(button('取消'));
     assert.equal(view.answers.length, 0);
@@ -277,7 +310,7 @@ try {
     'datetime confirmation preserves local time and seconds',
     async () => {
       const view = await mount();
-      await click(group('日期时间'));
+      await click(pickerTrigger('日期时间'));
       await click(day('2026年11月16日'));
       assert.equal(view.answers.length, 0);
       await click(button('确定'));
@@ -286,15 +319,19 @@ try {
   );
   await check('time seconds can be edited before confirmation', async () => {
     const view = await mount();
-    await click(group('日期时间'));
-    const second = [
+    await click(pickerTrigger('日期时间'));
+    const stepper = [
       ...document.querySelectorAll('[role="dialog"] [role="spinbutton"]'),
     ].find((element) => element.getAttribute('aria-label')?.startsWith('秒'));
-    assert.ok(second, 'missing accessible seconds segment');
+    const second = stepper ??
+      document.querySelector('[role="button"][aria-label="46秒"]');
+    assert.ok(second, 'missing accessible seconds control');
+    const key = stepper ? 'ArrowUp' : 'Enter';
     await act(async () => {
       second.focus();
+      assert.equal(document.activeElement, second);
       second.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true }),
+        new KeyboardEvent('keydown', { key, code: key, bubbles: true }),
       );
     });
     assert.equal(view.answers.length, 0);
@@ -303,9 +340,9 @@ try {
   });
   await check('date range enforces the selected begin boundary', async () => {
     const view = await mount();
-    await click(group('日期范围开始日期'));
+    await click(pickerTrigger('日期范围开始日期'));
     await click(day('2026年11月16日'));
-    await click(group('日期范围结束日期'));
+    await click(pickerTrigger('日期范围结束日期'));
     assert.equal(day('2026年11月15日')?.getAttribute('aria-disabled'), 'true');
     await click(day('2026年11月18日'));
     assert.deepEqual((await submit(view)).range, {

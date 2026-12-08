@@ -169,6 +169,43 @@ The panel defaults to a compact width controlled by
 `--make-app-group-panel-width`. Host CSS may style only the outer overlay and may
 set package CSS variables; it must not fork package internal class structure.
 
+## MakeDesign grouping theme
+
+Use this desktop/tablet integration when the grouping panel is included in the
+project's MakeDesign scope. It was verified with the published
+`@qfei-design/make-app-group@0.1.2`. Check the resolved package's documented
+CSS variables and Portal hooks before applying the adapter. Existing projects
+use their current lockfile and supported interfaces.
+
+The published `0.1.2` `/react` declarations were verified with TypeScript
+`Bundler` resolution. Under `NodeNext`, the package's extensionless declaration
+re-exports can produce `TS2305` for public types such as `RecordGroupPanelProps`.
+Run the host's existing type check with its current `tsconfig` before adopting
+the theme adapter. If it fails for this reason, record the public declaration
+compatibility gap and defer the theme change for that workspace.
+
+Read the [makeui theme assets](../../makeui/assets/public-theme/README.md).
+Import the shared `public-theme/record-tools.css` once with the package
+stylesheet. Call `toGroupTheme` with the shared semantic theme snapshot from the
+active project plan. Append the returned `className` to the public
+`RecordGroupPanel.className` and `dragOverlayClassName`. Use the returned
+`style` on the actual outer overlay content and the host-owned drag Portal
+container, and return that container from `getDragOverlayContainer`. Reuse the
+existing overlay boundary and keep each panel's drag target local to that
+instance. The shared stylesheet applies the published variables where the
+package declares defaults, so the panel and the floating preview consume the
+same scoped values.
+
+For the no-plan case, pass `undefined` to the projection and omit its class
+and style. The panel and preview use the package defaults. Use the same fallback
+when the installed package lacks the required public interface. Keep the host
+design system's own overlay and control theme. The standard phone list still
+hides the desktop grouping surface.
+
+Changing the plan updates only the theme values. Keep the mounted panel,
+controller, `resetKey`, draft and applied group. The package owns drag behavior,
+width and internal states outside the public color variables.
+
 ## Header linkage
 
 A host-owned CanvasTable header grouping action must call the same controller:
