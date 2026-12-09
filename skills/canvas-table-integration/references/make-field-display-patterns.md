@@ -39,7 +39,7 @@ Default structure:
 - route normalized display groups to focused canvas renderers: `text`, `tag`, `user`, `attachment`, `lookup`, and generic fallback
 - keep option, user, department, file, and lookup candidate loading in hooks/data sources; never fetch from a cell renderer
 - when Track B is layered onto this Make display base, pass host-provided candidate sources into table editors. Use `makeui` for candidate UI identity/label rules and `make-app-service` for route implementation; never fetch from a cell renderer
-- keep `showSN` sequence numbers and the hover-revealed row detail entry through `bodyRowHeadSuffixOptions`
+- follow the [row-head action pattern](row-head-action-patterns.md) for sequence numbers and both detail entry paths
 - create or update the CanvasTable after schema/columns are ready and the host has real size; do not wait for `records.length`, `rows.length`, or data totals to become positive. Empty rows still render headers and the configured empty state after `setData([])`
 - keep latest rows in the table host/controller and call `setData(latestRows)` after the CanvasTable instance is created, because backend rows can arrive before `ResizeObserver` or schema readiness finishes creating the instance
 - treat object/entity/schema key as table identity. Switching to another object must reset scroll to the top-left and clear old table interaction state; data refresh within the same object may preserve scroll
@@ -70,7 +70,7 @@ Before constructing `CanvasTableComponent` or rendering a project wrapper around
 3. build `IColumn[]` from schema field type, width, alignment, ellipsis, and renderer kind
 4. prepare a render registry by display group
 5. keep a pure value adapter available to every render callback
-6. pass `showSN` and `bodyRowHeadSuffixOptions` unless explicitly disabled
+6. apply the [row-head action pattern](row-head-action-patterns.md) unless explicitly disabled
 7. create/update the table when schema/columns and host size are ready, not when `records.length` or `rows.length` is positive
 8. after creating the CanvasTable instance, immediately call `setData(latestRows)`; use `setData([])` when rows are empty so headers and empty state render
 9. on object/entity/schema identity change, reset or recreate the canvas-table instance before presenting the new object's table
@@ -246,7 +246,7 @@ Add focused tests before or with implementation:
 - table initialization gates on schema/columns and real host size, not on `records.length`, `rows.length`, or data totals
 - rows arriving before the table instance is ready are applied after creation by calling `setData(latestRows)`
 - empty rows / `setData([])` still render table header plus `emptyStateOptions` / 暂无数据 state
-- Make schema table defaults include `showSN` and `bodyRowHeadSuffixOptions` unless explicitly disabled
+- verify the Make schema table [row-head defaults](row-head-action-patterns.md) unless explicitly disabled
 - object switch resets horizontal and vertical scroll instead of reusing the previous object's scrollLeft/scrollTop
 - overflow tooltips are default behavior, but only appear when text/tag/user/attachment/lookup content is ellipsized, clipped, or hidden behind `+N`; text-bearing overflow must visibly show ellipsis before tooltip
 - number/currency/percent values cover `0`, negative, decimal, pure numeric string, `null`, empty string, non-numeric string, formatted strings, `NaN`, and `Infinity`, and never render `NaN`

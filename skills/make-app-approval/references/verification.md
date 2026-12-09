@@ -170,8 +170,8 @@
 | 场景 | 可观察断言 |
 | --- | --- |
 | 干净安装与构建 | UI/Service 使用兼容正式包和公开入口，CSS 可加载；不依赖本地 tgz/补丁，React 不重复安装 |
-| 审批包 0.2.17 与兼容 Canvas | 核对 UI/Service 实际安装、peer 和锁文件一致；语义主题组合使用 Canvas 1.3.5，旧版非主题组合至少 1.3.2。三终态通过统一适配禁编，明确 0.2.17 原生缺口及旧版相同限制；Service 根入口无 UI 依赖 |
-| 0.2.17 主题能力与边界 | 对照 [公开主题能力](package-and-list.md#主题能力与边界)，核验正式根合同、`/react` Provider／hook、Canvas 1.3.5 及 Portal；无主题仍保留默认，旧包不传新 API。手机仅品牌色并单独接线移动控件 Provider，不改变原布局、控件和字号；真实主题与浏览器结果独立报告 |
+| 审批包 0.2.17 与兼容 Canvas | 核对 UI/Service 实际安装、peer 和锁文件一致；新语义主题组合使用 Canvas 1.3.8，旧版非主题组合至少 1.3.2。三终态通过统一适配禁编，明确 0.2.17 原生缺口及旧版相同限制；Service 根入口无 UI 依赖 |
+| 0.2.17 主题能力与边界 | 对照 [公开主题能力](package-and-list.md#主题能力与边界)，核验正式根合同、`/react` Provider／hook、Canvas 1.3.8 及 Portal；无主题仍保留默认，旧包不传新 API。手机仅品牌色并单独接线移动控件 Provider，不改变原布局、控件和字号；真实主题与浏览器结果独立报告 |
 | 两个页签、长 recordId、同一记录多个任务 | PENDING/COMPLETED、viewType MY；recordId 原字符串精确匹配，taskId 为行 key，不合并任务、不补查 CLOSED |
 | 启用已发起后的三个页签点击链路 | 按 [实例列表验收](initiated-instances.md#页面与验收)，使用真实公共列表、宿主 Tabs 和 provider 在桌面／手机往返点击；选中态、MY 实例／任务查询及筛选随之切换，只显示一个活动面板，重复点击不重复查询。只断言传入三个 tabs 或直接调用 provider 不算通过 |
 | 日期范围及长人员 ID | 最终 Workflow 正文使用空格自然日边界；人员过滤无损 Long 整数，清空省略，不使用姓名 |

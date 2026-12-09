@@ -247,5 +247,5 @@ Fix:
 - require the installed public `clearRowColors(rowKeys)` API and use it to remove command-style colors; never use `setRowColors(rowKeys, undefined)` to clear
 - keep durable, derived state such as dirty-row color in `rowStyleOptions`; use `setRowColors` for temporary imperative feedback so `clearRowColors` can restore the underlying row style
 - if two temporary features must own one row, coordinate them in one host row-color controller instead of allowing independent last-writer cleanup
-- if the resolved package is older than CanvasTable 1.3.1 or its installed public docs lack `clearRowColors` / the precedence guarantee, upgrade to `@qfei-design/canvas-table@^1.3.1` instead of adding CSS overrides, private imports, or host canvas painting
+- if the resolved package is older than CanvasTable 1.3.1 or its installed public docs lack `clearRowColors` / the precedence guarantee, report the missing capability. Follow the [verified installation baseline](../SKILL.md#pre-flight-check) when an upgrade is requested. Keep row-color fixes within documented public APIs
 - test selected and hover states while the business color is active, then call `clearRowColors` and verify restoration to `rowStyleOptions`, selected, hover, or default background as applicable

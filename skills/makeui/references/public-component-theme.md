@@ -4,7 +4,7 @@
 
 本指导用于已明确纳入公共组件主题同步的项目。默认宿主接入仍按 [组件与主题](component-usage.md#完整方案应用与差异记录) 执行，不因选择 MakeDesign 自动改包。
 
-`makeui-public-theme/v1` 归一与适配资产已与正式 `@qfei-design/canvas-table@1.3.5`、`@qfei-design/make-app-approval@0.2.17` 核验。两包的 registry 元数据、tarball SHA512 integrity、公开导出／类型、运行代码和样式均须对应实际安装版本；语义主题常量分别为 `canvas-table/semantic-theme/v1` 与 `make-app-approval/semantic-theme/v1`。包内仍可能残留 unpublished-candidate 等旧文案，不能单凭该文案否定已发布能力，也不能只看版本号或伪造常量跳过门禁。
+`makeui-public-theme/v1` 归一与适配资产已与正式 `@qfei-design/canvas-table@1.3.8`、`@qfei-design/make-app-approval@0.2.17` 核验。两包的 registry 元数据、tarball SHA512 integrity、公开导出／类型、运行代码和样式均须对应实际安装版本；语义主题常量分别为 `canvas-table/semantic-theme/v1` 与 `make-app-approval/semantic-theme/v1`。包内仍可能残留 unpublished-candidate 等旧文案，不能单凭该文案否定已发布能力，也不能只看版本号或伪造常量跳过门禁。
 
 明确进行新主题接入时采用上述正式基线，同一宿主中审批列表与独立 Canvas 使用同一份 Canvas 依赖和主题来源；审批包的宽 peer 范围不代表旧 Canvas 已支持本合同。未要求升级的既有项目保留锁版与原公开 API，缺少语义主题时显式使用旧版兼容路径并记录差异，不传不存在的参数、不覆盖私有 CSS。后续使用候选隔离验收仍须记录源码、构建 integrity 与入口，候选路径不得进入正式依赖。
 
@@ -53,7 +53,7 @@ PC／平板消费选中方案的完整视觉语义，并按字号角色区分页
 | 区域 | 本批接入方式 | 保留边界 |
 | --- | --- | --- |
 | 主 UI 库和宿主表单／详情 | 既有公开主题与 makeui 资产 | 不复制第二套字段行为 |
-| Canvas | 正式 1.3.5 的公开 `ITableStyle` 和原 `updateProps({style})` | 绘制、缓存和 tooltip 由包负责；不重建表格 |
+| Canvas | 正式 1.3.8 的公开 `ITableStyle` 和原 `updateProps({style})` | 绘制、缓存和字段值 tooltip 由包负责；行首详情提示沿用 [CanvasTable 宿主接线](../../canvas-table-integration/references/row-head-action-patterns.md#tooltip-lifetime)。不重建表格 |
 | 审批 | 正式 0.2.17 的语义主题及 `/react` Provider／插槽 | 状态机、授权、提交与字段来源不变 |
 | 手机 | 既有公开颜色接口 | 仅品牌色，原移动显示合同不变 |
 | 筛选 | PC／平板深色高级筛选面板按 [筛选 Skill 的公开配色能力](../../make-app-filter/references/ui-style.md#pc-深色主题) 接入 | 见 [宿主启用条件与存量锁版](component-usage.md#完整方案应用与差异记录)。手机仅同步品牌色 |
@@ -72,7 +72,7 @@ PC 审批列表的内部 Canvas 也使用同一宿主 resolver，由 `toApproval
 ## 交付验证
 
 1. 默认主题、两个不同方案及任意一组颜色／字号／间距值，全部走同一合同和同一套代码；比较实际绘制及计算样式，不只比对象。
-2. 同页双主题、跨入口、独立 Portal 和热更新均正确；未提供主题时与发布基线一致。Canvas 验证文字、网格、表头、汇总、选中／活动、分组、空态和 tooltip。
+2. 同页双主题、跨入口、独立 Portal 和热更新均正确；未提供主题时与发布基线一致。Canvas 验证文字、网格、表头、汇总、选中／活动、分组、空态和 tooltip。使用固定表头或冻结列时，按安装版本核对透明表面下的绘制裁剪，覆盖纵向、横向和双轴滚动。
 3. 保留表格选择、滚动、编辑会话；审批意见、字段值、校验、只读和任务动作不变。更新主题不增加业务请求或提交。
 4. 手机切换方案前后仅品牌色变化，控件、布局、字号、密度、触控和交互保持冻结规范；保留 PC／手机同一业务 Controller。
 5. 实际正式依赖及公开类型通过；旧正式包走原兼容路径，新能力不能因常量缺失被伪造。源码／类型／组件测试、真实浏览器和真实设备验收分开报告；审批三终态禁编与已完成任务只读仍保留各自宿主适配，不能因主题接口发布而删除。

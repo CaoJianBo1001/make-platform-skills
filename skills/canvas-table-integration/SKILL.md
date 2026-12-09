@@ -2,7 +2,7 @@
 name: canvas-table-integration
 description: "Use when integrating `@qfei-design/canvas-table` into an app or page. Covers consumer-side local, virtual, large-data fast-scroll, and grouped tables; public props/methods/events; row-head and header menus; selection, Shift 200 条上限, row colors, drag, fixed columns, summaries, empty states, async row sync, canvas interactions, cell editing, and Make schema field display. Make record lists use make-app-actions for the default selectable record-action workflow. Use make-app-sort for record sorting and header sort controllers. Route Make record-list grouping behavior, Preset, groupFilter, and leaf pagination to make-app-group. Route Service-side AbortSignal propagation to make-app-service. Only supports `@qfei-design/canvas-table`, not UI-library tables. Does not own Make DSL (use makedsl), page layout (use makeui), or table-library maintenance. Read package AI docs, choose Track A or C, layer Track B for editing, and use public APIs only."
 metadata:
-  version: 0.1.31
+  version: 0.1.33
 ---
 
 # canvas-table-integration
@@ -15,7 +15,7 @@ Number／Currency／Percent 的展示必须优先消费各自数值元数据，�
 
 相关前端展示交接以 makeui 0.4.104 为配套基线，核对当前安装是否包含日期、数值合同及对应验收工具。需要补齐时，沿用同一通道和安装范围。资源缺失时仅暂停依赖它的交接并指出缺少的 makeui 文件。非 Make 表格不要求为此安装 UI Skill 或更改角色。
 
-明确纳入 Canvas 主题同步时，读取 [公共组件语义主题](../makeui/references/public-component-theme.md)，由宿主唯一适配层将固定方案转为公开 `ITableStyle`，沿原 `updateProps({style})` 更新，不销毁表格或按风格 ID 写分支。已核验正式 `@qfei-design/canvas-table@1.3.5` 的语义主题字段和 `CANVAS_TABLE_THEME_CONTRACT`；新主题接入使用此基线，旧项目未要求升级时保留锁版与原兼容路径。保留旧接口默认外观、业务行色优先级、选择／滚动／编辑，未解析 CSS 颜色须在宿主边界求值；不以普通 CSS 覆盖 Canvas 绘制，也不把 PC 表格布局带入手机。
+明确纳入 Canvas 主题同步时，读取 [公共组件语义主题](../makeui/references/public-component-theme.md)，由宿主唯一适配层将固定方案转为公开 `ITableStyle`，沿原 `updateProps({style})` 更新，不销毁表格或按风格 ID 写分支。已核验正式 `@qfei-design/canvas-table@1.3.8` 的语义主题字段和 `CANVAS_TABLE_THEME_CONTRACT`；新主题接入使用此基线，旧项目未要求升级时保留锁版与原兼容路径。保留旧接口默认外观、业务行色优先级、选择／滚动／编辑，未解析 CSS 颜色须在宿主边界求值；不以普通 CSS 覆盖 Canvas 绘制，也不把 PC 表格布局带入手机。
 
 明确启用业务草稿的项目，列表可按权限展示保存状态，但该业务管理字段不可进入单元格编辑；普通单元格提交保持记录原状态，使用原单元格/字段接口，不复用会改变保存状态的整单保存。参见 [业务草稿合同](../make-app-service/references/business-record-drafts.md)，未要求草稿时不新增字段或限制。
 
@@ -34,15 +34,15 @@ Hard Track B rule: every CanvasTable cell edit / 单元格编辑 implementation 
 ## Quick start
 
 1. Confirm this is a consumer-side table integration, not table-library maintenance.
-2. Check package installation and read the package AI docs in the required order below. Integrations that combine business row colors with selection or hover require the published `@qfei-design/canvas-table@^1.3.1` contract.
+2. Check the installed `@qfei-design/canvas-table` version and read its package AI docs in the required order below. Use the [verified installation baseline](#pre-flight-check) for new integrations or requested CanvasTable upgrades. Integrations that combine business row colors with selection or hover require the published `@qfei-design/canvas-table@^1.3.1` contract.
 3. Choose base Track A or Track C. Add Track B as an editing enhancement when required; for editable Make schema tables use Track C plus Track B.
 4. For Make schema tables, load and normalize schema fields before initializing the table; build `IColumn[]` plus renderers from the normalized field types, schema `field.properties`, and the shared field type registry. Desktop/tablet field headers also get the default Lucide type icon through the public `prefixRender` API; use [makeui's field-type icon contract](../makeui/references/field-type-icons.md) for the exact mapping.
 5. Read only the base-track references and, when editing is in scope, the Track B references from the topic map.
 6. Start from the package recipe/example when available, then adapt with the smallest project-local diff.
-7. Enable table row defaults unless the user explicitly opts out: `showSN` sequence numbers plus a hover-revealed open-detail action through `bodyRowHeadSuffixOptions`.
+7. Enable table row defaults unless the user explicitly opts out: `showSN` sequence numbers and the [row-head detail action](references/row-head-action-patterns.md) through `bodyRowHeadSuffixOptions`, with the corresponding keyboard entry.
 8. For every writable Make record list, enable multiple selection and route the default edit/delete/batch-edit action workflow to `make-app-actions`. Only an explicitly read-only list opts out.
 9. CanvasTable 1.3.1 publishes the business-row-color contract: explicit `setRowColors` / `rowStyleOptions` colors remain visible above selection and hover, and `clearRowColors` restores the underlying row style or built-in background. Resolve `^1.3.1` before using that path; do not repair an older package's rendering order with host CSS or private imports.
-10. For Make schema tables, apply the platform field-renderer defaults, including [compact Tag width](references/make-field-display-patterns.md#compact-tag-width) for select and department values. Text-bearing overflow must show ellipsis. A tooltip is enabled by default only for ellipsized overflow or hidden `+N` content.
+10. For Make schema tables, apply the platform field-renderer defaults, including [compact Tag width](references/make-field-display-patterns.md#compact-tag-width) for select and department values. Text-bearing overflow must show ellipsis. A field-value tooltip is enabled by default only for ellipsized overflow or hidden `+N` content.
 11. When the object/entity/schema key changes, reset table interaction state and scroll position. Do not carry the previous object's horizontal or vertical scroll into the next object.
 12. Keep table initialization independent of row count: create the table after container size plus schema/columns are ready, then apply the latest rows with `setData(latestRows)` in local mode. In virtual mode, select the page-only or identity-aware callback from the installed public docs and preserve its page/request contract. Empty rows remain valid and must still render headers and the empty state.
 13. For large-data, fast-scroll, or scrollbar-drag virtual loading, follow `references/virtual-table-patterns.md`; installed-contract selection, request identity, bounded scheduling, stale-request cancellation, pending-page release, atomic total/page writes, and cache limits are delivery requirements for that path.
@@ -66,19 +66,21 @@ Hard Track B rule: every CanvasTable cell edit / 单元格编辑 implementation 
 
 ## Pre-flight check
 
+Use the verified `@qfei-design/canvas-table@1.3.8` release for new installs and requested CanvasTable upgrades. Keep a compatible existing lock when an upgrade is outside the task. Read the public docs from the version that is actually installed.
+
 Before editing code:
 
 1. Confirm `@qfei-design/canvas-table` is installed in the current project.
 2. If there is no `package.json`, stop and tell the user the current directory is not an npm package.
 3. If the package is missing, detect the package manager from the lockfile and install it before continuing:
    - `pnpm-lock.yaml`:
-     - Make App: for a new App or explicit runtime migration, verify the `make-app-runtime` baseline `"packageManager": "pnpm@10.20.0"`, Node.js `22.20.0`, and Corepack `0.34.0`, then run `corepack pnpm add @qfei-design/canvas-table`. For an existing Make App, preserve its declared runtime and use Corepack to resolve that declared pnpm version; do not migrate the runtime merely to add CanvasTable.
-     - non-Make pnpm project: run `pnpm add @qfei-design/canvas-table` and preserve the project's existing package-manager workflow; do not introduce Corepack solely for this integration.
-   - `yarn.lock` -> `yarn add @qfei-design/canvas-table`
-   - `package-lock.json` -> `npm install @qfei-design/canvas-table`
+     - Make App: for a new App or explicit runtime migration, verify the `make-app-runtime` baseline `"packageManager": "pnpm@10.20.0"`, Node.js `22.20.0`, and Corepack `0.34.0`, then run `corepack pnpm add @qfei-design/canvas-table@1.3.8 --save-exact`. For an existing Make App, preserve its declared runtime and use Corepack to resolve that declared pnpm version; do not migrate the runtime merely to add CanvasTable.
+     - non-Make pnpm project: run `pnpm add @qfei-design/canvas-table@1.3.8 --save-exact` and preserve the project's existing package-manager workflow; do not introduce Corepack solely for this integration.
+   - `yarn.lock` -> `yarn add @qfei-design/canvas-table@1.3.8 --exact`
+   - `package-lock.json` -> `npm install @qfei-design/canvas-table@1.3.8 --save-exact`
 4. If no lockfile exists:
-   - Make App: a new App or explicit runtime migration must first establish the `make-app-runtime` baseline, then run `corepack pnpm add @qfei-design/canvas-table`. For an existing Make App with no lockfile, stop and hand the package-manager, workspace and CI/install workflow reconciliation to `make-app-runtime`; do not assume pnpm, generate a lockfile, or migrate the runtime merely to add CanvasTable.
-   - non-Make project: default to `npm install @qfei-design/canvas-table`.
+   - Make App: a new App or explicit runtime migration must first establish the `make-app-runtime` baseline, then run `corepack pnpm add @qfei-design/canvas-table@1.3.8 --save-exact`. For an existing Make App with no lockfile, stop and hand the package-manager, workspace and CI/install workflow reconciliation to `make-app-runtime`; do not assume pnpm, generate a lockfile, or migrate the runtime merely to add CanvasTable.
+   - non-Make project: default to `npm install @qfei-design/canvas-table@1.3.8 --save-exact`.
 5. If install fails, stop and report the command and error.
 
 Use `@qfei-design/canvas-table` consistently. If an existing codebase uses a different package name, stop and ask before changing the consumer app dependency.

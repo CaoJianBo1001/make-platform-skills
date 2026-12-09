@@ -3,13 +3,11 @@
 ## Pre-flight
 
 Locate the host UI package and lockfile. Identify its component library before
-choosing a UI adapter, and inspect package `engines` plus peer dependencies. For
-a Make CanvasTable record list, ensure both packages are installed:
-
-```text
-@qfei-design/make-app-actions@^0.3.1
-@qfei-design/canvas-table@^1.3.1
-```
+choosing a UI adapter, and inspect package `engines` plus peer dependencies.
+For a desktop/tablet Make CanvasTable record list, install
+`@qfei-design/make-app-actions@^0.3.1`. If CanvasTable needs to be installed or
+the user requests an upgrade, follow the [CanvasTable installation baseline](../../canvas-table-integration/SKILL.md#pre-flight-check).
+Check an existing CanvasTable lock against the compatibility range below.
 
 Use the host package manager. Do not change package managers or create a second
 lockfile.
