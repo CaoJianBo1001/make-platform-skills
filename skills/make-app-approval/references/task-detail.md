@@ -105,7 +105,7 @@ URL 只读值按 [跨端链接字段](../../makeui/references/url-field-display.
 
 | 容器 | 成功回调的责任 |
 | --- | --- |
-| 原列表的抽屉／普通任务路由 | 沿用宿主既有关闭详情／返回列表行为，刷新列表及相关业务记录；仅关闭或返回而未办理成功时不因此刷新 |
+| 站内列表详情 | 沿用宿主关闭详情／返回列表的行为，刷新列表及相关业务记录。仅关闭或返回而未办理成功时保留列表状态，不因此刷新 |
 | BPM 独立任务页 | 保留当前任务地址，重读最新详情与历史；不挂载审批列表、不跳回列表，具体布局与退出能力见 [独立页面合同](standalone-pages.md) |
 
 明确成功后，后续刷新失败应提示“办理成功，刷新未完成”，保留已成功结果和旧动作失效状态，不能重办同一动作。独立页可重试读取详情及历史；重读成功后按最新任务状态、字段授权与 actions 展示，不恢复已成功的旧动作，也不为刷新再次提交。
@@ -118,11 +118,13 @@ URL 只读值按 [跨端链接字段](../../makeui/references/url-field-display.
 
 ## 容器与历史
 
+按 [详情入口与宿主容器](package-and-list.md#详情入口与宿主容器) 决定打开方式。下列全屏、标题和关闭按钮的位置规则适用于宿主 Drawer，其他容器沿用宿主对应布局。
+
 标题与紧随其后的状态 Tag 整体放在宿主左侧全屏控件之后。按 [流程状态标题合同](status-display.md#展示合同) 决定复用 `slots.title`，或在 detail 存在时通过公开 `slots.detail.processStatus` 生成宿主标题组；包文案不符时不得强制沿用旧标题。无 detail 的加载/失败态保留原 title，替换前后保留原标题语义及字号、字重，不拆出 Tag 放到右侧，也不额外生成第二个。
 
-actions 整体放在右侧操作组、宿主唯一的关闭 X 左侧，保留包提供的动作顺序和授权；不把状态 Tag 混入操作组。按 [审批头部布局](../../makeui/references/drawer-layout.md#approval-header-placement) 处理对齐、长标题及全屏。content 包含申请信息、history、意见，footer 当前为空，不另造固定办理底栏或二次确认区。提供宿主 TextArea 的 id/required/maxLength/受控回调，保留包的字段标红和意见聚焦。
+Drawer 的 actions 整体放在右侧操作组、宿主唯一的关闭 X 左侧。按 [审批头部布局](../../makeui/references/drawer-layout.md#approval-header-placement) 处理对齐、长标题及全屏，支持遮罩关闭，宽度遵守宿主或 `makeui`。加载和失败沿用选定容器。
 
-桌面/平板使用宿主 Drawer，支持全屏与遮罩关闭，加载/失败沿用同一容器；宽度遵守宿主或 `makeui`，不写死某示例项目比例。字段通过 fullWidth 和 renderFieldLabel 公开插槽处理整行及类型图标，优先使用包默认紧凑模板和宿主控件无边框模式，避免复制包 CSS。历史插槽使用 [历史合同](history.md)，不参与必填校验或授权判断。
+各容器保留包提供的动作顺序和授权，状态 Tag 紧随标题。`content` 包含申请信息、`history` 和意见，`footer` 当前为空，桌面沿用原操作区及确认流程。提供宿主 TextArea 的 id/required/maxLength/受控回调，保留包的字段标红和意见聚焦。字段通过 fullWidth 和 renderFieldLabel 公开插槽处理整行及类型图标，优先使用包默认紧凑模板和宿主控件无边框模式，避免复制包 CSS。历史插槽使用 [历史合同](history.md)，不参与必填校验或授权判断。
 
 ## 手机任务详情
 

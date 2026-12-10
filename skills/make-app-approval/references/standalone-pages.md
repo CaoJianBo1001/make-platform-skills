@@ -1,6 +1,6 @@
 # BPM 独立新建与任务页
 
-适用于需要从飞书三方审批或其他业务深链直接进入填单、任务详情或已确认的实例详情的 Make App。已有对象抽屉及“我的审批”入口继续复用；不实现飞书配置、通知中心、Bot 或流程引擎。实例接入另读 [已发起与实例详情](initiated-instances.md)，核对实际包能力及接口合同。
+适用于从飞书三方审批等外链直接进入，或用户明确要求独立打开的填单、任务详情和已确认的实例详情。App 内「我的审批」点击按 [详情入口与宿主容器](package-and-list.md#详情入口与宿主容器) 接线。飞书配置、通知中心、Bot 和流程引擎仍由相应外部系统负责。实例接入另读 [已发起与实例详情](initiated-instances.md)，核对实际包能力及接口合同。
 
 新 App 按 [默认生成规则](generation-rules.md) 接入审批能力时同步准备适用的独立入口，运行时依据真实 BPM 配置及权限决定能否使用。只有任务处理能力的 App 不增加业务新建功能；存量 App 按当前确认范围迁移。
 
@@ -27,8 +27,8 @@ App 不生成一份自己的 Console、流程设计器或飞书管理配置，�
 | --- | --- | --- |
 | 原有对象新建 | `/objects/:entityKey/new` | 保留宿主原有抽屉／手机任务页 |
 | BPM 新建 | `/bpm/objects/:entityKey/new` | 无业务导航和列表的独立表单页 |
-| 当前或历史任务 | `/bpm/tasks/:processInstanceId/:taskId` | 无审批列表的独立任务详情页 |
-| 流程实例详情 | `/bpm/instances/:processInstanceId` | 无业务菜单及列表的独立只读详情页 |
+| 独立任务详情（当前或历史） | `/bpm/tasks/:processInstanceId/:taskId` | 无审批列表的独立任务详情页 |
+| 独立实例详情 | `/bpm/instances/:processInstanceId` | 无业务菜单及列表的独立只读详情页 |
 
 表中原对象 `/new` 是已有入口的示例。存量 App 没有该地址时保留其原有入口，不为 BPM 迁移额外改造普通导航和路由；标准 BPM 路径仍按表提供。
 
