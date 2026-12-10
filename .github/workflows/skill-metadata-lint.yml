@@ -66,7 +66,7 @@ jobs:
             node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
 
-      - name: Check record Drawer scrolling and identity text in Chromium
+      - name: Check representative-page layout and record Drawer behavior in Chromium
         run: |
           npm exec --yes --ignore-scripts \
             --package=esbuild@0.28.2 --package=playwright@1.62.1 \
@@ -75,6 +75,7 @@ jobs:
             makeui_browser_dependencies="$(dirname "$(dirname "$(command -v playwright)")")"
             playwright install --with-deps chromium
             node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node scripts/test-makeui-representative-page-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
           '
 
       - name: Build and run pinned MakeDesign illustration with Vite 5 and 8

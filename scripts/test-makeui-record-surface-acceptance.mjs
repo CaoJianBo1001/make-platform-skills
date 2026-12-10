@@ -4,7 +4,7 @@ import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
@@ -417,6 +417,44 @@ test('a fully copied script/declaration is portable and has no React, DOM global
     assert.equal(independent.assertRecordDetailPresentation(fixture().input).actualWidth, 1100);
     assert.doesNotMatch(await readFile(filename, 'utf8'), /^import\s/m);
   } finally { await rm(copy, { recursive: true, force: true }); }
+});
+
+test('following the documented file list upgrades both browser checks together in an existing host', async (t) => {
+  const host = await mkdtemp(join(tmpdir(), 'makeui existing browser host 中文 '));
+  t.after(() => rm(host, { recursive: true, force: true }));
+  const representative = 'representative-page-browser-acceptance.mjs';
+  const checks = [browserFilename, representative];
+
+  // Model an existing host retaining the old shared module's public exports.
+  const legacy = `export { assertRecordDetailPresentation, findRecordSurfaceRoot, getRecordRenderedAncestry, getRecordViewportSize, isRecordElementVisible } from ${JSON.stringify(pathToFileURL(filename).href)};\n`;
+  await writeFile(join(host, basename(filename)), legacy);
+  await writeFile(join(host, basename(declaration)), legacy);
+  const load = (check) => spawnSync(process.execPath, ['--input-type=module', '--eval', 'await import(process.argv[1])', `./${check}`], {
+    cwd: host, encoding: 'utf8',
+  });
+  for (const check of checks) {
+    await cp(join(browserAssets, check), join(host, check));
+    const result = load(check);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /does not provide an export named/);
+  }
+
+  const guideDir = join(skill, 'references');
+  const guide = await readFile(join(guideDir, 'representative-page-acceptance.md'), 'utf8');
+  const upgrade = /(?:^|\n)## 验收模块配套升级\n([\s\S]*?)(?=\n## |$)/.exec(guide)?.[1] ?? '';
+  const linkedFiles = [...upgrade.matchAll(/\]\((\.\.\/[^)]+\.(?:d\.mts|mjs))\)/g)].map(match => resolve(guideDir, match[1]));
+  const expectedFiles = [filename, declaration, ...checks.flatMap(check => [
+    join(browserAssets, check), join(browserAssets, check.replace(/\.mjs$/, '.d.mts')),
+  ])];
+  assert.deepEqual(linkedFiles.toSorted(), expectedFiles.toSorted());
+  for (const source of linkedFiles) await cp(source, join(host, basename(source)));
+  for (const source of linkedFiles) {
+    assert.equal(await readFile(join(host, basename(source)), 'utf8'), await readFile(source, 'utf8'));
+  }
+  for (const check of checks) {
+    const result = load(check);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+  }
 });
 
 test('the copied browser checks reject offscreen content and wait for the actual panel to settle', async (t) => {

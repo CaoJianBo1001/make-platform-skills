@@ -2,6 +2,8 @@ import {
   assertRecordDetailPresentation, findRecordSurfaceRoot, getRecordRenderedAncestry, getRecordViewportSize, isRecordElementVisible,
 } from './record-surface-acceptance.mjs';
 
+export { readRecordIdentityText } from './record-surface-acceptance.mjs';
+
 function assert(condition, message) {
   if (!condition) throw new Error(`[record-detail-browser] ${message}`);
 }
@@ -10,66 +12,6 @@ function ownerView(element) {
   const view = element?.ownerDocument?.defaultView;
   assert(view && element instanceof view.Element && element.isConnected, '需使用已挂载的真实浏览器节点');
   return view;
-}
-
-function hasZeroColorAlpha(value) {
-  const color = value?.trim().toLowerCase() ?? '';
-  if (color === 'transparent') return true;
-  const alpha = /^rgba?\([^,()]+,[^,()]+,[^,()]+,([^,()]+)\)$/.exec(color)?.[1]
-    ?? /^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([^()/]+\/([^()/]+)\)$/.exec(color)?.[1];
-  if (alpha === undefined) return false;
-  const channel = alpha.trim();
-  return channel === 'none' || /^[+-]?(?:0+(?:\.0*)?|\.0+)(?:e[+-]?\d+)?%?$/.test(channel);
-}
-
-function mayPaintTextShadow(value) {
-  if (!value || value === 'none') return false;
-  // Computed shadow colors can contain commas. Unknown color formats may still paint.
-  return value.split(/,(?![^()]*\))/).some(layer => {
-    const color = /(?:^|\s)(transparent|[a-z]+\([^()]*\))(?=\s|$)/i.exec(layer)?.[1];
-    return !hasZeroColorAlpha(color);
-  });
-}
-
-function usesTextBackground(style) {
-  return [style.backgroundClip, style.getPropertyValue('-webkit-background-clip')]
-    .some(value => value?.split(',').some(clip => clip.trim() === 'text'))
-    && (Boolean(style.backgroundImage && style.backgroundImage !== 'none')
-      || Boolean(style.backgroundColor && !hasZeroColorAlpha(style.backgroundColor)));
-}
-
-function hasInvisibleGlyphFill(element, style, view) {
-  const fill = style.getPropertyValue('-webkit-text-fill-color');
-  if (!hasZeroColorAlpha(!fill || fill.toLowerCase() === 'currentcolor' ? style.color : fill)) return false;
-
-  // A shadow, stroke or text-clipped background can still paint transparent glyphs.
-  if (mayPaintTextShadow(style.textShadow)) return false;
-  const stroke = style.getPropertyValue('-webkit-text-stroke-color');
-  const strokeWidth = parseFloat(style.getPropertyValue('-webkit-text-stroke-width'));
-  if (strokeWidth > 0 && !hasZeroColorAlpha(stroke.toLowerCase() === 'currentcolor' ? style.color : stroke)) return false;
-  return !getRecordRenderedAncestry(element)?.some(ancestor =>
-    usesTextBackground(ancestor === element ? style : view.getComputedStyle(ancestor)),
-  );
-}
-
-/** 读取身份节点的原生渲染文字。要求参与身份校验的非空文字盒通过基本可见性检查。 */
-export function readRecordIdentityText(element) {
-  const view = ownerView(element);
-  assert(element instanceof view.HTMLElement && isRecordElementVisible(element), '需定位可见的记录身份 HTML 节点');
-  const { ownerDocument } = element;
-  const fragments = ownerDocument.createNodeIterator(element, view.NodeFilter.SHOW_TEXT);
-  const range = ownerDocument.createRange();
-  for (let fragment = fragments.nextNode(); fragment; fragment = fragments.nextNode()) {
-    const parent = fragment.assignedSlot ?? fragment.parentElement;
-    if (!parent || !fragment.data.trim()) continue;
-    const style = view.getComputedStyle(parent);
-    if (style.visibility !== 'visible') continue;
-    const invisibleGlyph = parent instanceof view.HTMLElement && hasInvisibleGlyphFill(parent, style, view);
-    if (!invisibleGlyph && isRecordElementVisible(parent)) continue;
-    range.selectNodeContents(fragment);
-    assert(range.getClientRects().length === 0, '记录身份文字存在不可见内容，请独立定位实际可见的身份文字');
-  }
-  return element.innerText.replace(/\s+/g, ' ').trim();
 }
 
 const dialogSelector = 'dialog, [role="dialog"]';

@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MakeUI 代表页浏览器验收</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #263140; background: #f3f5f7; }
+  .workspace {
+    display: grid; gap: var(--section-gap); padding: var(--gutter);
+    border: 2px solid #d4dbe3; min-width: 0; background: #fff;
+  }
+  h1 { margin: 0; font-size: 1.4rem; }
+  .tools { position: relative; display: flex; align-items: center; gap: .75rem; }
+  button { font: inherit; padding: .4em .7em; border: 1px solid #637183; border-radius: .3em; background: #fff; color: inherit; }
+  .result, #result-boundary { min-width: 0; }
+  .table-scroll { overflow: auto; }
+  table { border-collapse: collapse; width: 125%; min-width: 75rem; text-align: left; }
+  td, th { border-bottom: 1px solid #d4dbe3; padding: .6rem; }
+  .fields { display: grid; gap: .75em; }
+  .fields div { display: grid; grid-template-columns: 6em minmax(0, 1fr); gap: .5em; }
+  .fields dd { margin: 0; overflow-wrap: anywhere; }
+  .status-slot { display: grid; place-items: center; min-height: 9rem; padding: .5em; background: #f1f2f5; }
+  .status-content { margin: 0; }
+  .blocker { position: absolute; inset: 0; background: #c3c9d5; }
+  #report-page { padding: 1rem; }
+  #case-report { padding-inline-start: 1.35em; }
+  li[data-outcome="fail"] { color: #ac211f; }
+  .fixture-frame { position: fixed; inset: 0 auto auto 0; max-width: 100vw; border: 0; }
+  .fixture-shield { position: fixed; inset: 0; }
+</style>
+<main id="report-page">
+  <h1>MakeUI 代表页浏览器验收</h1>
+  <ul id="case-report" aria-label="测试结果"></ul>
+  <p><a href="?case=wide-filled">打开正常页面验证主要操作</a></p>
+  <p>
+    <a href="?case=masked-wrong-detail">打开遮罩下先显示 B、最终打开 C 的记录</a>
+    <a href="?case=masked-correct-detail">打开遮罩结束后确认 B 的记录</a>
+  </p>
+  <p>
+    <a href="?case=correct-detail">打开目标记录</a>
+    <a href="?case=stale-detail">打开无响应的记录</a>
+    <a href="?case=wrong-detail">打开身份错误的记录</a>
+    <a href="?case=wrong-detail-with-related-target">打开关联项同号的错误记录</a>
+    <a href="?case=hidden-target-detail">打开仅挂载透明详情的记录</a>
+    <a href="?case=clipped-target-identity">打开主编号文字被裁切的错误记录</a>
+    <a href="?case=partially-clipped-target-identity">打开主编号仅露前缀的错误记录</a>
+    <a href="?case=zero-font-target-identity">打开主编号含零字号文字的错误记录</a>
+    <a href="?case=visible-split-target-identity">打开主编号分段显示的目标记录</a>
+  </p>
+</main>
+<script type="module">
+  import { assertRepresentativePageLayout, readRepresentativeRecordIdentity } from './test-utils/representative-page-browser-acceptance.mjs';
+
+  // 两种项目假定方案。宽度与间距是夹具输入，与验收器无关。
+  const wide = { width: 980, gutter: 29, gap: 21, title: '资产登记' };
+  const narrow = { width: 560, gutter: 13, gap: 11, title: '文档目录' };
+  const cases = [
+    { id: 'wide-filled', profile: wide, state: 'filled' },
+    { id: 'narrow-filled', profile: narrow, state: 'filled' },
+    { id: 'narrow-empty', profile: narrow, state: 'empty' },
+    { id: 'narrow-loading', profile: narrow, state: 'loading' },
+    { id: 'misalignment', profile: wide, state: 'filled', expected: /正文共边.*对齐|对齐.*正文共边/ },
+    { id: 'double-inset', profile: narrow, state: 'filled', expected: /页面间距.*内边距|内边距.*页面间距/ },
+    { id: 'off-center', profile: narrow, state: 'loading', expected: /等待反馈.*居中|居中.*等待反馈/ },
+    { id: 'covered-action', profile: wide, state: 'filled', expected: /主操作.*点击|点击.*主操作/ },
+    { id: 'clipped-action', profile: narrow, state: 'filled', expected: /主操作.*点击|点击.*主操作/ },
+    { id: 'page-overflow', profile: narrow, state: 'filled', expected: /横向溢出/ },
+    { id: 'declared-page-scroll', profile: narrow, state: 'filled' },
+    { id: 'hidden-alignment', profile: narrow, state: 'filled', expected: /正文共边/ },
+    { id: 'clipped-alignment', profile: narrow, state: 'filled', expected: /正文共边.*可见/ },
+    { id: 'clipped-inset', profile: narrow, state: 'filled', expected: /页面间距.*可见/ },
+    { id: 'clipped-alignment-edge', profile: narrow, state: 'filled', expected: /正文共边.*(?:可见|裁切)/ },
+    { id: 'clipped-inset-edge', profile: narrow, state: 'filled', expected: /页面间距.*(?:可见|裁切)/ },
+    { id: 'clipped-inset-container-edge', profile: narrow, state: 'filled', expected: /页面间距容器.*裁切/ },
+    { id: 'visible-measured-edge', profile: narrow, state: 'filled' },
+    { id: 'scrolled-alignment', profile: narrow, state: 'filled' },
+    { id: 'visible-area-center', profile: narrow, state: 'loading' },
+    { id: 'unclipped-box-center', profile: narrow, state: 'loading', expected: /等待反馈/ },
+    { id: 'absolute-feedback-bypasses-static-clip', profile: narrow, state: 'loading' },
+    { id: 'clipped-owner', profile: wide, state: 'filled', expected: /横向溢出|承载/ },
+    { id: 'overflow-clip-margin', profile: narrow, state: 'filled' },
+    { id: 'beyond-overflow-clip-margin', profile: narrow, state: 'filled', expected: /代表页.*横向溢出/ },
+    { id: 'overflow-hidden-ignores-clip-margin', profile: narrow, state: 'filled', clipStyle: { overflow: 'hidden' }, expected: /代表页.*横向溢出/ },
+    { id: 'paint-containment-clip-margin', profile: narrow, state: 'filled', clipStyle: { contain: 'paint', overflow: 'visible' } },
+    { id: 'paint-containment-scrollport', profile: narrow, state: 'filled', clipStyle: { contain: 'paint', overflow: 'auto' }, expected: /代表页.*横向溢出/ },
+    { id: 'escaped-result-slot', profile: narrow, state: 'loading', expected: /等待反馈.*边界|等待反馈.*承载/ },
+    { id: 'feedback-wrapper-at-edge', profile: narrow, state: 'loading', expected: /等待反馈.*居中/ },
+    { id: 'feedback-wrapper-without-text', profile: narrow, state: 'loading', expected: /等待反馈.*(?:文字|文案|内容)/ },
+    { id: 'inline-overflow-feedback', profile: narrow, state: 'loading' },
+    { id: 'transparent-feedback-color', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent', expected: /等待反馈.*实际可见.*文字/ },
+    { id: 'transparent-feedback-fill', profile: narrow, state: 'loading', feedbackStyle: 'color:teal;-webkit-text-fill-color:transparent', expected: /等待反馈.*实际可见.*文字/ },
+    { id: 'visible-feedback-stroke', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent;-webkit-text-stroke:1px teal' },
+    { id: 'visible-feedback-shadow', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent;text-shadow:0 0 1px teal' },
+    { id: 'visible-feedback-gradient', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent;background:linear-gradient(90deg, teal, blue);background-clip:text' },
+    { id: 'asymmetric-content-center', profile: narrow, state: 'loading' },
+    { id: 'asymmetric-padding-center', profile: narrow, state: 'loading' },
+    { id: 'covered-frame-action', profile: narrow, state: 'filled', expected: /主操作.*(?:点击|遮挡)/ },
+    { id: 'frame-host-clips-page', profile: narrow, state: 'filled', expected: /代表页.*(?:承载区|横向溢出)/ },
+    { id: 'bordered-frame-page', profile: narrow, state: 'filled' },
+  ];
+  const actionCases = [
+    'correct-detail', 'stale-detail', 'wrong-detail', 'wrong-detail-with-related-target', 'hidden-target-detail',
+    'clipped-target-identity', 'partially-clipped-target-identity',
+    'zero-font-target-identity', 'visible-split-target-identity',
+  ].map(id => ({ id, profile: narrow, state: 'filled' }));
+
+  const get = id => document.getElementById(id);
+  function finish(error, expected) {
+    const message = error?.message ?? '';
+    const passed = expected ? expected.test(message) : !error;
+    const result = document.createElement('p');
+    result.id = 'fixture-result';
+    result.dataset.outcome = passed ? 'pass' : 'fail';
+    result.textContent = [
+      passed ? '通过' : '失败',
+      message || (expected ? '未检出预期问题' : '实际几何符合夹具期望'),
+    ].join(' · ');
+    document.body.append(result);
+  }
+
+  function render(caseInfo) {
+    const { id, profile, state, expected, feedbackStyle = '', clipStyle } = caseInfo;
+    get('report-page').remove();
+    // 仅用于隔离夹具的静态内容。
+    const root = document.createElement('main');
+    root.className = 'workspace';
+    root.innerHTML = `
+      <h1 id="title"></h1>
+      <div id="tools" class="tools"><button id="add" type="button"><span>添加记录</span></button><span id="action-outcome" role="status"></span></div>
+      <div id="result-boundary"><section id="result" class="result" aria-label="当前内容"></section></div>`;
+    root.style.setProperty('--gutter', `${profile.gutter}px`);
+    root.style.setProperty('--section-gap', `${profile.gap}px`);
+    document.body.prepend(root);
+    get('title').textContent = profile.title;
+    const tools = get('tools');
+    const title = get('title');
+    const result = get('result');
+    const action = get('add');
+    action.addEventListener('click', () => { get('action-outcome').textContent = '已添加记录'; });
+    let owner;
+    let insetContainer = root;
+    let box = 'padding';
+    let measureAction = true;
+
+    if (state === 'filled') {
+      result.innerHTML = profile === wide ? `<div id="table-scroll" class="table-scroll" aria-label="记录表格滚动区">
+        <table><thead><tr><th>名称</th><th>归属</th><th>备注</th></tr></thead>
+        <tbody><tr><td>办公设备</td><td>行政</td><td>需在后续盘点核验交接人和资产编号。</td></tr></tbody></table>
+      </div>` : `<dl class="fields">
+        <div><dt>名称</dt><dd>文档使用说明和维护指南</dd></div>
+        <div><dt>索引</dt><dd>operations-reference-content-lookup-index-available-to-warehouse-team</dd></div>
+      </dl>`;
+    } else {
+      result.classList.add('status-slot');
+      const status = document.createElement('p');
+      status.id = 'feedback';
+      status.className = 'status-content';
+      status.style.cssText = feedbackStyle;
+      status.textContent = state === 'empty' ? '暂时没有记录' : '正在读取记录';
+      result.append(status);
+    }
+
+    switch (id) {
+      case 'clipped-owner': {
+        owner = document.createElement('div');
+        Object.assign(owner.style, { width: '300px', overflow: 'hidden' });
+        root.before(owner);
+        owner.append(root);
+        root.style.width = '640px';
+        break;
+      }
+      case 'overflow-clip-margin':
+      case 'beyond-overflow-clip-margin':
+      case 'overflow-hidden-ignores-clip-margin':
+      case 'paint-containment-clip-margin':
+      case 'paint-containment-scrollport': {
+        const clip = document.createElement('div');
+        Object.assign(clip.style, {
+          width: '300px',
+          overflow: 'clip',
+          overflowClipMargin: '24px',
+        }, clipStyle);
+        root.before(clip);
+        clip.append(root);
+        root.style.width = id === 'beyond-overflow-clip-margin' ? '330px' : '320px';
+        break;
+      }
+      case 'narrow-loading': {
+        const feedback = get('feedback');
+        Object.assign(feedback.style, { display: 'flex', alignItems: 'center', gap: '8px' });
+        feedback.innerHTML = '<span id="indicator" aria-hidden="true">●</span><span id="feedback-label">正在读取记录</span>';
+        break;
+      }
+      case 'escaped-result-slot':
+        get('result-boundary').style.height = '146px';
+        Object.assign(result.style, { position: 'fixed', inset: '0', pointerEvents: 'none' });
+        break;
+      case 'feedback-wrapper-at-edge':
+      case 'feedback-wrapper-without-text': {
+        const feedback = get('feedback');
+        Object.assign(feedback.style, { width: '100%', height: '100%' });
+        if (id === 'feedback-wrapper-without-text') feedback.innerHTML = '<span hidden>正在读取记录</span>';
+        break;
+      }
+      case 'inline-overflow-feedback':
+        get('feedback').innerHTML = '<span style="overflow:hidden">正在读取记录</span>';
+        break;
+      case 'asymmetric-content-center':
+      case 'asymmetric-padding-center':
+        result.style.paddingTop = '48px';
+        if (id === 'asymmetric-content-center') box = 'content';
+        else {
+          result.style.position = 'relative';
+          Object.assign(get('feedback').style, {
+            position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+          });
+        }
+        break;
+      case 'misalignment': tools.style.marginInlineStart = '9px'; break;
+      case 'double-inset': root.style.paddingInline = `${profile.gutter * 2}px`; break;
+      case 'off-center': get('feedback').style.transform = 'translateX(24px)'; break;
+      case 'covered-action': {
+        const blocker = document.createElement('span');
+        blocker.className = 'blocker';
+        tools.append(blocker);
+        break;
+      }
+      case 'clipped-action': Object.assign(tools.style, { alignItems: 'flex-start', height: '5px', overflow: 'hidden' }); break;
+      case 'page-overflow':
+      case 'declared-page-scroll': result.style.width = '145vw'; break;
+      case 'hidden-alignment': tools.style.visibility = 'hidden'; break;
+      case 'clipped-alignment-edge':
+      case 'clipped-inset-edge':
+      case 'visible-measured-edge': {
+        const preserveLeft = id === 'visible-measured-edge';
+        const targets = preserveLeft ? [tools, title] : [id === 'clipped-inset-edge' ? title : tools];
+        const margin = preserveLeft ? 'marginInlineEnd' : 'marginInlineStart';
+        for (const target of targets) {
+          const clip = document.createElement('div');
+          clip.style.overflow = 'hidden';
+          clip.style[margin] = '12px';
+          target.style[margin] = '-12px';
+          target.before(clip);
+          clip.append(target);
+        }
+        break;
+      }
+      case 'clipped-inset-container-edge': {
+        const clip = document.createElement('div');
+        insetContainer = document.createElement('div');
+        Object.assign(clip.style, { overflow: 'hidden', marginInlineStart: '12px' });
+        Object.assign(insetContainer.style, {
+          marginInlineStart: '-12px',
+          padding: `${profile.gutter}px`,
+        });
+        title.before(clip);
+        clip.append(insetContainer);
+        insetContainer.append(title);
+        break;
+      }
+      case 'clipped-alignment':
+      case 'clipped-inset':
+      case 'scrolled-alignment': {
+        const clip = document.createElement('div');
+        const contents = id === 'clipped-inset' ? title : tools;
+        const scrolled = id === 'scrolled-alignment';
+        Object.assign(clip.style, {
+          height: scrolled ? '50px' : '0px', overflow: scrolled ? 'auto' : 'clip',
+        });
+        contents.before(clip);
+        clip.append(contents);
+        if (scrolled) {
+          contents.style.marginBlockStart = '70px';
+          clip.scrollTop = clip.scrollHeight;
+        } else {
+          measureAction = false;
+        }
+        break;
+      }
+      case 'visible-area-center':
+      case 'unclipped-box-center': {
+        const clip = document.createElement('div');
+        Object.assign(clip.style, { height: '102px', overflow: 'hidden' });
+        result.before(clip);
+        clip.append(result);
+        Object.assign(result.style, { height: '210px', position: 'relative' });
+        if (id === 'visible-area-center') {
+          Object.assign(get('feedback').style, {
+            position: 'absolute', left: '50%', top: '51px', transform: 'translate(-50%, -50%)',
+          });
+        }
+        break;
+      }
+      case 'absolute-feedback-bypasses-static-clip': {
+        const clip = document.createElement('div');
+        Object.assign(clip.style, { alignSelf: 'start', width: '100%', height: '6px', overflow: 'hidden' });
+        result.style.position = 'relative';
+        result.append(clip);
+        const feedback = get('feedback');
+        clip.append(feedback);
+        Object.assign(feedback.style, {
+          position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+        });
+        break;
+      }
+    }
+
+    try {
+      if (['overflow-clip-margin', 'paint-containment-clip-margin'].includes(id) &&
+        !root.contains(document.elementFromPoint(310, 75))) {
+        throw new Error('浏览器未显示溢出裁剪扩展区');
+      }
+      if (id === 'paint-containment-scrollport' && root.contains(document.elementFromPoint(310, 75))) {
+        throw new Error('浏览器未按滚动视口裁剪溢出区');
+      }
+      if (id === 'frame-host-clips-page') {
+        const frame = window.frameElement;
+        const bounds = frame.getBoundingClientRect();
+        const host = frame.ownerDocument;
+        if (host.elementFromPoint(bounds.left + 40, bounds.top + 120) !== frame
+          || host.elementFromPoint(bounds.left + 400, bounds.top + 120) === frame) {
+          throw new Error('iframe 夹具应保留左侧命中并裁切右侧');
+        }
+      }
+      const scrollport = get('table-scroll');
+      if (scrollport) {
+        scrollport.scrollLeft = 8;
+        if (scrollport.scrollLeft === 0 || document.scrollingElement.scrollLeft !== 0) {
+          throw new Error('表格夹具没有可验证的局部横向滚动');
+        }
+      }
+      if (id === 'absolute-feedback-bypasses-static-clip') {
+        const feedback = get('feedback');
+        const box = feedback.getBoundingClientRect();
+        const hit = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+        if (feedback.offsetParent !== result || hit !== feedback) {
+          throw new Error('绝对定位反馈的夹具未跨过静态裁剪容器');
+        }
+      }
+      const parts = [{ element: get('feedback-label') ?? get('feedback'), kind: 'text' }];
+      if (get('indicator')) parts.push({ element: get('indicator'), kind: 'box' });
+      assertRepresentativePageLayout({
+        root, owner, tolerance: 1,
+        alignments: [{ label: '正文共边', edge: 'left', elements: [tools, get('result-boundary')] }],
+        insets: [{ label: '页面间距', container: insetContainer, element: title, edges: { left: profile.gutter, top: profile.gutter } }],
+        centers: state === 'filled' ? [] : [{
+          label: '等待反馈', container: result, boundary: get('result-boundary'), box,
+          parts,
+        }],
+        actions: measureAction ? [{ label: '主操作', element: action }] : [],
+        allowHorizontalPageScroll: id === 'declared-page-scroll',
+      });
+      finish(null, expected);
+    } catch (error) {
+      finish(error, expected);
+    }
+  }
+
+  function renderDetailAction(fixture) {
+    render(fixture);
+    get('result').insertAdjacentHTML('beforeend', `
+      <button type="button" id="open-detail">打开记录 B</button>
+      <aside aria-label="活动详情" data-testid="active-record-detail">
+        <strong id="detail-id" data-testid="record-identity">记录 A</strong>
+      </aside>
+      <output id="identity-outcome" aria-label="当前主记录编号"></output>`);
+    function updateIdentityOutcome() {
+      const output = get('identity-outcome');
+      try {
+        output.value = readRepresentativeRecordIdentity({
+          details: document.querySelectorAll('[data-testid="active-record-detail"]'),
+          identities: document.querySelectorAll('[data-testid="record-identity"]'),
+        }) ?? '暂无活动详情';
+      } catch (error) {
+        output.value = error.message;
+      }
+    }
+    updateIdentityOutcome();
+    get('open-detail').addEventListener('click', () => {
+      const identity = get('detail-id');
+      if (fixture.id === 'correct-detail') identity.textContent = '记录 B';
+      if (fixture.id === 'wrong-detail' || fixture.id === 'wrong-detail-with-related-target') {
+        identity.textContent = '记录 C';
+      }
+      if (fixture.id === 'wrong-detail-with-related-target') {
+        identity.insertAdjacentHTML('afterend', '<p>关联工作项 <a href="#related">记录 B</a></p>');
+      }
+      if (fixture.id === 'hidden-target-detail') {
+        identity.parentElement.insertAdjacentHTML('afterend', `
+          <aside aria-label="缓存详情" data-testid="active-record-detail" style="opacity:0">
+            <strong data-testid="record-identity">记录 B</strong>
+          </aside>`);
+      }
+      if (fixture.id === 'clipped-target-identity' || fixture.id === 'partially-clipped-target-identity') {
+        identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
+        Object.assign(identity.style, { display: 'block', minHeight: '30px' });
+        const clip = document.createElement('span');
+        Object.assign(clip.style, { display: 'block', overflow: 'hidden' });
+        if (fixture.id === 'partially-clipped-target-identity') {
+          Object.assign(clip.style, { width: '25px', whiteSpace: 'nowrap' });
+        } else {
+          clip.style.height = '0px';
+        }
+        clip.textContent = '记录 B';
+        identity.replaceChildren(clip);
+      }
+      if (fixture.id === 'zero-font-target-identity') {
+        identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
+        identity.innerHTML = '记录 <span style="font-size:0">B</span>';
+      }
+      if (fixture.id === 'visible-split-target-identity') {
+        identity.innerHTML = '<span>记录</span> <span>B</span><span hidden>旧编号</span>';
+      }
+      updateIdentityOutcome();
+    });
+  }
+
+  async function runCases() {
+    const report = get('case-report');
+    for (const fixture of cases) {
+      const frame = document.createElement('iframe');
+      frame.className = 'fixture-frame';
+      frame.title = fixture.id;
+      frame.width = fixture.profile.width;
+      frame.height = 430;
+      frame.src = `?case=${fixture.id}`;
+      const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+      const shield = fixture.id === 'covered-frame-action' ? document.createElement('div') : null;
+      if (shield) shield.className = 'fixture-shield';
+      if (fixture.id === 'bordered-frame-page') {
+        Object.assign(frame.style, { border: '4px solid', padding: '6px', boxSizing: 'content-box' });
+      }
+      const clip = fixture.id === 'frame-host-clips-page' ? document.createElement('div') : null;
+      if (clip) {
+        Object.assign(clip.style, { position: 'fixed', inset: '0 auto auto 0', width: '300px', height: '430px', overflow: 'hidden' });
+        frame.style.position = 'absolute';
+        clip.append(frame);
+      }
+      document.body.append(clip ?? frame);
+      if (shield) document.body.append(shield);
+      await loaded;
+      const result = frame.contentDocument?.getElementById('fixture-result');
+      const item = document.createElement('li');
+      item.dataset.outcome = result?.dataset.outcome ?? 'fail';
+      item.textContent = `${fixture.id} · ${result?.textContent ?? '未获得浏览器验收结果'}`;
+      report.append(item);
+      (clip ?? frame).remove();
+      shield?.remove();
+    }
+    report.dataset.state = 'done';
+  }
+
+  function renderMaskedDetail(fixture) {
+    render(fixture);
+    get('result').insertAdjacentHTML('beforeend', `
+      <button type="button" id="open-masked-detail">打开记录 B</button>
+      <button type="button" id="finish-detail-request" disabled>结束详情加载</button>
+      <div id="request-detail-shell" style="position:relative">
+        <aside aria-label="活动详情" id="request-detail" data-testid="active-record-detail" data-record-detail-state="ready">
+          <h2 id="request-detail-title">记录 A 的详情</h2>
+          <strong id="request-detail-id" data-testid="record-identity">记录 A</strong>
+        </aside>
+      </div>
+      <output id="unsettled-identity" aria-label="未检查就绪的身份"></output>
+      <output id="settled-identity" aria-label="已检查就绪的身份"></output>`);
+    const detail = get('request-detail');
+    const identity = get('request-detail-id');
+    const read = () => {
+      const evidence = { details: [detail], identities: [identity] };
+      get('unsettled-identity').value = readRepresentativeRecordIdentity(evidence) ?? '暂无活动详情';
+      get('settled-identity').value = readRepresentativeRecordIdentity({
+        ...evidence,
+        isDetailReady: activeDetail => activeDetail.getAttribute('data-record-detail-state') === 'ready',
+      }) ?? '详情未就绪';
+    };
+    const complete = get('finish-detail-request');
+    get('open-masked-detail').addEventListener('click', () => {
+      detail.dataset.recordDetailState = 'loading';
+      get('request-detail-shell').insertAdjacentHTML('beforeend', `
+        <div id="detail-mask" role="status" style="position:absolute;inset:0;background:#fff;z-index:1">正在读取详情</div>`);
+      identity.textContent = '记录 B';
+      complete.disabled = false;
+      read();
+    }, { once: true });
+    complete.addEventListener('click', () => {
+      const record = fixture.id === 'masked-correct-detail' ? '记录 B' : '记录 C';
+      identity.textContent = record;
+      get('request-detail-title').textContent = `${record} 的详情`;
+      get('detail-mask').remove();
+      detail.dataset.recordDetailState = 'ready';
+      complete.disabled = true;
+      read();
+    });
+    read();
+  }
+
+  const requested = new URLSearchParams(location.search).get('case');
+  if (requested === null) {
+    await runCases();
+  } else {
+    const fixture = cases.find(item => item.id === requested);
+    const detailCase = actionCases.find(item => item.id === requested);
+    if (fixture) render(fixture);
+    if (detailCase) renderDetailAction(detailCase);
+    if (requested === 'masked-wrong-detail' || requested === 'masked-correct-detail') {
+      renderMaskedDetail({ id: requested, profile: narrow, state: 'filled' });
+    }
+  }
+</script>
+</html>

@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.125
+  version: 0.4.126
 ---
 
 # makeui
@@ -54,6 +54,8 @@ MakeDesign 负责风格、布局选择、预览和方案交接。makeui 统一�
 ## Quick start
 
 所有新项目（含 POC、模板）在确定组件库和视觉来源后，先按 [页面设计基线与视觉验收](references/page-design-quality.md) 将项目设计基线写入项目文档，再生成业务 UI 源码，完成代表页面及手机 View 的视觉／交互验证后复用到其余页面。每个项目使用完整的主 UI 组件库；所选风格、Make 稳定合同与手机冻结规范分别记录，不能用固定默认覆盖方案，也不能用桌面版式重做手机。小迭代复用已有基线，只更新受影响区域。
+
+采用 MakeDesign 时，先在宿主真实路由运行 [桌面／平板代表页布局验收](references/representative-page-acceptance.md)，用项目已确认的布局、对齐线和间距检查浏览器实测结果，修正后再复用到其他页面。
 
 新项目生成列表或手机 Lookup 前，读取 [宿主组合示例与交付门禁](references/record-page-patterns.md)，复用随包受控示例或沿既有结构实现等价合同。搜索不能因模板简化而省略，立即应用与输入法事件交原 Controller；手机悬浮新建与底部导航必须实际避让、可点击，Lookup 单选保留键盘操作且不能误用普通单选的即时确认。将随包验收工具接入宿主默认测试，并用真实浏览器复核命中、主题及尺寸；示例不替代字段、权限、请求或 Controller 合同。
 

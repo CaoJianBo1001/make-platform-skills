@@ -45,6 +45,12 @@ export function getRecordRenderedAncestry(element: Element): readonly Element[] 
 /** 检查已挂载目标及渲染祖先的基础隐藏样式。矩形、裁剪和遮挡由调用方验收。 */
 export function isRecordElementVisible(element: Element): boolean;
 
+/** 检查 HTML 字形是否可能由填充、描边、阴影或文字背景绘制。传入样式时应取该元素的实际计算值。 */
+export function mayPaintRecordText(element: Element, style?: CSSStyleDeclaration): boolean;
+
+/** 读取已挂载的身份 HTML 节点的原生渲染文字。拒绝可能混入身份结果的不可见文字盒。 */
+export function readRecordIdentityText(element: HTMLElement): string;
+
 /** 定位最近的模态边界或带模式标记的页面根，并区分可作为普通抽屉的 dialog。 */
 export function findRecordSurfaceRoot(element: Element): {
   readonly element: Element;

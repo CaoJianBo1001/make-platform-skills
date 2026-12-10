@@ -1,7 +1,6 @@
 import type { RecordDetailBounds, RecordDetailPlanInput, RecordDetailPresentationEvidence } from './record-surface-acceptance.mjs';
 
-/** 读取已挂载的可见身份 HTML 节点的原生渲染文字。拒绝可能混入身份结果的不可见文字盒。 */
-export function readRecordIdentityText(element: HTMLElement): string;
+export { readRecordIdentityText } from './record-surface-acceptance.mjs';
 
 /** 在实际点击打开后，验证正文与待验详情由同一个渲染容器承载。
  * 等待容器、正文及可选局部验收节点的几何和渲染祖先稳定，再验标记、可见性与尺寸。
