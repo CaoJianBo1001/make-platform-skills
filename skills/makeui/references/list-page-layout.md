@@ -195,10 +195,7 @@ CanvasTable sizing requirements:
 
 Default desktop/tablet CanvasTable row behavior for every table unless the user explicitly says the table does not need a detail entry:
 
-- enable `showSN` row sequence numbers by default
-- enable `bodyRowHeadSuffixOptions` with an open-detail icon by default
-- normal state shows only the sequence number; row hover or keyboard focus reveals the detail icon
-- clicking the open-detail icon opens the row detail Drawer or the project's established detail surface
+- follow [CanvasTable's row-head action pattern](../../canvas-table-integration/references/row-head-action-patterns.md) for sequence numbers, the detail suffix and the keyboard entry
 - do not make the whole row a default detail trigger unless the user or existing project pattern requires it
 - writable Make record lists enable multiple selection by default through
   `make-app-actions`; opt out only for an explicitly rejected action workflow or

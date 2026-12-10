@@ -13,7 +13,7 @@ metadata:
 
 URL 只读字段复用宿主共享注册表并遵循 [跨端链接字段](../makeui/references/url-field-display.md)，覆盖任务／实例和独立页；包的字段外框不能代替链接颜色、href 与独立导航的验收。
 
-明确纳入审批包主题同步时，按 [公共组件语义主题](../makeui/references/public-component-theme.md) 由 makeui 唯一归一层接入包公开主题；包不解析 MakeDesign，项目固定快照并主动更新。正式基线为 `@qfei-design/make-app-approval@0.2.17`，已核验根入口能力常量和 `/react` 的 `MakeApprovalThemeProvider`，主题列表组合同时核验 Canvas `1.3.5`；保留旧版 `themeKey`／控件插槽兼容。手机只投影品牌色，保留原任务布局、控件和字号；换主题不加载数据、不清意见、不改变权限或提交资格。
+明确纳入审批包主题同步时，按 [公共组件语义主题](../makeui/references/public-component-theme.md) 由 makeui 唯一归一层接入包公开主题；包不解析 MakeDesign，项目固定快照并主动更新。正式基线为 `@qfei-design/make-app-approval@0.2.17`，已核验根入口能力常量和 `/react` 的 `MakeApprovalThemeProvider`，主题列表组合同时核验 Canvas `1.3.8`；保留旧版 `themeKey`／控件插槽兼容。手机只投影品牌色，保留原任务布局、控件和字号；换主题不加载数据、不清意见、不改变权限或提交资格。
 
 ## 工作顺序
 

@@ -2,7 +2,7 @@
 
 Use this file when a table needs a compact row-level action in the body row head, such as an open-detail icon beside the sequence number.
 
-For every consumer-side CanvasTable integration, this is the default row detail entry pattern unless the user explicitly says the table does not need a detail entry: show sequence numbers in the row head, reveal an open-detail icon from the row-head suffix on row hover or keyboard focus, and open the row detail Drawer or the host project's established detail surface when the icon is clicked. Writable Make record lists also enable multiple selection by default through `make-app-actions`; non-Make and strictly read-only tables keep selection opt-in.
+By default, show sequence numbers and a row-head detail action that opens the record in the host app's Drawer, detail pane or detail page. Respect an explicit opt-out. Writable Make record lists also enable multiple selection by default through `make-app-actions`. Selection is opt-in for non-Make and strictly read-only tables.
 
 ## 1. Use `bodyRowHeadSuffixOptions`
 
@@ -16,33 +16,95 @@ Good cases:
 
 For default tables, use this pattern for open detail instead of making the entire row the default detail trigger.
 
-Avoid creating a fake fixed-left data column only to hold this icon. `bodyRowHeadSuffixOptions` is accounted for by the table's first-header width and fixed-left width calculation.
+Avoid creating a fake fixed-left data column only to hold this icon. The default row-head width calculation reserves space for `bodyRowHeadSuffixOptions`. When the host sets `showSN.width`, that width is final and must fit the sequence number and the enabled row-head controls.
 
 Default visual behavior:
 
 - normal state: show the sequence number as the primary row-head content
-- row hover or keyboard focus: reveal the open-detail icon beside the sequence number
-- click: open the row detail Drawer or the host project's established detail surface
+- row hover: reveal the open-detail icon in the row-head suffix
+- keyboard: provide a focusable DOM action for the same record
 - reserve a stable suffix width so the first data column does not shift when the icon appears
 
 ## 2. Basic open-detail icon
 
-Canvas cannot render a React icon component directly. Use an image source such as a small SVG data URL, a local icon asset, or an `HTMLImageElement`. If the host project uses Ant Design, it can still use the Ant Design visual asset, but pass the canvas layer an image source.
+Use [Lucide Expand](https://lucide.dev/icons/expand) by default for the row-head record detail action. Use `查看详情` for both the tooltip and the accessible name. Apply this default only to the in-app detail action.
 
-```ts
-import { ImgShape, RectShape, type IBodyRowHeadSuffixOptions } from '@qfei-design/canvas-table'
+Copy the bundled [Expand SVG](../assets/row-detail/expand.svg) to the host's `./icons/expand.svg` with its [license notice](../assets/row-detail/LICENSE). The example uses Vite's raw asset import. With another build tool, read the same trusted local asset as text.
 
-const openDetailIcon =
-  'data:image/svg+xml;charset=utf-8,' +
-  encodeURIComponent(`
-    <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
-      <path fill="#8c8c8c" d="M213.3 213.3h213.4v85.4H298.7v128h-85.4V213.3zM597.3 213.3h213.4v213.4h-85.4v-128h-128v-85.4zM213.3 597.3h85.4v128h128v85.4H213.3V597.3zM725.3 597.3h85.4v213.4H597.3v-85.4h128v-128z"/>
-    </svg>
-  `)
+Build one image source per foreground color and reuse it for the canvas and the DOM button. The unthemed default uses neutral `#858585`, including on the package's light blue selected-row surface. When the host themes CanvasTable, use the already resolved semantic foreground, such as `canvasStyle.textColor` from [makeui's Canvas theme adapter](../../makeui/references/public-component-theme.md). Resolve colors through the existing host boundary before passing them to the example. On theme change, update the suffix through the public `updateProps` flow with the new image source. If the host's image policy excludes data URLs, pass the resolved URL of a bundled SVG with an explicit stroke instead. The row's own hover/selection surface and the pointer cursor supply the hover feedback.
 
-export function createOpenDetailRowHeadSuffix(
-  openDetail: (row: Record<string, unknown>) => void,
-): IBodyRowHeadSuffixOptions {
+```js
+import { globalEventBus, ImgShape, RectShape } from '@qfei-design/canvas-table'
+import { createElement, useState } from 'react'
+import expandSvg from './icons/expand.svg?raw'
+
+const viewDetailLabel = '查看详情'
+
+/** @param {string} [stroke] A resolved, drawable host foreground color. */
+export function createExpandIconSrc(stroke = '#858585') {
+  const attribute = stroke.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
+  const svg = expandSvg.replace('stroke="currentColor"', () => `stroke="${attribute}"`)
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+/** @param {(hint: { label: string, x: number, y: number } | null) => void} renderHint */
+export function createHostRowDetailTooltip(renderHint) {
+  /** @type {object | undefined} */
+  let owner
+  let disposed = false
+  function clear() {
+    if (owner === undefined) return
+    owner = undefined
+    renderHint(null)
+  }
+  return {
+    /** @param {object} shape @param {MouseEvent | undefined} event */
+    show(shape, event) {
+      if (disposed || !event) return
+      owner = shape
+      renderHint({ label: viewDetailLabel, x: event.clientX, y: event.clientY })
+    },
+    /** @param {object} shape */
+    hide(shape) {
+      if (shape === owner) clear()
+    },
+    clear,
+    dispose() {
+      disposed = true
+      clear()
+    },
+  }
+}
+
+/**
+ * @param {Pick<import('@qfei-design/canvas-table').CanvasTableComponent, 'canvas' | 'tableId'>} table
+ * @param {ReturnType<typeof createHostRowDetailTooltip>} tooltip
+ */
+export function attachHostRowDetailTooltip(table, tooltip) {
+  const stopScroll = globalEventBus.onWithNamespace('scroll:change', table.tableId, tooltip.clear)
+  const stopResize = globalEventBus.onWithNamespace('canvas:resize', table.tableId, tooltip.clear)
+  const stopGroup = globalEventBus.onWithNamespace('group:expand', table.tableId, tooltip.clear)
+  const canvas = table.canvas
+  const Observer = canvas.ownerDocument.defaultView?.MutationObserver
+  const sizeObserver = Observer ? new Observer(tooltip.clear) : undefined
+  sizeObserver?.observe(canvas, { attributes: true, attributeFilter: ['width', 'height'] })
+  canvas.addEventListener('mouseleave', tooltip.clear)
+  return () => {
+    stopScroll()
+    stopResize()
+    stopGroup()
+    sizeObserver?.disconnect()
+    canvas.removeEventListener('mouseleave', tooltip.clear)
+    tooltip.dispose()
+  }
+}
+
+/**
+ * @template Row
+ * @param {{ openDetail: (row: Row) => void, iconSrc: string, tooltip: ReturnType<typeof createHostRowDetailTooltip> }} options
+ * @returns {import('@qfei-design/canvas-table').IBodyRowHeadSuffixOptions}
+ */
+export function createOpenDetailRowHeadSuffix({ openDetail, iconSrc, tooltip }) {
   return {
     enabled: true,
     width: 18,
@@ -57,7 +119,6 @@ export function createOpenDetailRowHeadSuffix(
           height: 18,
           stroke: 'transparent',
           fill: 'transparent',
-          borderRadius: 4,
         },
       })
 
@@ -66,10 +127,11 @@ export function createOpenDetailRowHeadSuffix(
           name: 'open-detail-icon',
           x: 3,
           y: 3,
+          pointerEventsNone: true,
           attrs: {
             width: 12,
             height: 12,
-            img: openDetailIcon,
+            img: iconSrc,
           },
         }),
       )
@@ -80,46 +142,103 @@ export function createOpenDetailRowHeadSuffix(
 
       hitArea.on('click', (event) => {
         event.stopPropagation?.()
+        tooltip.hide(hitArea)
         openDetail(rowData)
       })
 
-      hitArea.on('mouseenter', () => {
-        hitArea.setOptions({
-          attrs: {
-            stroke: '#d9d9d9',
-            fill: '#fff',
-          },
-        })
-      })
-
-      hitArea.on('mouseleave', () => {
-        hitArea.setOptions({
-          attrs: {
-            stroke: 'transparent',
-            fill: 'transparent',
-          },
-        })
-      })
+      hitArea.on('mouseenter', ({ event }) => tooltip.show(hitArea, event))
+      hitArea.on('mouseleave', () => tooltip.hide(hitArea))
 
       group.addChild(hitArea)
     },
   }
 }
+
+/**
+ * @template {{ id: string, label: string }} Row
+ * @param {{ records: readonly Row[], recordScopeKey: string, iconSrc: string, openDetail: (row: Row) => void }} props
+ */
+export function ScopedRecordDetailAccess({ records, recordScopeKey, iconSrc, openDetail }) {
+  const [selection, setSelection] = useState({ scope: recordScopeKey, id: '' })
+  const currentScope = selection.scope === recordScopeKey
+  if (!currentScope) {
+    setSelection({ scope: recordScopeKey, id: '' })
+  }
+
+  const row = currentScope ? records.find(record => record.id === selection.id) : undefined
+  /** @param {import('react').ChangeEvent<HTMLSelectElement>} event */
+  const changeRecord = (event) => setSelection({ scope: recordScopeKey, id: event.currentTarget.value })
+
+  return createElement(
+    'div',
+    { role: 'group', 'aria-label': '记录详情' },
+    createElement('label', null, '选择记录',
+      createElement('select', {
+        value: row?.id ?? '',
+        onChange: changeRecord,
+      },
+      createElement('option', { value: '' }, '请选择'),
+      records.map(record => createElement('option', { key: record.id, value: record.id }, record.label))),
+    ),
+    createElement('button', {
+      type: 'button',
+      'aria-label': viewDetailLabel,
+      title: viewDetailLabel,
+      'aria-disabled': !row,
+      tabIndex: row ? undefined : -1,
+      style: { backgroundColor: 'transparent', opacity: row ? undefined : 0.55 },
+      onClick: () => { if (row) openDetail(row) },
+    }, createElement('img', { src: iconSrc, alt: '', width: 12, height: 12 })),
+  )
+}
+
 ```
 
-Then pass it to the table:
+### Keyboard entry
+
+Keep the keyboard entry reachable in the host toolbar before the Canvas in tab order. CanvasTable handles Tab and Shift+Tab inside an active cell. Reuse an existing accessible record chooser when available. The example demonstrates a native chooser for a bounded, already loaded set of records. For a large virtual/grouped list, use the host's existing accessible record search or picker for that scope. Keep the foreground readable on the toolbar surface as well as the table row.
+
+Supply only records the user can open in the current view, with unique, nonempty string IDs and distinguishable, authorized labels. Read-only records can still have a detail action. The chooser is independent of the table's bulk selection. Keep it mounted across view/filter/page changes, and reset its selection whenever the host's scope identity changes. A missing ID marks the action unavailable and removes it from the tab sequence. The click guard also covers activation when the action already has focus. Preserve the same select and button nodes, their native focus indicators and standard Enter/Space activation. Both input paths open by the same stable record ID through the host's existing detail authorization.
+
+Pass the host's view/filter/page identity as `recordScopeKey`. `records` is the authorized set for that identity, and `foreground` is the resolved host color or undefined for the unthemed default. Here, `hostTooltip` is the controller created and attached in the table's lifecycle as described below.
 
 ```tsx
-<CanvasTable
-  {...tableProps}
-  showSN={{ enabled: true }}
-  bodyRowHeadSuffixOptions={createOpenDetailRowHeadSuffix((row) => {
-    openDetailDrawer(row.id)
-  })}
-/>
+const iconSrc = useMemo(() => createExpandIconSrc(foreground), [foreground])
+const openRecordDetail = useCallback((row: RecordRow) => openDetailDrawer(row.id), [openDetailDrawer])
+const suffix = useMemo(() => createOpenDetailRowHeadSuffix({
+  openDetail: openRecordDetail,
+  iconSrc,
+  tooltip: hostTooltip,
+}), [openRecordDetail, iconSrc, hostTooltip])
+
+return (
+  <>
+    <ScopedRecordDetailAccess
+      recordScopeKey={recordScopeKey}
+      records={records}
+      iconSrc={iconSrc}
+      openDetail={openRecordDetail}
+    />
+    <CanvasTable
+      {...tableProps}
+      showSN={{ enabled: true }}
+      bodyRowHeadSuffixOptions={suffix}
+    />
+  </>
+)
 ```
 
-The code above shows the shape wiring. In product UI, keep the icon hidden or visually quiet until row hover/focus when the package or host row-hover state supports it. If only icon-level hover is available in the current package version, keep the same `bodyRowHeadSuffixOptions` structure and use the closest non-jitter fallback instead of adding a business data column.
+### Tooltip lifetime
+
+The host owns this action tooltip across package versions. An open shape tooltip can outlive the row when the table shrinks or a group collapses, including on 1.3.5 and 1.3.8. Preserve field-value tooltip behavior and use the project's resolved CanvasTable version.
+
+Create one `createHostRowDetailTooltip(renderHint)` per mounted table, inside its existing setup. Create the suffix with that controller before mounting. `renderHint` updates one non-interactive DOM tooltip at the provided viewport coordinates, or hides it for `null`. Reuse the host's tooltip placement and styling and keep the tooltip out of the pointer hit path. The controller closes its open hint on pointer leave and activation, and a stale leave can only close its own hint.
+
+Call `attachHostRowDetailTooltip(table, hostTooltip)` with the mounted table or the grouped root. It clears on scoped scroll/resize and group changes, on actual canvas width/height updates, and on canvas mouse exit. Observing canvas size attributes covers older grouped builds that omit the resize event. Call `hostTooltip.clear()` before replacing rows, columns, suffix options, or the visible record scope, and on host-only layout movement that changes the overlay's anchor. Keep one controller per table instance across normal renders. Run the returned detach callback before `table.destroy()` to disconnect the observer, remove listeners and clear the hint.
+
+Keep hover handlers free of `setOptions` on the hit shape. Reinitializing tooltip options adds listeners.
+
+Keep the canvas icon hidden or visually quiet until row hover where the installed package or host supports it. If the available hover state is limited to the icon, keep the suffix structure and reserve its width.
 
 ## 3. Layout notes
 
@@ -128,7 +247,7 @@ The code above shows the shape wiring. In product UI, keep the icon hidden or vi
 - `width` reserves layout space; keep it close to the hit-area width.
 - The table adds spacing after the suffix width. Do not manually add a hidden column or offset data columns.
 - Keep the hit area at least `18x18` even if the visible icon is smaller.
-- Reserve the suffix width even when the icon is hidden until row hover/focus.
+- Reserve the suffix width even when the icon is hidden.
 
 ## 4. Event guidance
 

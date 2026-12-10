@@ -6,7 +6,7 @@
 
 ## 依赖与职责
 
-- UI 安装审批包和兼容的 `@qfei-design/canvas-table`；明确接入语义主题时使用已核验的 CanvasTable `1.3.5`，宿主与审批列表复用同版依赖。审批包仍声明 `^1.3.2` peer；旧版非主题接入至少需要 1.3.2 的无动画滚动校正，不能沿用 1.3.1，也不能因宽 peer 推断旧版支持语义主题。审批包 React peer 为 `^18.2.0 || ^19.0.0`，运行环境兼容性由 `make-app-runtime` 核对，不能为接包擅自迁移整个项目。
+- UI 安装审批包和兼容的 `@qfei-design/canvas-table`。新接入审批语义主题使用已核验的 CanvasTable `1.3.8`，宿主与审批列表复用同版依赖；现有项目按实际锁版验证。审批包仍声明 `^1.3.2` peer；旧版非主题接入至少需要 1.3.2 的无动画滚动校正，不能沿用 1.3.1，也不能因宽 peer 推断旧版支持语义主题。审批包 React peer 为 `^18.2.0 || ^19.0.0`，运行环境兼容性由 `make-app-runtime` 核对，不能为接包擅自迁移整个项目。
 - Service 如消费状态、禁编或撤回校验函数，也安装同一审批包版本，只加载根入口。依赖与锁文件可在干净环境重装；生产不依赖开发机路径、未发布 tgz、node_modules 修改或未随构建分发的补丁。
 - 应用入口一次导入 `@qfei-design/make-app-approval/styles.css`，表格样式沿用宿主 CanvasTable 接入。Ant Design/dayjs 是包的示例依赖，不要求宿主更换 UI 库。
 - 0.2.10 发布包携带 `examples/field-adapters`，包含人员缓存、数值原文校验和 `use-input-modality.ts`。这些是宿主源码适配示例，按 [字段适配回归](../../makeui/references/field-adapter-regressions.md) 复用已有控件与校验，不当作新的 npm 公开子路径导入。

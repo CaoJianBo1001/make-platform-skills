@@ -1,6 +1,6 @@
 # 公共组件主题参考资产
 
-合同：`makeui-public-theme/v1`。职责和发布门槛见 [接入指导](../../references/public-component-theme.md)。这是可复制的宿主适配资产，不是新的 npm 包；已核验正式 Canvas `1.3.5`／审批 `0.2.17` 的公开语义主题接口。
+合同：`makeui-public-theme/v1`。职责和发布门槛见 [接入指导](../../references/public-component-theme.md)。这是可复制的宿主适配资产，不是新的 npm 包；已核验正式 Canvas `1.3.8`／审批 `0.2.17` 的公开语义主题接口。
 
 ## 复制闭包
 

@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.125
+  version: 0.4.126
 ---
 
 # makeui
@@ -56,6 +56,8 @@ MakeDesign 负责风格、布局选择、预览和方案交接。makeui 统一�
 ## Quick start
 
 所有新项目（含 POC、模板）在确定组件库和视觉来源后，先按 [页面设计基线与视觉验收](references/page-design-quality.md) 将项目设计基线写入项目文档，再生成业务 UI 源码，完成代表页面及手机 View 的视觉／交互验证后复用到其余页面。每个项目使用完整的主 UI 组件库；所选风格、Make 稳定合同与手机冻结规范分别记录，不能用固定默认覆盖方案，也不能用桌面版式重做手机。小迭代复用已有基线，只更新受影响区域。
+
+采用 MakeDesign 时，先在宿主真实路由运行 [桌面／平板代表页布局验收](references/representative-page-acceptance.md)，用项目已确认的布局、对齐线和间距检查浏览器实测结果，修正后再复用到其他页面。
 
 新项目生成列表或手机 Lookup 前，读取 [宿主组合示例与交付门禁](references/record-page-patterns.md)，复用随包受控示例或沿既有结构实现等价合同。搜索不能因模板简化而省略，立即应用与输入法事件交原 Controller；手机悬浮新建与底部导航必须实际避让、可点击，Lookup 单选保留键盘操作且不能误用普通单选的即时确认。将随包验收工具接入宿主默认测试，并用真实浏览器复核命中、主题及尺寸；示例不替代字段、权限、请求或 Controller 合同。
 
@@ -202,7 +204,7 @@ For mobile delivery, verify the actually installed package with [`scripts/verify
 - Generated Make App shells and object-list pages must not create body-level or whole-page scrolling. Keep the root shell fixed to viewport height and put every overflow in the owning region: long sidebar navigation scrolls only inside the sidebar, table data scrolls only inside the CanvasTable/table region, Drawer content scrolls only inside the Drawer body, and route-page content scrolls only inside the content region. Do not let `body`, the app root, the shell, or the list page become the scroll container for normal object-list browsing.
 - A global `make-app-observability` error outlet must remain mounted when permission or Schema loading fails. With `0.1.9+`, desktop and phone `MakeAppErrorNoticeViewport` portal to `document.body` after mount; let the package position the queue and remove old host `position`/`inset`/`padding` overrides. Keep the card above relevant overlays through its public `zIndex` prop and verify all content in the real Shell, including one using `100vh + overflow: hidden`.
 - On desktop/tablet, the CanvasTable wrapper and host must fill the available content width and remaining height; use a flex height chain or accurate `calc()` fallback instead of fixed table dimensions.
-- On desktop/tablet, CanvasTable defaults to `showSN` sequence numbers and a hover-revealed row-head detail icon through `bodyRowHeadSuffixOptions`, unless the user explicitly says the table does not need it.
+- On desktop/tablet, follow [CanvasTable's row-head action pattern](../canvas-table-integration/references/row-head-action-patterns.md) for sequence numbers and pointer and keyboard access to record detail. Respect an explicit opt-out.
 - Desktop/tablet CanvasTable cell editors are owned by `canvas-table-integration`. Make schema editable tables use Track C plus Track B; new Make App UI must not implement ad hoc input boxes inside table cells. Phone cards are not cell editors. Field editors reuse the host component library and keep CanvasTable's own active edit border as the only in-cell border.
 - Desktop and tablet create/edit/detail use right-side Drawer-style surfaces for default Make object CRUD. Phone create/edit/detail use the full-screen route task-page pattern in `references/mobile-defaults.md`; do not turn CRUD into a bottom sheet. An explicit user request may choose another surface.
 - Create/edit/detail desktop layouts default to two columns. Adapt to the owning container's actual available width, long labels and complex controls; a narrow container may use one column without another user question. Keep ordinary/wide field grouping and the selected appearance; desktop layout defaults never override the frozen phone contract.

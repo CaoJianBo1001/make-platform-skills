@@ -62,7 +62,7 @@ AntD 基座默认沿用宿主已有的弹层挂载策略，未配置时 Drawer �
 
 ## 从列表点击到返回的浏览器示例
 
-把 [浏览器验收示例](../assets/record-page-patterns/record-detail-browser-acceptance.mjs) 及其 [声明](../assets/record-page-patterns/record-detail-browser-acceptance.d.mts) 与上述普通详情门禁放到宿主同一个测试目录。由测试服务器提供模块，接入宿主已有的浏览器测试。下面示例用 Playwright 操作实际 UI，替换定位器和记录值以匹配生成项目。若已有测试框架，沿用其点击、定位、断言和测试入口。
+按 [配套文件清单](representative-page-acceptance.md#验收模块配套升级) 将普通详情浏览器验收及其依赖的共享 DOM 工具放到宿主同一个测试目录。已有 App 从同一份 makeui 同时覆盖两组文件及其类型声明。如同时使用代表页浏览器验收，按清单一起更新。由测试服务器提供模块，沿用宿主的测试入口、点击、定位和断言。下面的 Playwright 示例使用项目的实际定位器与记录值。
 
 ```js
 // originalDesign 是当前测试用例保存的完整项目快照，按 page／drawer／wide-drawer 分别运行。

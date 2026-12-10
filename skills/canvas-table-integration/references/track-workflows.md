@@ -126,7 +126,7 @@ Use these defaults for first-pass editable-list work. Adapt them to the host pro
 8. Derive column configs from normalized schema fields and the shared registry; avoid hand-maintained static columns for dynamic schemas.
 9. Route display groups to focused renderers: text/clickable URL, tag list, compact user avatar/name list, attachment list, lookup reference text, and generic text fallback.
 10. Keep option/candidate loading outside cell renderers; pass normalized rows and field schemas into the table.
-11. Enable default row affordances: `showSN` sequence numbers and hover-revealed detail entry through `bodyRowHeadSuffixOptions`, unless explicitly disabled.
+11. Follow the [row-head action pattern](row-head-action-patterns.md) for sequence numbers and the pointer and keyboard detail entry, unless explicitly disabled.
 12. Keep the latest rows in the table host/controller and call `setData(latestRows)` after instance creation; do not gate table creation on `records.length`, `rows.length`, or data totals.
 13. Add focused tests for registry coverage, schema normalization, value normalization, renderer overflow/empty states, schema-gated initialization, latest rows synchronization, empty rows table shell behavior, and the row-head defaults.
 14. Verify at least one table path with representative backend values.
@@ -143,7 +143,7 @@ Track A common capabilities:
 - virtual paged updates: identity-aware contracts use `setData(rows, page, request)` with the claimed request; legacy page-only contracts use `setData(rows, page)` only when the installed docs expose no request context
 - `updateProps(...)` for column / size / config updates
 - default sequence numbers via `showSN`
-- default detail entry via `bodyRowHeadSuffixOptions`
+- default detail entry following the [row-head action pattern](row-head-action-patterns.md)
 - optional row selection via `selectable` + `selection:change`
 - row drag via `rowSortable`
 - column drag using the built-in header interaction
@@ -184,7 +184,7 @@ Track C common capabilities:
 - user renderer with fixed 22px compact avatar image/fallback circle, restrained stable avatar color, one-or-two-character fallback text at 9px, separate ellipsized name text, and `+N` overflow
 - attachment renderer with image thumbnails, file-extension blocks, safe open behavior, and `+N` overflow
 - lookup renderer with clickable valid references, muted deleted references, strikethrough, and fallback label extraction
-- row-head defaults: `showSN` and `bodyRowHeadSuffixOptions`
+- [row-head defaults](row-head-action-patterns.md) for pointer and keyboard access
 - object/entity/schema switch resets table scroll and transient state; same-object data refresh may preserve scroll
 - user/department edit candidates come from host candidate sources using the canonical `makeui` identity/label mapping; route implementation belongs to `make-app-service`
 

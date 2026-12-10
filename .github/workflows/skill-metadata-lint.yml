@@ -66,7 +66,7 @@ jobs:
             node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
 
-      - name: Check record Drawer, identity text and Select trigger spacing in Chromium
+      - name: Check representative pages, Drawer behavior and Select spacing in Chromium
         run: |
           npm exec --yes --ignore-scripts \
             --package=esbuild@0.28.2 --package=playwright@1.62.1 \
@@ -80,6 +80,7 @@ jobs:
             playwright install --with-deps chromium
             node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" \
               --legacy-dependencies="$makeui_legacy_fixture/node_modules" --browser
+            node scripts/test-makeui-representative-page-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
           '
 
       - name: Build and run pinned MakeDesign illustration with Vite 5 and 8

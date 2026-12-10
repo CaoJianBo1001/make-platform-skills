@@ -62,9 +62,9 @@ Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用
 
 | Skill | 当前源码版本 |
 | --- | --- |
-| makeui | `0.4.125` |
+| makeui | `0.4.126` |
 | makedsl | `0.2.18` |
-| canvas-table-integration | `0.1.31` |
+| canvas-table-integration | `0.1.33` |
 
 先核对当前通道、角色及安装范围。配套三份应来自同一仓库和通道。修复尚未发布到目标通道时，升级命令不能获取该版本。
 
@@ -281,7 +281,7 @@ npx skills update makecli
 Make 字段展示或编辑按 [配套升级](#字段展示合同的配套升级) 更新并核验资源；非 Make 表格沿用原安装范围。
 
 **使用场景**
-- 在页面里接入 `@qfei-design/canvas-table`
+- 新接入或明确升级时使用已核验的 `@qfei-design/canvas-table@1.3.8`，按 [安装基线](skills/canvas-table-integration/SKILL.md#pre-flight-check) 核对实际锁版
 - 接普通表格；分页表格、虚拟加载、分组表格仅在用户明确要求时添加
 - Make 记录列表分组的完整行为、Preset、Service、groupFilter 和叶子分页由 `make-app-group` 主责；此 skill 只提供 `GroupTableComponent` 底层公开 API 接入
 - 从 `package.ai.json.readOrder` 动态读取当前 CanvasTable 包文档，不硬编码包内 `docs/`、`examples/` 或 monorepo 路径
