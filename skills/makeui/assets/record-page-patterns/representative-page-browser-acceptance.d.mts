@@ -31,8 +31,13 @@ export interface RepresentativePageLayout {
     readonly parts: readonly [{ readonly element: Element; readonly kind: 'box' | 'text' },
       ...{ readonly element: Element; readonly kind: 'box' | 'text' }[]];
   }[];
-  /** 只检查操作的几何命中，真实结果由宿主测试断言。同源且无坐标变换的 iframe 逐层检查宿主页。 */
-  readonly actions?: readonly { readonly label: string; readonly element: Element }[];
+  /** 检查页面操作的归属及几何命中，真实结果由宿主测试断言。同源且无坐标变换的 iframe 逐层检查宿主页。 */
+  readonly actions?: readonly {
+    readonly label: string;
+    readonly element: Element;
+    /** 页面根外操作所在的同文档页面专用 Portal 容器，必须是该操作的渲染祖先。 */
+    readonly portalRoot?: Element;
+  }[];
   /** 仅当基线明确允许页面级横向滚动时启用，内部容器滚动不需要此例外。 */
   readonly allowHorizontalPageScroll?: boolean;
 }

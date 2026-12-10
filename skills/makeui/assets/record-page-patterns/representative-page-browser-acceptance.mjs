@@ -9,6 +9,8 @@ import {
 const edges = ['left', 'right', 'top', 'bottom'];
 const clippingOverflow = new Set(['auto', 'scroll', 'hidden', 'clip', 'overlay']);
 const positioningProperties = ['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter', 'backdropFilter'];
+const paintClipLength = /^-?(?:\d+(?:\.\d+)?|\.\d+)px$/;
+const paintInsetLength = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|%)$/;
 
 function ensure(condition, message) {
   if (!condition) throw new Error(`[representative-page] ${message}`);
@@ -107,6 +109,88 @@ function overflowClipBox(element, box, paddingBox, style, label) {
   };
 }
 
+function parsePaintClip(style) {
+  // Legacy clip only applies to absolutely positioned boxes, including fixed.
+  const rect = /^(?:absolute|fixed)$/.test(style.position)
+    && /^rect\(([^()]+)\)$/.exec(style.clip)?.[1].split(/\s*,\s*/);
+  const legacy = rect?.length === 4 && rect.every(value => value === 'auto' || paintClipLength.test(value))
+    ? rect : null;
+  const insetMatch = /^(border-box\s+)?inset\(([^()]+)\)(\s+border-box)?$/.exec(style.clipPath?.trim());
+  const insetValues = insetMatch && !(insetMatch[1] && insetMatch[3]) ? insetMatch[2].trim().split(/\s+/) : null;
+  const inset = insetValues?.length <= 4 && insetValues.every(value => paintInsetLength.test(value))
+    ? insetValues : null;
+  return { legacy, inset };
+}
+
+function hasPaintClipScale(element, label) {
+  const view = element.ownerDocument.defaultView;
+  const unsupported = label + '使用了无法按矩形量测的裁剪变换，请从真实界面复核';
+  let scaled = false;
+  for (const ancestor of getRecordRenderedAncestry(element)) {
+    const style = view.getComputedStyle(ancestor);
+    if (style.zoom && !['normal', '1', '100%'].includes(style.zoom)) scaled = true;
+    if (style.display === 'contents') continue;
+    ensure([style.rotate, style.perspective, style.offsetPath].every(value => !value || value === 'none'), unsupported);
+    if (style.scale && style.scale !== 'none') {
+      const scale = style.scale.split(/\s+/).map(value =>
+        Number.parseFloat(value) / (value.endsWith('%') ? 100 : 1));
+      ensure(scale.every(value => value > 0), unsupported);
+      if (scale.slice(0, 2).some(value => value !== 1)) scaled = true;
+    }
+    if (!style.transform || style.transform === 'none') continue;
+    const { is2D, a, b, c, d } = new view.DOMMatrixReadOnly(style.transform);
+    ensure(is2D && a > 0 && d > 0 && b === 0 && c === 0, unsupported);
+    if (a !== 1 || d !== 1) scaled = true;
+  }
+  return scaled;
+}
+
+function getPaintClipScale(element, box, style, label) {
+  const { HTMLElement, SVGSVGElement } = element.ownerDocument.defaultView;
+  // Descendant SVG elements may use a different reference box in SVG coordinates.
+  const cssBox = label + '的裁剪缺少可换算的 CSS 边框框，请从真实界面复核';
+  const html = element instanceof HTMLElement;
+  ensure(html || (element instanceof SVGSVGElement && !element.ownerSVGElement), cssBox);
+  if (!hasPaintClipScale(element, label)) return { scaleX: 1, scaleY: 1 };
+  // The layout border box retains fractional sizes, unlike integer offset dimensions.
+  ensure((!html || style.display !== 'inline') &&
+    paintClipLength.test(style.width) && paintClipLength.test(style.height), cssBox);
+  const extra = (...values) => style.boxSizing === 'border-box' ? 0
+    : values.reduce((sum, value) => sum + Number.parseFloat(value), 0);
+  const width = Number.parseFloat(style.width) + extra(style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
+  const height = Number.parseFloat(style.height) + extra(style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth);
+  ensure(width > 0 && height > 0, cssBox);
+  return { scaleX: box.width / width, scaleY: box.height / height };
+}
+
+function applyPaintClip(element, style, area, label) {
+  const { legacy, inset } = parsePaintClip(style);
+  if (!legacy && !inset) return area;
+  const box = element.getBoundingClientRect();
+  const { scaleX, scaleY } = getPaintClipScale(element, box, style, label);
+  let shown = area;
+  if (legacy) {
+    const [top, right, bottom, left] = legacy;
+    shown = intersect(shown, {
+      top: top === 'auto' ? box.top : box.top + Number.parseFloat(top) * scaleY,
+      right: right === 'auto' ? box.right : box.left + Number.parseFloat(right) * scaleX,
+      bottom: bottom === 'auto' ? box.bottom : box.top + Number.parseFloat(bottom) * scaleY,
+      left: left === 'auto' ? box.left : box.left + Number.parseFloat(left) * scaleX,
+    });
+  }
+  if (inset) {
+    const [top, right = top, bottom = top, left = right] = inset;
+    const distance = (value, span, scale) => Number.parseFloat(value) * (value.endsWith('%') ? span / 100 : scale);
+    shown = intersect(shown, {
+      top: box.top + distance(top, box.height, scaleY),
+      right: box.right - distance(right, box.width, scaleX),
+      bottom: box.bottom - distance(bottom, box.height, scaleY),
+      left: box.left + distance(left, box.width, scaleX),
+    });
+  }
+  return shown;
+}
+
 function visibleArea(element, bounds, view, label, { clipSelf = false, clipViewportX = true, requireArea = true } = {}) {
   const { document, viewport, hostClip } = view;
   let result = intersect(bounds, viewport, clipViewportX);
@@ -114,9 +198,11 @@ function visibleArea(element, bounds, view, label, { clipSelf = false, clipViewp
   let position;
   let offsetParent;
   for (const ancestor of getRecordRenderedAncestry(element)) {
-    if (ancestor === document.documentElement || ancestor === document.scrollingElement) continue;
     const style = document.defaultView.getComputedStyle(ancestor);
     if (style.display === 'contents') continue;
+    // Paint clipping applies even where a positioned child escapes overflow clipping.
+    result = applyPaintClip(ancestor, style, result, label);
+    if (ancestor === document.documentElement || ancestor === document.scrollingElement) continue;
     // A positioned box can escape an overflow ancestor before its containing block.
     if (position && ancestor !== offsetParent && !establishesContainingBlock(style, position)) continue;
     position = ['absolute', 'fixed'].includes(style.position) ? style.position : undefined;
@@ -261,10 +347,19 @@ function frameContentOrigin(frame, label) {
   };
 }
 
-function assertActionHit(element, document, label) {
+function assertActionHit({ element, label, portalRoot }, root, document) {
+  const ancestry = getRecordRenderedAncestry(element);
+  if (portalRoot === undefined) {
+    ensure(ancestry?.includes(root), label + '必须属于代表页，外置操作需声明页面专用 Portal 容器');
+  } else {
+    ensure(portalRoot instanceof document.defaultView.Element && portalRoot.isConnected &&
+      portalRoot.ownerDocument === document && portalRoot !== element &&
+      ancestry?.includes(portalRoot) && !ancestry.includes(root) && !getRecordRenderedAncestry(root).includes(portalRoot),
+    label + '需要同一文档中实际承载此操作的页面专用 Portal 容器');
+  }
   const box = rectangle(element, document, label);
   const unavailable = element.matches(':disabled') ||
-    getRecordRenderedAncestry(element).some(node => node.hasAttribute('inert') || node.getAttribute('aria-disabled') === 'true');
+    ancestry.some(node => node.hasAttribute('inert') || node.getAttribute('aria-disabled') === 'true');
   let point = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
   const hit = hitAt(document, point.x, point.y);
   ensure(!unavailable && hit && getRecordRenderedAncestry(hit)?.includes(element), `${label}的中心无法点击或已被遮挡`);
@@ -324,7 +419,7 @@ export function assertRepresentativePageLayout({
   }
 
   for (const center of centers) assertCenteredFeedback(center, root, view, tolerance);
-  for (const { label, element } of actions) assertActionHit(element, document, label);
+  for (const action of actions) assertActionHit(action, root, document);
 }
 
 function isVisibleRecordIdentityElement(element) {

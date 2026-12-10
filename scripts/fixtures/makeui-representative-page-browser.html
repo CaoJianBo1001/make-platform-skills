@@ -65,6 +65,10 @@
     { id: 'off-center', profile: narrow, state: 'loading', expected: /等待反馈.*居中|居中.*等待反馈/ },
     { id: 'covered-action', profile: wide, state: 'filled', expected: /主操作.*点击|点击.*主操作/ },
     { id: 'clipped-action', profile: narrow, state: 'filled', expected: /主操作.*点击|点击.*主操作/ },
+    { id: 'outside-representative-action', profile: narrow, state: 'filled', expected: /主操作.*属于代表页/ },
+    { id: 'page-portal-action', profile: narrow, state: 'filled' },
+    { id: 'shared-portal-root', profile: narrow, state: 'filled', expected: /主操作.*专用 Portal/ },
+    { id: 'covered-page-portal-action', profile: narrow, state: 'filled', expected: /主操作.*点击|点击.*主操作/ },
     { id: 'page-overflow', profile: narrow, state: 'filled', expected: /横向溢出/ },
     { id: 'declared-page-scroll', profile: narrow, state: 'filled' },
     { id: 'hidden-alignment', profile: narrow, state: 'filled', expected: /正文共边/ },
@@ -88,6 +92,14 @@
     { id: 'feedback-wrapper-at-edge', profile: narrow, state: 'loading', expected: /等待反馈.*居中/ },
     { id: 'feedback-wrapper-without-text', profile: narrow, state: 'loading', expected: /等待反馈.*(?:文字|文案|内容)/ },
     { id: 'inline-overflow-feedback', profile: narrow, state: 'loading' },
+    { id: 'clipped-scaled-svg-feedback', profile: narrow, state: 'loading', clipStyle: 'inset(8px)', expected: /等待反馈.*(?:可见|截断)/ },
+    { id: 'visible-scaled-svg-feedback', profile: narrow, state: 'loading', clipStyle: 'inset(4px)' },
+    { id: 'clipped-scaled-fractional-feedback', profile: narrow, state: 'loading', clipStyle: {
+      width: '20.4375px', clip: 'rect(0px, 20px, 14px, 0px)', transform: 'translate(-40.875px, -28px) scale(4)',
+    }, expected: /等待反馈.*截断/ },
+    { id: 'visible-scaled-fractional-feedback', profile: narrow, state: 'loading', clipStyle: {
+      width: '20.5625px', clip: 'rect(0px, 20.5625px, 14px, 0px)', transform: 'translate(-41.125px, -28px) scale(4)',
+    } },
     { id: 'transparent-feedback-color', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent', expected: /等待反馈.*实际可见.*文字/ },
     { id: 'transparent-feedback-fill', profile: narrow, state: 'loading', feedbackStyle: 'color:teal;-webkit-text-fill-color:transparent', expected: /等待反馈.*实际可见.*文字/ },
     { id: 'visible-feedback-stroke', profile: narrow, state: 'loading', feedbackStyle: 'color:transparent;-webkit-text-stroke:1px teal' },
@@ -102,6 +114,8 @@
   const actionCases = [
     'correct-detail', 'stale-detail', 'wrong-detail', 'wrong-detail-with-related-target', 'hidden-target-detail',
     'clipped-target-identity', 'partially-clipped-target-identity',
+    'legacy-clip-hidden-identity', 'legacy-clip-partial-identity', 'legacy-clip-visible-identity',
+    'fractional-clip-target-identity', 'static-legacy-clip-ignored', 'inset-clip-hidden-identity',
     'zero-font-target-identity', 'visible-split-target-identity',
   ].map(id => ({ id, profile: narrow, state: 'filled' }));
 
@@ -139,6 +153,7 @@
     const action = get('add');
     action.addEventListener('click', () => { get('action-outcome').textContent = '已添加记录'; });
     let owner;
+    let portalRoot;
     let insetContainer = root;
     let box = 'padding';
     let measureAction = true;
@@ -206,6 +221,27 @@
       case 'inline-overflow-feedback':
         get('feedback').innerHTML = '<span style="overflow:hidden">正在读取记录</span>';
         break;
+      case 'clipped-scaled-svg-feedback':
+      case 'visible-scaled-svg-feedback': {
+        result.style.position = 'relative';
+        get('feedback').innerHTML = '<svg width="20" height="20"><rect id="indicator" x="5.5" y="5.5" width="1" height="1"/></svg>';
+        const svg = get('indicator').ownerSVGElement;
+        Object.assign(svg.style, {
+          position: 'absolute', left: '50%', top: '50%', transform: 'translate(-12px, -12px) scale(2)',
+          transformOrigin: 'top left', clipPath: clipStyle,
+        });
+        break;
+      }
+      case 'clipped-scaled-fractional-feedback':
+      case 'visible-scaled-fractional-feedback': {
+        result.style.position = 'relative';
+        get('feedback').innerHTML = '<span id="indicator"></span>';
+        Object.assign(get('indicator').style, {
+          position: 'absolute', left: '50%', top: '50%', height: '14px',
+          transformOrigin: 'top left', background: '#263140', ...clipStyle,
+        });
+        break;
+      }
       case 'asymmetric-content-center':
       case 'asymmetric-padding-center':
         result.style.paddingTop = '48px';
@@ -227,6 +263,27 @@
         break;
       }
       case 'clipped-action': Object.assign(tools.style, { alignItems: 'flex-start', height: '5px', overflow: 'hidden' }); break;
+      case 'outside-representative-action':
+      case 'page-portal-action':
+      case 'shared-portal-root':
+      case 'covered-page-portal-action': {
+        owner = document.createElement('div');
+        root.before(owner);
+        owner.append(root);
+        const mount = document.createElement('div');
+        mount.style.display = 'contents';
+        owner.append(mount);
+        mount.append(action);
+        tools.style.minHeight = '32px';
+        if (id === 'shared-portal-root') portalRoot = owner;
+        else if (id !== 'outside-representative-action') portalRoot = mount;
+        if (id === 'covered-page-portal-action') {
+          const blocker = document.createElement('span');
+          blocker.className = 'fixture-shield';
+          mount.append(blocker);
+        }
+        break;
+      }
       case 'page-overflow':
       case 'declared-page-scroll': result.style.width = '145vw'; break;
       case 'hidden-alignment': tools.style.visibility = 'hidden'; break;
@@ -338,7 +395,24 @@
           throw new Error('绝对定位反馈的夹具未跨过静态裁剪容器');
         }
       }
-      const parts = [{ element: get('feedback-label') ?? get('feedback'), kind: 'text' }];
+      if (id.endsWith('scaled-svg-feedback')) {
+        const indicator = get('indicator');
+        const bounds = indicator.getBoundingClientRect();
+        const hit = document.elementFromPoint((bounds.left + bounds.right) / 2, (bounds.top + bounds.bottom) / 2);
+        if ((hit === indicator) !== (id === 'visible-scaled-svg-feedback')) {
+          throw new Error('浏览器缩放图形裁剪夹具未显示预期的命中区域');
+        }
+      }
+      if (id.endsWith('scaled-fractional-feedback')) {
+        const indicator = get('indicator');
+        const bounds = indicator.getBoundingClientRect();
+        const hit = document.elementFromPoint(bounds.right - 0.5, (bounds.top + bounds.bottom) / 2);
+        if ((hit === indicator) !== (id === 'visible-scaled-fractional-feedback')) {
+          throw new Error('浏览器小数像素夹具未显示预期的裁剪边');
+        }
+      }
+      const parts = id.endsWith('scaled-svg-feedback') || id.endsWith('scaled-fractional-feedback')
+        ? [] : [{ element: get('feedback-label') ?? get('feedback'), kind: 'text' }];
       if (get('indicator')) parts.push({ element: get('indicator'), kind: 'box' });
       assertRepresentativePageLayout({
         root, owner, tolerance: 1,
@@ -348,7 +422,7 @@
           label: '等待反馈', container: result, boundary: get('result-boundary'), box,
           parts,
         }],
-        actions: measureAction ? [{ label: '主操作', element: action }] : [],
+        actions: measureAction ? [{ label: '主操作', element: action, portalRoot }] : [],
         allowHorizontalPageScroll: id === 'declared-page-scroll',
       });
       finish(null, expected);
@@ -361,7 +435,7 @@
     render(fixture);
     get('result').insertAdjacentHTML('beforeend', `
       <button type="button" id="open-detail">打开记录 B</button>
-      <aside aria-label="活动详情" data-testid="active-record-detail">
+      <aside aria-label="活动详情" data-testid="active-record-detail" style="min-height:30px">
         <strong id="detail-id" data-testid="record-identity">记录 A</strong>
       </aside>
       <output id="identity-outcome" aria-label="当前主记录编号"></output>`);
@@ -404,6 +478,41 @@
         }
         clip.textContent = '记录 B';
         identity.replaceChildren(clip);
+      }
+      if (fixture.id === 'legacy-clip-hidden-identity' || fixture.id === 'legacy-clip-partial-identity') {
+        identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
+        identity.textContent = '记录 B';
+        identity.style.position = 'absolute';
+        identity.style.clip = fixture.id === 'legacy-clip-hidden-identity'
+          ? 'rect(0px, 0px, 0px, 0px)' : 'rect(0px, 25px, auto, 0px)';
+      }
+      if (fixture.id === 'legacy-clip-visible-identity' || fixture.id === 'static-legacy-clip-ignored') {
+        identity.textContent = '记录 B';
+        if (fixture.id === 'legacy-clip-visible-identity') {
+          Object.assign(identity.style, { position: 'absolute', clip: 'rect(-2px, auto, auto, -2px)' });
+        } else {
+          identity.style.clip = 'rect(0px, 0px, 0px, 0px)';
+        }
+      }
+      if (fixture.id === 'fractional-clip-target-identity') {
+        identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
+        identity.textContent = '记录 B';
+        identity.style.whiteSpace = 'nowrap';
+        const clip = document.createElement('span');
+        Object.assign(clip.style, {
+          position: 'absolute', width: '1.49px', height: '24px', clip: 'rect(0px, 34px, 24px, 0px)',
+        });
+        identity.before(clip);
+        clip.append(identity);
+      }
+      if (fixture.id === 'inset-clip-hidden-identity') {
+        identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
+        identity.textContent = '记录 B';
+        const clip = document.createElement('span');
+        Object.assign(clip.style, { display: 'block', height: '30px', clipPath: 'border-box inset(50%)' });
+        identity.before(clip);
+        clip.append(identity);
+        identity.style.position = 'absolute';
       }
       if (fixture.id === 'zero-font-target-identity') {
         identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');

@@ -101,10 +101,15 @@ if (serve) {
     const report = page.locator('#case-report[data-state="done"]');
     await report.waitFor();
     const items = report.locator('li');
-    assert.equal(await items.count(), 42);
+    assert.equal(await items.count(), 50);
     assert.deepEqual(await report.locator('li[data-outcome="fail"]').allTextContents(), []);
 
     await page.goto(`${url}?case=wide-filled`);
+    assert.equal(await page.locator('#fixture-result').getAttribute('data-outcome'), 'pass');
+    await clickCurrentCenter(page, '添加记录');
+    await page.locator('#action-outcome').filter({ hasText: '已添加记录' }).waitFor();
+
+    await page.goto(`${url}?case=page-portal-action`);
     assert.equal(await page.locator('#fixture-result').getAttribute('data-outcome'), 'pass');
     await clickCurrentCenter(page, '添加记录');
     await page.locator('#action-outcome').filter({ hasText: '已添加记录' }).waitFor();
@@ -117,6 +122,12 @@ if (serve) {
       { actionCase: 'hidden-target-detail', actualRecord: '记录 A', targetOpened: false },
       { actionCase: 'clipped-target-identity', rejected: /(?:记录身份|主编号).*(?:可见|裁切)/ },
       { actionCase: 'partially-clipped-target-identity', rejected: /(?:记录身份|主编号).*(?:可见|裁切)/ },
+      { actionCase: 'legacy-clip-hidden-identity', rejected: /可见.*记录身份|记录身份.*可见/ },
+      { actionCase: 'legacy-clip-partial-identity', rejected: /记录身份.*裁切/ },
+      { actionCase: 'legacy-clip-visible-identity', actualRecord: '记录 B', targetOpened: true },
+      { actionCase: 'fractional-clip-target-identity', rejected: /记录身份.*裁切/ },
+      { actionCase: 'static-legacy-clip-ignored', actualRecord: '记录 B', targetOpened: true },
+      { actionCase: 'inset-clip-hidden-identity', rejected: /可见.*记录身份|记录身份.*可见/ },
       { actionCase: 'zero-font-target-identity', rejected: /记录身份.*可见/ },
       { actionCase: 'visible-split-target-identity', actualRecord: '记录 B', targetOpened: true },
     ];
