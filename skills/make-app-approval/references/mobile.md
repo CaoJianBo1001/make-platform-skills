@@ -38,9 +38,9 @@
 
 ## 任务详情、字段与操作
 
-- 任务卡片以真实 `processInstanceId + taskId` 进入可直达、刷新的全屏任务路由；实例卡片以 processInstanceId 进入 `/bpm/instances/:processInstanceId`，不伪造 taskId。两种详情都保留租户/应用 query 和字符串 ID。手机根账户栏、底部 Tab 不与任务页重复叠加，返回保留列表条件、加载内容和滚动，办理成功才刷新。
+- 任务卡片用真实 `processInstanceId + taskId` 定位，实例卡片只用 `processInstanceId` 打开只读详情。按 [详情入口与宿主容器](package-and-list.md#详情入口与宿主容器) 打开，使用站内全屏页时沿用宿主可直达、可刷新的站内路由，保留租户／应用 query 和字符串 ID。详情独占全屏时不重复叠加手机根账户栏和底部 Tab。返回保留列表条件、已加载内容和滚动位置，办理成功才刷新。
 - 以 ApprovalTaskDetail 的 renderLayout 组合可选 `detail/sections/actionItems`（核验实际产物）。加载或失败时 sections 不存在，必须渲染原 content 中的加载/重试，并保留手机页头返回；只有 sections 存在的成功态才分别渲染 application/history/opinion/feedback，不再同时挂 content。可选 summary 只用于标题、发起人与提交时间，不作为授权依据。
-- 审批详情/审批记录页签点击后滚动定位同一正文中的区块，不隐藏或重建字段草稿；页头、操作底栏在正文滚动之外。桌面/平板继续原抽屉、宽度和全屏行为。
+- 审批详情/审批记录页签点击后滚动定位同一正文中的区块，不隐藏或重建字段草稿；页头、操作底栏在正文滚动之外。
 - 任务当前节点 fieldPermission/actions 与 PC 同源，混合编辑和只读，不把手机任务详情统一设为只读；实例始终只读。复用原数值、日期、附件、Lookup 和候选链路；只读不获取编辑候选，禁用状态不接受回写。
 - 优先复用 MobilePageHeader、移动日期/范围/日期时间、选项、身份及附件字段；Lookup 复用宿主已有的任务授权候选。普通字段同排左标签右值，附件可全宽，长内容自然撑高；标签槽 minmax(96px,34%)、普通行至少 56px，只读 14px/24px，编辑输入至少 16px、交互高度至少 44px。使用公开 form-value/trigger 类，不覆盖公共组件私有结构。
 - 选择器取消不改值，时间秒值、长 ID、数值原文精度、已选名称及 File 对象保持；附件继续原预上传与授权，不另走普通记录保存。
