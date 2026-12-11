@@ -32,7 +32,7 @@ export function getSavedRecordApprovalIntents({ hasDefinition, status, locked, c
 
 ## 撤回资格
 
-业务详情按 `entityKey + recordId` 查询 `bpm-process / GetResource`，校验返回定位与当前记录一致，从 `starter.userId` 取得真实发起人：
+业务详情向宿主 Service 提交 `{ entityKey, recordId }`，由 Service 按 [请求合同](workflow-api.md#实例与业务记录定位) 注入部署应用标识并查询 `bpm-process / GetResource`。通过 [实例可见性授权](workflow-api.md#实例可见性授权) 后，校验返回定位与当前记录一致，从 `starter.userId` 取得真实发起人。
 
 - 当前登录用户与真实 starter 相同；字符串 ID 无损比较，数值只允许安全整数转换。
 - 最新 `processStatus` 为 IN_APPROVAL 或 RETURNING，且没有 endedAt；无可靠发起人、读取失败或流程已结束，不显示/不执行撤回。

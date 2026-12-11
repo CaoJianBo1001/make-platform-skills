@@ -50,7 +50,7 @@ key 去除首尾空白、按首次出现去重。先取得当前权限过滤 Sch
 | 已有记录直接发起 | 查询 | 对象资格与记录状态；发起资格交 Workflow，不读取 START 配置、不附加普通 CRUD 权限 | 对原 recordId 调用 bpm-process / CreateResource，沿用发起部门选择 |
 | 已有记录普通编辑 | 不依赖 | 原 IAM、记录状态和锁；不套用启动字段授权 | 原普通更新；编辑后发起只在保存成功后独立执行上一行 |
 | 任务详情／办理 | 不依赖 | 当前任务 fieldPermission/actions 与同次 bpm-task 的 formMetadata | 原任务读取与动作，不经普通记录更新 |
-| 实例详情／历史／合法撤回 | 不依赖 | 实例／历史／撤回自身的 Workflow 访问与动作资格 | 原实例、历史及撤回接口 |
+| 实例详情／历史／合法撤回 | 不依赖 | 详情和历史按 [实例可见性授权](workflow-api.md#实例可见性授权) 读取，撤回由 Workflow 核验发起人与状态 | 原实例、历史及撤回接口 |
 
 已有记录发起、普通编辑和撤回的细节见 [记录生命周期](record-lifecycle.md)。不能把审批新建的 START 字段读取或 data.record.create 门禁复用为已有记录发起的前置条件。
 

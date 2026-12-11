@@ -82,7 +82,7 @@ const taskDetail = <ApprovalTaskDetail {...existingTaskProps}
 
 ## 手机实例详情
 
-已发起列表详情和实例独立页共用同一个 ApprovalInstanceProvider、字段转换及 renderField，读取一次 bpm-process 并从 data.formMetadata 取定义。定位只有 processInstanceId；不依赖 currentTasks，也不调用任务动作或编辑候选。复用 [实例合同](initiated-instances.md)，不要将实例包装成伪任务。
+已发起列表详情和实例独立页共用同一个 ApprovalInstanceProvider、字段转换及 renderField。实例 provider 只提交 `processInstanceId`，宿主 Service 按 [实例合同](initiated-instances.md) 读取一次 `bpm-process` 并从 `data.formMetadata` 取定义。只读实例不依赖 currentTasks，也不调用任务动作或编辑候选。不要将实例包装成伪任务。
 
 实例 renderLayout 的 sections 只有 application/history/feedback，没有 opinion 或 actionItems；加载／失败时 sections 可能不存在，保留 content 中的加载与重试。手机使用同一 MobileDetailPage，实例不显示意见和办理底栏。下面的 composeApprovalInstanceLayout 与 composeApprovalTaskLayout 都是 [随包参考适配器](../assets/mobile-detail-layout.mjs) 的函数，不是 npm 导出；两个 renderExisting... 为宿主已有容器。
 

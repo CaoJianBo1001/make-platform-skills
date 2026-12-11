@@ -5,22 +5,24 @@
 ## 定位与数据
 
 - 待处理／已完成任务详情：使用已核验 task detail 的 processInstanceId，标题“审批记录”，传入 ApprovalTaskDetail.history。
-- 已发起实例详情（列表详情与独立页）：使用已核验实例详情的 processInstanceId，标题“审批记录”，传入 ApprovalInstanceDetail.history；不要求 taskId，不调用 bpm-task 补定位，不以 currentTasks 是否为空决定能否查看，已结束实例仍可读取历史。详情与时间线的访问授权由各自后端接口判断。
-- 业务对象详情：使用 entityKey + recordId，标题“审批流程”；应用已接入且记录有非空、非 UNSUBMITTED 状态时查询。当前对象解绑不删除历史入口。
-- 请求经宿主 Service → `bpm-timeline / MakeService.ListResources`，实例定位与记录定位二选一，后者由 Service 注入 appKey；接口不分页，一次返回完整 data 数组，没有 pagination。新调用不发送 pagination；旧参数按后端合同兼容忽略，不校验页码、补默认值或转发。
+- 已发起实例详情（列表详情与独立页）：使用已核验实例详情的 processInstanceId，标题“审批记录”，传入 ApprovalInstanceDetail.history。不要求 taskId，不调用 bpm-task 补定位，已结束且没有 currentTasks 的实例仍可按授权读取历史。
+- 业务对象详情：按 entityKey + recordId 定位，标题“审批流程”。应用已接入且记录有非空、非 UNSUBMITTED 状态时查询，当前对象解绑不删除历史入口。已有业务进度路由在 Service 内先查实例、再按实例查时间线时，按 [自定义审批进度接口](workflow-api.md#自定义审批进度接口) 接入。
+- 三个展示落点共用 [实例可见性授权](workflow-api.md#实例可见性授权)。合法打开详情仍须核实历史的服务端授权。
+- 请求经宿主 Service → `bpm-timeline / MakeService.ListResources`，按 [实例与业务记录定位](workflow-api.md#实例与业务记录定位) 及 [目标 Workflow 版本](workflow-api.md#workflow-版本与存量迁移) 构造上游正文。接口不分页，一次返回完整 data 数组，没有 pagination。新调用不发送 pagination。旧参数兼容忽略，不校验页码、补默认值或转发。
 - 校验 data 数组、非空 eventId 及实例匹配。按记录定位时校验返回事件属于同一实例，不能把多个实例混在同一表格。
 - 事件包含 PROCESS_STARTED、TASK_ACTION、TASK_PENDING。保留后端顺序、重复节点与轮次，不按 nodeKey 合并，不自行按 eventTime 重排；后端把实际待办置顶，历史随后按后端顺序返回，不补造尚未创建的未来节点。
 - TASK_PENDING 的 operator 表示待审批人，eventTime/comment 不返回，actionResult 为 `-`；历史 operator 表示实际操作人。operator 缺失时显示 `-`，只返回 userId 时保留 ID，不额外查人；不得另取 assignee/candidateUsers 拼接记录。
 
-任务和实例按流程实例定位时，时间线请求体相同，均不传 taskId 或分页参数：
+任务和实例按流程实例定位时，浏览器都向宿主 Service 提交 `{ processInstanceId }`。新合同下 Service 向 Workflow 发送以下正文，`appKey` 取部署配置。两段请求均不传 `taskId` 或分页参数。
 
 ```json
 {
+  "appKey": "sample_app",
   "processInstanceId": "sample_instance"
 }
 ```
 
-业务记录定位仍使用上述 appKey/entityKey/recordId 三元组，与实例定位互斥；不因复用历史组件而混传两种定位。
+业务记录定位由浏览器提交 `{ entityKey, recordId }`，Service 向 Workflow 发送 `{ appKey, entityKey, recordId }`。两种定位互斥。
 
 ## 两个展示落点
 
