@@ -1,5 +1,5 @@
 # make-platform-skills
-make 平台的 skill
+Make 平台的 Skill 安装与使用指南。历史变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 安装、更新与发布通道
 
