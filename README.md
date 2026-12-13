@@ -26,6 +26,8 @@ makecli skills update
 
 `makecli skills read` 读取二进制构建时内嵌的快照；要使用切换后的全局 Skill，应让 Agent 加载已安装的 Skill 文件。
 
+查询应用等操作返回 `_notice.update` 时，makecli Skill 要求 Agent 在完成任务后简短提示当前版本、可用版本和 `makecli update`。同一对话中，每个目标版本提醒一次。提示本身不会触发安装。
+
 ### 直接使用 npx
 
 下面将全部 Skill 全局安装到 Codex 和 Claude Code；其他工具可替换 `--agent` 后的标识：

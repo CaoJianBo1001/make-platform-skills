@@ -33,3 +33,16 @@ for (const selection of [
     assert.deepEqual(JSON.parse(result.stdout), { ...selection, operation: ['configure', 'verify'] });
   });
 }
+
+test('预检示例在精简 JSON 时保留升级提示，过滤凭据', t => {
+  const filter = skill.match(/`jq '([^']+)'`/)?.[1];
+  assert.ok(filter?.includes('._notice.update'), '预检示例须保留顶层更新提示');
+  const update = { current: '0.5.21', latest: '0.5.24', command: 'makecli update' };
+  for (const notice of [undefined, { update }]) {
+    const input = JSON.stringify({ valid: true, token: 'test-only', _notice: notice });
+    const result = spawnSync('jq', [filter], { input, encoding: 'utf8' });
+    if (result.error?.code === 'ENOENT') return t.skip('未安装可选工具 jq');
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout), { valid: true, update: notice?.update ?? null });
+  }
+});
