@@ -97,12 +97,13 @@ if (serve) {
     const page = await browser.newPage({ viewport: { width: 1250, height: 760 } });
     const moduleURL = new URL(`${testMount}${helper}`, url).href;
 
-    await page.goto(url);
-    const report = page.locator('#case-report[data-state="done"]');
-    await report.waitFor();
-    const items = report.locator('li');
-    assert.equal(await items.count(), 50);
-    assert.deepEqual(await report.locator('li[data-outcome="fail"]').allTextContents(), []);
+    await context.test('representative layout cases match actual browser geometry', async () => {
+      await page.goto(url);
+      const report = page.locator('#case-report[data-state="done"]');
+      await report.waitFor();
+      assert.equal(await report.locator('li').count(), 61);
+      assert.deepEqual(await report.locator('li[data-outcome="fail"]').allTextContents(), []);
+    });
 
     await page.goto(`${url}?case=wide-filled`);
     assert.equal(await page.locator('#fixture-result').getAttribute('data-outcome'), 'pass');
@@ -128,6 +129,9 @@ if (serve) {
       { actionCase: 'fractional-clip-target-identity', rejected: /记录身份.*裁切/ },
       { actionCase: 'static-legacy-clip-ignored', actualRecord: '记录 B', targetOpened: true },
       { actionCase: 'inset-clip-hidden-identity', rejected: /可见.*记录身份|记录身份.*可见/ },
+      { actionCase: 'offscreen-rotated-cached-detail', actualRecord: '记录 B', targetOpened: true },
+      { actionCase: 'zero-rotation-clip-identity', actualRecord: '记录 B', targetOpened: true },
+      { actionCase: 'visible-rotated-clip-identity', rejected: /无法按矩形量测的裁剪变换/ },
       { actionCase: 'zero-font-target-identity', rejected: /记录身份.*可见/ },
       { actionCase: 'visible-split-target-identity', actualRecord: '记录 B', targetOpened: true },
     ];
@@ -138,6 +142,17 @@ if (serve) {
         const before = await readIdentity();
         assert.equal(before, '记录 A');
         await clickCurrentCenter(page, '打开记录 B');
+        if (actionCase === 'offscreen-rotated-cached-detail') {
+          const cached = await page.locator('#offscreen-detail').evaluate(node => ({
+            detailRight: node.getBoundingClientRect().right,
+            identityRight: node.querySelector('[data-testid="record-identity"]').getBoundingClientRect().right,
+            rotate: getComputedStyle(node).rotate,
+            clipPath: getComputedStyle(node).clipPath,
+          }));
+          assert.ok(cached.detailRight < 0 && cached.identityRight < 0);
+          assert.equal(cached.rotate, '12deg');
+          assert.equal(cached.clipPath, 'inset(0px)');
+        }
         if (rejected) {
           await page.getByRole('heading', { name: '记录 C 的详情', exact: true }).waitFor();
           await assert.rejects(readIdentity, rejected);
@@ -148,6 +163,192 @@ if (serve) {
         assert.equal(actual !== before && actual === '记录 B', targetOpened);
       });
     }
+
+    await context.test('a visible record identity cannot be ignored with its offscreen detail', async () => {
+      await page.goto(`${url}?case=visible-identity-in-offscreen-detail`);
+      assert.equal(await readDetailIdentity(page, moduleURL), '记录 A');
+      await clickCurrentCenter(page, '打开记录 B');
+      const rendered = await page.locator('#escaped-identity').evaluate(identity => {
+        const box = identity.getBoundingClientRect();
+        const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return {
+          detailRight: identity.parentElement.getBoundingClientRect().right,
+          identityLeft: box.left,
+          hit: identity.contains(hit),
+        };
+      });
+      assert.ok(rendered.detailRight < 0 && rendered.identityLeft > 0);
+      assert.equal(rendered.hit, true, 'the cached record identity must actually be visible at its measured position');
+      await assert.rejects(() => readDetailIdentity(page, moduleURL), /记录身份.*复核|(?:可见|活动).*记录(?:详情|身份)/);
+    });
+
+    for (const { actionCase, identityOffscreen, textHit, transparent } of [
+      { actionCase: 'visible-text-in-offscreen-identity', identityOffscreen: true, textHit: true },
+      { actionCase: 'transparent-text-in-onscreen-identity', identityOffscreen: false, textHit: true, transparent: true },
+      { actionCase: 'clipped-text-in-onscreen-identity', identityOffscreen: false, textHit: false },
+    ]) {
+      await context.test(`cached identity checks actual rendered text: ${actionCase}`, async () => {
+        await page.goto(`${url}?case=${actionCase}`);
+        assert.equal(await readDetailIdentity(page, moduleURL), '记录 A');
+        await clickCurrentCenter(page, '打开记录 B');
+        const rendered = await page.locator('#cached-identity').evaluate(identity => {
+          const text = identity.firstElementChild ?? identity;
+          const box = text.getBoundingClientRect();
+          const style = getComputedStyle(text);
+          return {
+            rootRight: identity.parentElement.getBoundingClientRect().right,
+            identityRight: identity.getBoundingClientRect().right,
+            textLeft: box.left,
+            hit: text.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)),
+            fill: style.getPropertyValue('-webkit-text-fill-color'),
+            shadow: style.textShadow,
+            strokeWidth: style.getPropertyValue('-webkit-text-stroke-width'),
+            backgroundClip: style.backgroundClip,
+          };
+        });
+        assert.ok(rendered.rootRight < 0 && rendered.textLeft > 0);
+        assert.equal(rendered.identityRight < 0, identityOffscreen);
+        assert.equal(rendered.hit, textHit);
+        if (transparent) {
+          assert.equal(rendered.fill, 'rgba(0, 0, 0, 0)');
+          assert.equal(rendered.shadow, 'none');
+          assert.equal(rendered.strokeWidth, '0px');
+          assert.equal(rendered.backgroundClip, 'border-box');
+        }
+        if (identityOffscreen) {
+          await assert.rejects(() => readDetailIdentity(page, moduleURL), /其他详情.*可见记录身份/);
+        } else {
+          assert.equal(await readDetailIdentity(page, moduleURL), '记录 B');
+        }
+      });
+    }
+
+    const layeredIdentityURL = new URL('layered-record-identity', url).href;
+    const overhangFont = await readFile(new URL('./fixtures/makeui-overhang.woff', import.meta.url), 'base64');
+    await page.route(layeredIdentityURL, route => route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!doctype html><style>
+        @font-face {
+          font-family: MakeUIOverhangFixture;
+          src: url("data:font/woff;base64,${overhangFont}") format("woff");
+        }
+        body{margin:0;overflow:hidden;background:white;font:22px monospace}
+        #cached{position:fixed;left:-600px;top:72px;width:200px;height:105px;z-index:1}
+        #stale{position:absolute;left:730px;top:16px;color:#f00;white-space:nowrap}
+        #current{position:fixed;left:96px;top:50px;width:510px;height:230px;z-index:2;background:#fff}
+        #number{margin:105px 30px 20px;color:#111}
+      </style>
+      <aside id="cached" data-testid="active-record-detail"><div id="stale" data-testid="record-identity">QA-A-001</div></aside>
+      <article id="current" data-testid="active-record-detail" data-record-detail-state="ready">
+        <div id="number" data-testid="record-identity">QA-B-002</div>
+      </article>`,
+    }));
+    const blanks = '\u00a0'.repeat(16);
+    for (const sample of [
+      { name: 'opaque cover', showsStale: false },
+      { name: 'opaque cover without pointer events', pointerEvents: 'none', showsStale: false },
+      { name: 'translucent cover', background: 'rgb(255 255 255 / 50%)', showsStale: true },
+      { name: 'translucent cover layer', opacity: '0.5', showsStale: true },
+      { name: 'partial cover', coverLeft: '180px', showsStale: true },
+      { name: 'rounded cover leaves a visible corner', coverLeft: '120px', coverRadius: '100px', showsStale: true },
+      { name: 'clipped opaque cover', coverClip: 'inset(60px 0 0 0)', showsStale: true },
+      { name: 'opaque cover in a lower stacking context', lowerContext: true, showsStale: true },
+      { name: 'text shadow escapes an opaque cover', textShadow: '0 -60px #f00', showsStale: true },
+      { name: 'first-line shadow escapes an opaque cover', shadowPseudo: '::first-line', showsStale: true },
+      { name: 'first-letter shadow escapes an opaque cover', shadowPseudo: '::first-letter', showsStale: true },
+      { name: 'glyph overhang escapes a cover matching the text range', fitCoverToRange: true, showsStale: true },
+      { name: 'glyph overhang enters the viewport from an offscreen text range', overhangAtViewport: true, showsStale: true },
+      { name: 'an explicit paint clip hides the offscreen glyph overhang', overhangAtViewport: true, clipPath: 'inset(0)', showsStale: false },
+      { name: 'an opaque cover hides the offscreen glyph overhang', overhangAtViewport: true, coverLeft: '0px', showsStale: false },
+      { name: 'uncovered stale number', cacheZIndex: '3', showsStale: true },
+      { name: 'trailing blanks only', cacheZIndex: '3', staleLeft: '480px', staleText: `QA-A-001${blanks}`, showsStale: false },
+      { name: 'trailing blanks with visible characters', cacheZIndex: '3', staleLeft: '540px', staleText: `QA-A-001${blanks}`, showsStale: true },
+      { name: 'leading blanks only', cacheZIndex: '3', staleLeft: '1720px', staleText: `${blanks}QA-A-001`, showsStale: false },
+      { name: 'internal blanks only', cacheZIndex: '3', staleText: `QA${blanks}A001`, clipPath: 'inset(0 60px 0 35px)', showsStale: false },
+      { name: 'internal blanks with clipped characters', cacheZIndex: '3', staleText: `QA${blanks}A001`, clipPath: 'inset(0 60px 0 5px)', showsStale: true },
+    ]) {
+      await context.test(`cached identity uses painted characters: ${sample.name}`, async () => {
+        await page.goto(layeredIdentityURL);
+        await page.evaluate(async ({ pointerEvents = '', background = '', coverLeft = '', coverRadius = '', opacity = '',
+          coverClip = '', lowerContext, cacheZIndex, staleLeft = '', staleText, clipPath = '', textShadow = '',
+          fitCoverToRange, overhangAtViewport, shadowPseudo }) => {
+          const current = document.querySelector('#current');
+          Object.assign(current.style, {
+            pointerEvents, background, left: coverLeft, opacity, clipPath: coverClip, borderRadius: coverRadius,
+          });
+          if (lowerContext) {
+            const context = document.createElement('div');
+            context.style.cssText = 'position:relative;z-index:0';
+            current.replaceWith(context);
+            context.append(current);
+          }
+          if (cacheZIndex) document.querySelector('#cached').style.zIndex = cacheZIndex;
+          const stale = document.querySelector('#stale');
+          Object.assign(stale.style, { left: staleLeft, clipPath, textShadow });
+          if (shadowPseudo) {
+            const style = document.createElement('style');
+            style.textContent = `#stale${shadowPseudo}{text-shadow:0 -60px #f00}`;
+            document.head.append(style);
+          }
+          if (staleText) stale.textContent = staleText;
+          if (fitCoverToRange || overhangAtViewport) {
+            // The fixture's digit 7 advances 500 units and paints to x=800 in a 1000-unit em.
+            const font = '96px MakeUIOverhangFixture';
+            const [face] = await document.fonts.load(font, '7');
+            const metrics = document.createElement('canvas').getContext('2d');
+            metrics.font = font;
+            const { width: advance, actualBoundingBoxRight } = metrics.measureText('7');
+            if (face?.status !== 'loaded' || !(actualBoundingBoxRight > advance + 2)) {
+              throw new Error('the fixture font must paint its digit beyond the right edge of its advance');
+            }
+            stale.style.font = font;
+            stale.textContent = '7';
+            const range = document.createRange();
+            range.selectNodeContents(stale);
+            const { left, right, width } = range.getBoundingClientRect();
+            if (overhangAtViewport) {
+              stale.style.left = `${stale.offsetLeft - right - 0.5}px`;
+              if (range.getBoundingClientRect().right >= 0) throw new Error('the text range must be offscreen');
+            } else {
+              Object.assign(current.style, { left: `${left}px`, width: `${width}px`, top: '0', height: '480px' });
+              document.querySelector('#number').style.cssText = 'margin:240px 0 0;white-space:nowrap';
+            }
+          }
+        }, sample);
+        assert.ok(await page.locator('#cached').evaluate(node => node.getBoundingClientRect().right < 0));
+        const stale = page.locator('#stale');
+        const screenshot = () => page.screenshot({ clip: { x: 0, y: 20, width: 1250, height: 220 } });
+        const rendered = await screenshot();
+        await stale.evaluate(node => { node.style.visibility = 'hidden'; });
+        assert.equal(rendered.equals(await screenshot()), !sample.showsStale,
+          'the screenshot must differ from hidden text only when stale characters are visible');
+        await stale.evaluate(node => { node.style.visibility = ''; });
+        const readIdentity = () => readDetailIdentity(page, moduleURL, true);
+        if (sample.showsStale) {
+          await assert.rejects(readIdentity, /其他详情.*可见记录身份/);
+        } else {
+          assert.equal(await readIdentity(), 'QA-B-002');
+        }
+      });
+    }
+
+    await context.test('detached cached detail does not interfere with the visible record identity', async () => {
+      await page.goto(`${url}?case=correct-detail`);
+      await clickCurrentCenter(page, '打开记录 B');
+      const identity = await page.getByTestId('active-record-detail').evaluate(async (detail, url) => {
+        const { readRepresentativeRecordIdentity } = await import(url);
+        const document = detail.ownerDocument;
+        const cached = document.createElement('aside');
+        const cachedIdentity = document.createElement('strong');
+        cachedIdentity.textContent = '记录 A';
+        cached.append(cachedIdentity);
+        return readRepresentativeRecordIdentity({
+          details: [cached, detail],
+          identities: [cachedIdentity, detail.querySelector('[data-testid="record-identity"]')],
+        });
+      }, moduleURL);
+      assert.equal(identity, '记录 B');
+    });
 
     for (const [actionCase, finalRecord] of [
       ['masked-wrong-detail', '记录 C'],
@@ -172,6 +373,98 @@ if (serve) {
         assert.equal(await readDetailIdentity(page, moduleURL, true), finalRecord);
       });
     }
+
+    await context.test('nominally zero clip can still hide an ambiguous cached identity', async () => {
+      await page.goto(`${url}?case=correct-detail`);
+      await clickCurrentCenter(page, '打开记录 B');
+      const results = await page.getByTestId('active-record-detail').evaluate(async (detail, url) => {
+        const { readRepresentativeRecordIdentity } = await import(url);
+        const { ownerDocument: document } = detail;
+        const cache = document.createElement('aside');
+        const identity = document.createElement('strong');
+        const width = 40000.03125;
+        const scale = 64;
+        cache.style.cssText = `position:absolute;left:${500 - width * scale}px;top:130px;width:${width}px;height:20px;transform-origin:0 0;transform:scaleX(${scale});z-index:10`;
+        identity.style.cssText = 'position:absolute;left:39999.953125px;white-space:nowrap;font:18px/20px monospace;transform-origin:0 0;transform:scaleX(.015625)';
+        identity.textContent = '记录 A';
+        cache.append(identity);
+        document.body.append(cache);
+        try {
+          return [width, 40000.015625].map(cut => {
+            cache.style.clipPath = `inset(0px 0px 0px ${cut}px)`;
+            const clip = getComputedStyle(cache).clipPath;
+            const hit = document.elementFromPoint(499.5, 140) === identity;
+            let error = null;
+            try {
+              readRepresentativeRecordIdentity({
+                details: [detail, cache],
+                identities: [detail.querySelector('[data-testid="record-identity"]'), identity],
+              });
+            } catch (failure) {
+              error = failure.message;
+            }
+            return { clip, hit, error };
+          });
+        } finally {
+          cache.remove();
+        }
+      }, moduleURL);
+      assert.equal(results[0].clip, results[1].clip);
+      assert.deepEqual(results.map(({ hit }) => hit), [false, true]);
+      for (const { error } of results) assert.match(error, /裁剪精度.*复核/);
+    });
+
+    await context.test('same-origin iframe retains host clipping precision', async () => {
+      await page.goto(`${url}?case=wide-filled`);
+      const results = await page.evaluate(async moduleURL => {
+        const { assertRepresentativePageLayout } = await import(moduleURL);
+        const host = document.createElement('div');
+        host.style.cssText = 'position:fixed;left:60px;top:10px;width:400.03125px;height:300px';
+        const frame = document.createElement('iframe');
+        frame.style.cssText = 'border:0;width:100%;height:100%;display:block';
+        frame.srcdoc = `<!doctype html><style>
+          *{box-sizing:border-box}body{margin:0}main{position:absolute;left:199.5px;width:170px;height:190px}
+          #marker{position:absolute;left:.03125px;top:22px;width:.5px;height:24px;background:blue}
+          #heading{position:absolute;left:0;top:8px;width:.53125px;height:12px}
+          #container{position:absolute;left:8px;top:106px;width:130px;height:40px}p{margin:0 10px}
+        </style><main><span id="heading"></span><div id="marker"></div><div id="container"><p>confirmation</p></div></main>`;
+        const loaded = new Promise(resolve => frame.addEventListener('load', resolve, { once: true }));
+        host.append(frame);
+        document.body.append(host);
+        try {
+          await loaded;
+          const target = frame.contentDocument;
+          const root = target.querySelector('main');
+          const marker = target.getElementById('marker');
+          const result = [];
+          for (const cut of ['200.03125px', '199.63125px']) {
+            host.style.clipPath = `inset(0px 0px 0px ${cut})`;
+            const intersectionWidth = await new Promise(resolve => {
+              const observer = new frame.contentWindow.IntersectionObserver(([entry]) => {
+                observer.disconnect();
+                resolve(entry.intersectionRect.width);
+              });
+              observer.observe(marker);
+            });
+            const options = {
+              root, tolerance: 1,
+              alignments: [{ label: '嵌入标记', edge: 'right', elements: [target.getElementById('heading'), marker] }],
+              insets: [{ label: '文字内边距', container: target.getElementById('container'), element: target.querySelector('p'), edges: { left: 10 } }],
+            };
+            let error = null;
+            try { assertRepresentativePageLayout(options); } catch (failure) { error = failure.message; }
+            result.push({ intersectionWidth, error });
+          }
+          return result;
+        } finally {
+          host.remove();
+        }
+      }, moduleURL);
+      assert.equal(results[0].intersectionWidth, 0);
+      assert.match(results[0].error, /嵌入标记.*裁剪精度.*复核/);
+      assert.ok(results[1].intersectionWidth > 0 && results[1].intersectionWidth < 1);
+      assert.equal(results[1].error, null);
+    });
 
     await context.test('test assets load under an explicit deployment prefix from a nested route', async () => {
       const { server: prefixed, url: baseURL } = await startFixture('/console/app/');
