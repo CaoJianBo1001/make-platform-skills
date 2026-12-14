@@ -45,6 +45,9 @@ jobs:
           node --test skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-conformance-suite.mjs
 
+      - name: Run schema delivery examples against released makecli
+        run: npm exec --yes --ignore-scripts --package=@qfeius/makecli@0.5.25 -- python3 scripts/test-makecli-schema-delivery.py -v
+
       - name: Execute analytics Skill examples against released 0.1.9
         run: |
           npm exec --yes --ignore-scripts \

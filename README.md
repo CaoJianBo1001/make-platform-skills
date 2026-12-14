@@ -24,7 +24,7 @@ makecli skills update
 
 `settings set` 只保存选择，运行安装或更新后才替换本地内容。`skills install`、`skills update`、`makecli update` 后的自动同步以及 `skills list` 的远端检查都沿用所选通道；已有的角色选择继续决定安装范围。`skills list` 展示的是目标通道与分支。
 
-`makecli skills read` 读取二进制构建时内嵌的快照；要使用切换后的全局 Skill，应让 Agent 加载已安装的 Skill 文件。
+`makecli skills read` 读取二进制构建时内嵌的快照；Agent 交付 Make App 时应打开当前安装目录中的 makecli Skill 及其相对引用。若与旧内嵌示例混装，沿用安装版交付指南；Schema 预览所需脚本随完整 Skill 安装。
 
 查询应用等操作返回 `_notice.update` 时，makecli Skill 要求 Agent 在完成任务后简短提示当前版本、可用版本和 `makecli update`。同一对话中，每个目标版本提醒一次。提示本身不会触发安装。
 
