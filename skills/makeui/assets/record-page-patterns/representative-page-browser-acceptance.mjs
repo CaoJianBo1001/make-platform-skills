@@ -11,6 +11,7 @@ const clippingOverflow = new Set(['auto', 'scroll', 'hidden', 'clip', 'overlay']
 const positioningProperties = ['transform', 'translate', 'rotate', 'scale', 'perspective', 'filter', 'backdropFilter'];
 const paintClipLength = /^-?(?:\d+(?:\.\d+)?|\.\d+)px$/;
 const paintInsetLength = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:px|%)$/;
+const zeroAngle = /^[+-]?(?:0+(?:\.0+)?|\.0+)(?:deg|grad|rad|turn)$/;
 
 function ensure(condition, message) {
   if (!condition) throw new Error(`[representative-page] ${message}`);
@@ -130,7 +131,10 @@ function hasPaintClipScale(element, label) {
     const style = view.getComputedStyle(ancestor);
     if (style.zoom && !['normal', '1', '100%'].includes(style.zoom)) scaled = true;
     if (style.display === 'contents') continue;
-    ensure([style.rotate, style.perspective, style.offsetPath].every(value => !value || value === 'none'), unsupported);
+    // In the computed rotate value, an optional axis precedes the angle.
+    const angle = style.rotate?.trim().split(/\s+/).at(-1);
+    ensure(!angle || angle === 'none' || zeroAngle.test(angle), unsupported);
+    ensure([style.perspective, style.offsetPath].every(value => !value || value === 'none'), unsupported);
     if (style.scale && style.scale !== 'none') {
       const scale = style.scale.split(/\s+/).map(value =>
         Number.parseFloat(value) / (value.endsWith('%') ? 100 : 1));
@@ -145,63 +149,106 @@ function hasPaintClipScale(element, label) {
   return scaled;
 }
 
-function getPaintClipScale(element, box, style, label) {
+function serializedLengthResolution(length) {
+  // Chromium emits six significant digits here and may omit trailing zeros.
+  return length === 0 ? 0 : 10 ** (Math.floor(Math.log10(Math.abs(length))) - 5);
+}
+
+function getPaintClipMetrics(element, box, style, label) {
   const { HTMLElement, SVGSVGElement } = element.ownerDocument.defaultView;
   // Descendant SVG elements may use a different reference box in SVG coordinates.
   const cssBox = label + '的裁剪缺少可换算的 CSS 边框框，请从真实界面复核';
   const html = element instanceof HTMLElement;
   ensure(html || (element instanceof SVGSVGElement && !element.ownerSVGElement), cssBox);
-  if (!hasPaintClipScale(element, label)) return { scaleX: 1, scaleY: 1 };
+  if (!hasPaintClipScale(element, label)) {
+    const normal = { scale: 1, scaleResolution: 0 };
+    return { horizontal: normal, vertical: normal };
+  }
   // The layout border box retains fractional sizes, unlike integer offset dimensions.
   ensure((!html || style.display !== 'inline') &&
     paintClipLength.test(style.width) && paintClipLength.test(style.height), cssBox);
-  const extra = (...values) => style.boxSizing === 'border-box' ? 0
-    : values.reduce((sum, value) => sum + Number.parseFloat(value), 0);
-  const width = Number.parseFloat(style.width) + extra(style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth);
-  const height = Number.parseFloat(style.height) + extra(style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth);
-  ensure(width > 0 && height > 0, cssBox);
-  return { scaleX: box.width / width, scaleY: box.height / height };
+  const axis = (paintedSpan, size, ...edges) => {
+    const lengths = (style.boxSizing === 'border-box' ? [size] : [size, ...edges]).map(Number.parseFloat);
+    const span = lengths.reduce((total, length) => total + length, 0);
+    const resolution = lengths.reduce((total, length) => total + serializedLengthResolution(length), 0);
+    ensure(span > resolution, cssBox);
+    const scale = paintedSpan / span;
+    return { scale, scaleResolution: scale * resolution / (span - resolution) };
+  };
+  return {
+    horizontal: axis(box.width, style.width, style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth),
+    vertical: axis(box.height, style.height, style.paddingTop, style.paddingBottom, style.borderTopWidth, style.borderBottomWidth),
+  };
 }
 
-function applyPaintClip(element, style, area, label) {
+function paintClipOffset(value, span, { scale, scaleResolution }) {
+  if (value === 'auto') return { distance: 0, resolution: 0 };
+  const length = Number.parseFloat(value);
+  const resolution = serializedLengthResolution(length);
+  if (value.endsWith('%')) return { distance: (length / 100) * span, resolution: (resolution / 100) * span };
+  return {
+    distance: length * scale,
+    resolution: resolution * scale + (Math.abs(length) + resolution) * scaleResolution,
+  };
+}
+
+function paintClipAxis(start, end, span, metrics, startValue, endValue, inset) {
+  const near = paintClipOffset(startValue, span, metrics);
+  const far = paintClipOffset(endValue, span, metrics);
+  const first = start + near.distance;
+  const last = inset ? end - far.distance
+    : endValue === 'auto' ? end : start + far.distance;
+  const remaining = inset ? span - (near.distance + far.distance)
+    : (endValue === 'auto' ? span : far.distance) - near.distance;
+  // Collapse arithmetic roundoff before adding the viewport position.
+  const roundoff = 4 * Number.EPSILON * Math.max(span, Math.abs(near.distance), Math.abs(far.distance));
+  return {
+    first, last: remaining > roundoff ? last : first,
+    certainFirst: first + near.resolution, certainLast: last - far.resolution,
+    possibleFirst: first - near.resolution, possibleLast: last + far.resolution,
+  };
+}
+
+function applyPaintClip(element, style, label, apply) {
   const { legacy, inset } = parsePaintClip(style);
-  if (!legacy && !inset) return area;
+  if (!legacy && !inset) return;
   const box = element.getBoundingClientRect();
-  const { scaleX, scaleY } = getPaintClipScale(element, box, style, label);
-  let shown = area;
-  if (legacy) {
-    const [top, right, bottom, left] = legacy;
-    shown = intersect(shown, {
-      top: top === 'auto' ? box.top : box.top + Number.parseFloat(top) * scaleY,
-      right: right === 'auto' ? box.right : box.left + Number.parseFloat(right) * scaleX,
-      bottom: bottom === 'auto' ? box.bottom : box.top + Number.parseFloat(bottom) * scaleY,
-      left: left === 'auto' ? box.left : box.left + Number.parseFloat(left) * scaleX,
-    });
+  const { horizontal, vertical } = getPaintClipMetrics(element, box, style, label);
+  function applyOffsets([top, right = top, bottom = top, left = right], useInset) {
+    const x = paintClipAxis(box.left, box.right, box.width, horizontal, left, right, useInset);
+    const y = paintClipAxis(box.top, box.bottom, box.height, vertical, top, bottom, useInset);
+    apply(
+      { left: x.first, right: x.last, top: y.first, bottom: y.last },
+      { left: x.certainFirst, right: x.certainLast, top: y.certainFirst, bottom: y.certainLast },
+      { left: x.possibleFirst, right: x.possibleLast, top: y.possibleFirst, bottom: y.possibleLast },
+    );
   }
-  if (inset) {
-    const [top, right = top, bottom = top, left = right] = inset;
-    const distance = (value, span, scale) => Number.parseFloat(value) * (value.endsWith('%') ? span / 100 : scale);
-    shown = intersect(shown, {
-      top: box.top + distance(top, box.height, scaleY),
-      right: box.right - distance(right, box.width, scaleX),
-      bottom: box.bottom - distance(bottom, box.height, scaleY),
-      left: box.left + distance(left, box.width, scaleX),
-    });
-  }
-  return shown;
+  if (legacy) applyOffsets(legacy, false);
+  if (inset) applyOffsets(inset, true);
 }
 
 function visibleArea(element, bounds, view, label, { clipSelf = false, clipViewportX = true, requireArea = true } = {}) {
   const { document, viewport, hostClip } = view;
-  let result = intersect(bounds, viewport, clipViewportX);
-  if (hostClip) result = intersect(result, hostClip);
+  const inViewport = intersect(bounds, viewport, clipViewportX);
+  let result = inViewport;
+  let certain = inViewport;
+  let possible = inViewport;
+  // Preserve both sides of the CSSOM uncertainty until all ancestors have clipped the area.
+  const restrict = (clip, clipX, clipY, certainClip = clip, possibleClip = clip) => {
+    result = intersect(result, clip, clipX, clipY);
+    certain = intersect(certain, certainClip, clipX, clipY);
+    possible = intersect(possible, possibleClip, clipX, clipY);
+  };
+  const restrictPaint = (clip, certainClip, possibleClip) => restrict(clip, true, true, certainClip, possibleClip);
+  if (hostClip) restrictPaint(hostClip, hostClip.certain, hostClip.possible);
   let position;
   let offsetParent;
   for (const ancestor of getRecordRenderedAncestry(element)) {
+    if (!hasArea(possible)) break;
     const style = document.defaultView.getComputedStyle(ancestor);
     if (style.display === 'contents') continue;
     // Paint clipping applies even where a positioned child escapes overflow clipping.
-    result = applyPaintClip(ancestor, style, result, label);
+    applyPaintClip(ancestor, style, label, restrictPaint);
     if (ancestor === document.documentElement || ancestor === document.scrollingElement) continue;
     // A positioned box can escape an overflow ancestor before its containing block.
     if (position && ancestor !== offsetParent && !establishesContainingBlock(style, position)) continue;
@@ -220,13 +267,14 @@ function visibleArea(element, bounds, view, label, { clipSelf = false, clipViewp
     // Paint containment changes visible overflow to clip at used-value time.
     const overflowClipX = style.overflowX === 'clip' || (paintClip && style.overflowX === 'visible');
     const overflowClipY = style.overflowY === 'clip' || (paintClip && style.overflowY === 'visible');
-    result = intersect(result, paddingBox, clipsX && !overflowClipX, clipsY && !overflowClipY);
+    restrict(paddingBox, clipsX && !overflowClipX, clipsY && !overflowClipY);
     if (overflowClipX || overflowClipY) {
-      result = intersect(result, overflowClipBox(ancestor, box, paddingBox, style, label), overflowClipX, overflowClipY);
+      restrict(overflowClipBox(ancestor, box, paddingBox, style, label), overflowClipX, overflowClipY);
     }
   }
+  ensure(!hasArea(possible) || hasArea(certain), `${label}的可见区域落在裁剪精度范围内，请从真实界面复核`);
   ensure(!requireArea || hasArea(result), `${label}没有可见的布局区域`);
-  return result;
+  return { ...result, certain, possible };
 }
 
 function getDocumentView(document) {
@@ -243,13 +291,13 @@ function getDocumentView(document) {
   const host = getDocumentView(frame.ownerDocument);
   const shown = visibleArea(frame, frameContent, host, label);
   // Only retain the cuts imposed by the host. The child viewport is applied independently.
-  const hostClip = {
-    left: shown.left > frameContent.left ? shown.left - x : -Infinity,
-    top: shown.top > frameContent.top ? shown.top - y : -Infinity,
-    right: shown.right < frameContent.right ? shown.right - x : Infinity,
-    bottom: shown.bottom < frameContent.bottom ? shown.bottom - y : Infinity,
-  };
-  return { document, viewport, hostClip };
+  const project = clip => ({
+    left: clip.left > frameContent.left ? clip.left - x : -Infinity,
+    top: clip.top > frameContent.top ? clip.top - y : -Infinity,
+    right: clip.right < frameContent.right ? clip.right - x : Infinity,
+    bottom: clip.bottom < frameContent.bottom ? clip.bottom - y : Infinity,
+  });
+  return { document, viewport, hostClip: { ...project(shown), certain: project(shown.certain), possible: project(shown.possible) } };
 }
 
 function assertPageBoundary(root, owner, rootBox, view, tolerance, allowHorizontalPageScroll) {
@@ -271,19 +319,28 @@ function assertPageBoundary(root, owner, rootBox, view, tolerance, allowHorizont
     `代表页超出可见承载区或发生横向溢出，页面左右缘 ${rootBox.left}px / ${rootBox.right}px，承载区 ${area.left}px / ${area.right}px`);
 }
 
-function textRectangles(element, document, label, { requireVisibleFragments = false } = {}) {
+function textRectangles(element, document, label, { requireVisibleFragments = false, onlyNonWhitespace = false } = {}) {
   const nodes = document.createTreeWalker(element, document.defaultView.NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   const rectangles = [];
   for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
     const owner = node.assignedSlot ?? node.parentElement;
     if (!node.textContent.trim() || !owner || !isRecordElementVisible(owner) || !mayPaintRecordText(owner)) continue;
+    if (onlyNonWhitespace) {
+      for (const { 0: text, index } of node.data.matchAll(/\S+/gu)) {
+        range.setStart(node, index);
+        range.setEnd(node, index + text.length);
+        const boxes = Array.from(range.getClientRects()).filter(hasArea);
+        for (const box of boxes) rectangles.push({ box, owner, clipSelf: true, text: boxes.length === 1 ? text : null });
+      }
+      continue;
+    }
     range.selectNodeContents(node);
     const boxes = Array.from(range.getClientRects()).filter(hasArea);
     ensure(!requireVisibleFragments || boxes.length > 0, `${label}存在没有可见矩形的文字片段`);
     rectangles.push(...boxes.map(box => ({ box, owner, clipSelf: true })));
   }
-  ensure(rectangles.length > 0, `${label}需要实际可见的非空文字`);
+  ensure(onlyNonWhitespace || rectangles.length > 0, `${label}需要实际可见的非空文字`);
   return rectangles;
 }
 
@@ -430,6 +487,175 @@ function isVisibleRecordIdentityElement(element) {
   }));
 }
 
+function positionedStackLevel(style) {
+  if (style.display === 'contents' || style.display === 'none') return null;
+  const positioned = ['absolute', 'relative', 'fixed', 'sticky'].includes(style.position);
+  if (positioned && /^-?\d+$/.test(style.zIndex)) return Number(style.zIndex);
+  return ['fixed', 'sticky'].includes(style.position) ? 0 : null;
+}
+
+function isTopLayer(element) {
+  return element.matches(':is(:modal, :popover-open, :fullscreen)');
+}
+
+function cornerInset(style, box) {
+  // The rectangle inside the largest corner radii stays inside every rounded corner.
+  let x = 0;
+  let y = 0;
+  for (const value of [style.borderTopLeftRadius, style.borderTopRightRadius,
+    style.borderBottomRightRadius, style.borderBottomLeftRadius]) {
+    const [horizontal, vertical = horizontal] = value.split(/\s+/);
+    if (![horizontal, vertical].every(length => paintInsetLength.test(length))) return null;
+    x = Math.max(x, Number.parseFloat(horizontal) * (horizontal.endsWith('%') ? box.width / 100 : 1));
+    y = Math.max(y, Number.parseFloat(vertical) * (vertical.endsWith('%') ? box.height / 100 : 1));
+  }
+  return { x, y };
+}
+
+function hasSimpleCoverPainting(style) {
+  return style.opacity === '1' && style.mixBlendMode === 'normal' &&
+    ['filter', 'backdropFilter', 'maskImage', 'maskBorderSource', 'webkitMaskBoxImageSource',
+      'clipPath', 'transform', 'translate', 'rotate', 'scale', 'perspective', 'offsetPath']
+      .every(property => !style[property] || style[property] === 'none') &&
+    (!style.clip || style.clip === 'auto') && ['', '1', 'normal', '100%', undefined].includes(style.zoom) &&
+    style.transformStyle !== 'preserve-3d';
+}
+
+function opaqueSiblingCovers(cached, view, label) {
+  const { document } = view;
+  const window = document.defaultView;
+  const parent = cached.parentElement;
+  const cachedAncestry = getRecordRenderedAncestry(cached);
+  if (!parent || cachedAncestry?.[1] !== parent || cachedAncestry.some(isTopLayer)) return [];
+  const cachedStyle = window.getComputedStyle(cached);
+  const cachedLevel = positionedStackLevel(cachedStyle);
+  if (cachedLevel === null) return [];
+
+  const covers = [];
+  for (const sibling of parent.children) {
+    if (sibling === cached || !(sibling instanceof window.HTMLElement)) continue;
+    const style = window.getComputedStyle(sibling);
+    const level = positionedStackLevel(style);
+    // Only compare sibling stacking contexts. Hit order cannot distinguish opaque and translucent layers.
+    const later = style.order === cachedStyle.order &&
+      Boolean(cached.compareDocumentPosition(sibling) & window.Node.DOCUMENT_POSITION_FOLLOWING);
+    if (level === null || level < cachedLevel || (level === cachedLevel && !later) ||
+        !/^rgb\([^/]*\)$/.test(style.backgroundColor) || style.backgroundClip !== 'border-box' ||
+        (style.appearance && style.appearance !== 'none') || !isRecordElementVisible(sibling)) continue;
+    const ancestry = getRecordRenderedAncestry(sibling);
+    if (ancestry?.[1] !== parent || ancestry.some(isTopLayer) || sibling.getClientRects().length !== 1 ||
+        !hasSimpleCoverPainting(style)) continue;
+    if (!ancestry.slice(1).every(ancestor => {
+      const ancestorStyle = window.getComputedStyle(ancestor);
+      return hasSimpleCoverPainting(ancestorStyle) &&
+        ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius']
+          .every(property => ancestorStyle[property] === '0px');
+    })) continue;
+    const box = sibling.getBoundingClientRect();
+    const inset = cornerInset(style, box);
+    if (!inset) continue;
+    const interior = { left: box.left + inset.x, right: box.right - inset.x,
+      top: box.top + inset.y, bottom: box.bottom - inset.y };
+    if (!hasArea(interior)) continue;
+    const { certain } = visibleArea(sibling, interior, view, label, { requireArea: false });
+    if (hasArea(certain)) covers.push(certain);
+  }
+  return covers;
+}
+
+function hasExtendedTextPaint(style) {
+  return ['textShadow', 'filter', 'textEmphasisStyle', 'textDecorationLine']
+    .some(property => style[property] && style[property] !== 'none') ||
+    Number.parseFloat(style.webkitTextStrokeWidth) > 0;
+}
+
+function hasDistinctPseudoTextPaint(element, window, style) {
+  return ['::first-line', '::first-letter'].some(pseudo => {
+    const pseudoStyle = window.getComputedStyle(element, pseudo);
+    return hasExtendedTextPaint(pseudoStyle) || (pseudoStyle.boxShadow && pseudoStyle.boxShadow !== 'none') ||
+      ['font', 'letterSpacing', 'textTransform', 'fontFeatureSettings', 'fontVariationSettings', 'fontSizeAdjust']
+        .some(property => pseudoStyle[property] && pseudoStyle[property] !== style[property]);
+  });
+}
+
+function cachedTextOverhang({ box, owner, text }, view, measure) {
+  const window = owner.ownerDocument.defaultView;
+  if (!measure || !text || !(owner instanceof window.HTMLElement) || view.document.fonts?.status === 'loading') return null;
+  const textStyle = window.getComputedStyle(owner);
+  if (!textStyle.font || textStyle.writingMode !== 'horizontal-tb' || textStyle.textTransform !== 'none' ||
+      !['normal', '0px'].includes(textStyle.letterSpacing) || textStyle.fontFeatureSettings !== 'normal' ||
+      textStyle.fontVariationSettings !== 'normal' || textStyle.fontVariantCaps !== 'normal' ||
+      textStyle.fontVariantLigatures !== 'normal' || textStyle.fontVariantNumeric !== 'normal' ||
+      (textStyle.fontSizeAdjust && textStyle.fontSizeAdjust !== 'none') ||
+      (textStyle.fontOpticalSizing && textStyle.fontOpticalSizing !== 'auto')) return null;
+  for (const element of getRecordRenderedAncestry(owner)) {
+    const style = window.getComputedStyle(element);
+    if (isTopLayer(element) || hasExtendedTextPaint(style) || hasDistinctPseudoTextPaint(element, window, style) ||
+        ['transform', 'scale', 'rotate', 'perspective', 'offsetPath'].some(property => style[property] && style[property] !== 'none') ||
+        !['', '1', 'normal', '100%', undefined].includes(style.zoom)) return null;
+  }
+  // An unsupported font assignment leaves the previous Canvas font in place.
+  measure.font = '1px serif';
+  measure.font = textStyle.font;
+  if (measure.font === '1px serif') return null;
+  measure.textAlign = 'left';
+  measure.direction = textStyle.direction;
+  measure.fontKerning = textStyle.fontKerning;
+  const metrics = measure.measureText(text);
+  // The Range measures placement; the font can paint past it, even for upright text.
+  const {
+    width, actualBoundingBoxLeft, actualBoundingBoxRight, actualBoundingBoxAscent,
+    actualBoundingBoxDescent, fontBoundingBoxAscent, fontBoundingBoxDescent,
+  } = metrics;
+  if (![width, actualBoundingBoxLeft, actualBoundingBoxRight, actualBoundingBoxAscent,
+    actualBoundingBoxDescent, fontBoundingBoxAscent, fontBoundingBoxDescent].every(Number.isFinite) ||
+    Math.abs(width - box.width) > 1) return null;
+  return {
+    left: Math.max(0, actualBoundingBoxLeft),
+    right: Math.max(0, actualBoundingBoxRight - box.width),
+    top: Math.max(0, actualBoundingBoxAscent - fontBoundingBoxAscent),
+    bottom: Math.max(0, actualBoundingBoxDescent - fontBoundingBoxDescent),
+  };
+}
+
+function expandTextBounds(box, overhang, rangeIsVisible) {
+  // When proving occlusion, allow a pixel for rounding. An invisible range needs actual overhang.
+  const padding = edge => overhang[edge] + (rangeIsVisible || overhang[edge] > 0 ? 1 : 0);
+  return {
+    left: box.left - padding('left'), right: box.right + padding('right'),
+    top: box.top - padding('top'), bottom: box.bottom + padding('bottom'),
+  };
+}
+
+function hasVisibleCachedIdentity(element, cached) {
+  const { ownerDocument } = element;
+  const label = '其他详情的记录身份文字';
+  const parts = textRectangles(element, ownerDocument, label, { onlyNonWhitespace: true });
+  if (parts.length === 0) return false;
+  const view = getDocumentView(ownerDocument);
+  let covers;
+  let measure;
+  return parts.some(part => {
+    const { box, owner, clipSelf } = part;
+    const clip = bounds => visibleArea(owner, bounds, view, label, { clipSelf, requireArea: false });
+    const shown = clip(box);
+    const rangeIsVisible = hasArea(shown);
+    if (rangeIsVisible) {
+      covers ??= opaqueSiblingCovers(cached, view, label);
+      if (!covers.some(cover => contains(cover, shown.possible, 0))) return true;
+    }
+    measure ??= ownerDocument.createElement('canvas').getContext('2d');
+    const overhang = cachedTextOverhang(part, view, measure);
+    if (!overhang) return rangeIsVisible;
+    if (!rangeIsVisible && !Object.values(overhang).some(extent => extent > 0)) return false;
+    // Clip the paint bounds as a whole so a glyph may enter the viewport without its text range.
+    const ink = clip(expandTextBounds(box, overhang, rangeIsVisible));
+    if (!hasArea(ink)) return false;
+    covers ??= opaqueSiblingCovers(cached, view, label);
+    return !covers.some(cover => contains(cover, ink.possible, 0));
+  });
+}
+
 /** 读取唯一活动详情中的主身份，不从详情的其他文字推断记录。 */
 export function readRepresentativeRecordIdentity({ details, identities, isDetailReady }) {
   const candidates = new Set(details);
@@ -439,9 +665,19 @@ export function readRepresentativeRecordIdentity({ details, identities, isDetail
 
   const [detail] = active;
   if (isDetailReady !== undefined && isDetailReady(detail) !== true) return null;
-  const primary = [...new Set(identities)].filter(identity => identity !== detail &&
-    getRecordRenderedAncestry(identity)?.find(ancestor => candidates.has(ancestor)) === detail &&
-    isVisibleRecordIdentityElement(identity));
+  const primary = [];
+  for (const identity of new Set(identities)) {
+    if (!identity?.isConnected) continue;
+    const owner = getRecordRenderedAncestry(identity)?.find(ancestor => candidates.has(ancestor));
+    if (!owner || owner === identity) continue;
+    if (owner === detail) {
+      if (isVisibleRecordIdentityElement(identity)) primary.push(identity);
+    } else {
+      // A cached root can be offscreen while its positioned identity text still paints in the viewport.
+      ensure(!hasVisibleCachedIdentity(identity, owner),
+        '存在其他详情的可见记录身份或无法确认其完全遮挡，请从真实界面复核');
+    }
+  }
   ensure(primary.length === 1, '活动详情需要唯一可见的主记录身份节点');
   const [element] = primary;
   const identity = readRecordIdentityText(element);
