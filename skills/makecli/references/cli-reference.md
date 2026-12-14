@@ -1,6 +1,6 @@
 # makecli CLI Reference
 
-> Verify locally with `makecli version` and command `--help` before relying on flags. Current publishing uses `app deploy` for Beta, `app promote` for Prod, and `--context` for the backend platform.
+> Verify locally with `makecli version` and command `--help` before relying on flags. For checkout, synchronization, deployment, recovery and acceptance, follow the [Make App code delivery guide](app-code-delivery.md).
 
 ## Global Flags (all commands)
 
@@ -162,6 +162,10 @@ The command confirms once by asking for the app key (gh-style); non-interactive 
 
 After a timeout, rerun in the same context/profile. The CLI continues waiting if the delete request reports a conflict and the status confirms `RUNNING`; other conflicts remain errors. For `all`, it skips Beta only when the status confirms that its deletion already `SUCCEEDED`, then starts or continues Prod. Temporary status-query failures are retried within the wait limit; authentication and permission failures stop immediately. There is no separate public `app delete-status` CLI command.
 
+### app clone / app pull
+
+`app clone <appKey>` and `app pull` accept the global context and profile flags. See the [code delivery guide](app-code-delivery.md) for command discovery and workspace selection.
+
 ### app deploy
 
 ```
@@ -169,8 +173,8 @@ makecli app deploy [--force] [--wait] [--timeout 5m] [--status] [--output table|
 ```
 
 - Runs from the project directory; app key comes from `apps/dsl/app.yaml` (no `--app` flag)
-- Pushes the **committed HEAD as-is** — errors if worktree dirty, no commits, or no git repo (commit first)
-- Refuses apps never registered via `app create` (guides to `makecli app create -f apps/dsl/app.yaml`)
+- Pushes the **committed HEAD as-is** — requires a clean worktree and an existing Git repository with a commit
+- Refuses apps never registered via `app create` (see [app create](#app-create) for registration)
 - Target is always the App's **beta** environment — there is no `--env` and no confirmation prompt. Production is reached only through `app promote` (below); `--context` chooses the backend only
 
 **Progress & waiting** (build task located by local HEAD commit sha — no task ID needed, re-runs re-attach idempotently):
@@ -178,8 +182,8 @@ makecli app deploy [--force] [--wait] [--timeout 5m] [--status] [--output table|
 | Invocation | Behavior |
 |------------|----------|
 | `deploy --wait` | Push, then block until build terminal state (SUCCESS/FAILED/CANCELED) |
-| `deploy --status` | One-shot progress snapshot (no push) |
-| `deploy --status --wait` | Block until terminal state, no push |
+| `deploy --status` | One-shot BuildTask snapshot for local HEAD (no push) |
+| `deploy --status --wait` | Wait for that BuildTask to finish, no push |
 
 - **Exit codes: 0 = SUCCESS / 2 = FAILED or CANCELED / 124 = timeout** — script/agent-friendly, no text parsing
 - `--timeout` (default `5m`, requires `--wait`) bounds the wait; right after push the task may briefly not exist yet ("task not created yet") — the wait tolerates this window
@@ -197,11 +201,11 @@ makecli app promote --status --id <promoteId> [--wait] [--timeout 10m]
 
 - Run in the App project directory; app key comes from `apps/dsl/app.yaml`; refuses unregistered apps and apps without a beta pair. The source is Beta's Console configuration and last successful deployment commit, not local HEAD. Nothing is pushed from the local repository.
 - Publishes to the paired Prod App in the **same backend context and profile**. Preserve both explicitly when continuing a Beta deployment task.
-- Starting a promotion prompts for confirmation. `--yes` is allowed after an explicit user request to publish to Prod, including a submitted deployment follow-up action. Rendering the action alone is not consent.
+- Starting a promotion prompts for confirmation. `--yes` skips the prompt. See the [delivery guide](app-code-delivery.md) for production authorization.
 - `--wait` waits for a terminal result: **0 = succeeded / 2 = failed / 124 = timeout**. The default wait timeout is `10m`.
-- Save the returned promote ID. `--status` requires `--id`; after a timeout, use `--status --id <promoteId> --wait` to resume waiting on that run without starting another promotion.
+- `--status` requires the promote ID returned by the original run. Add `--wait` to wait on that run.
 - Progress prints one line per state/step transition. `--output json`: stdout is a single receipt/status object; with `--wait`, progress goes to stderr
-- Results include the promotion state/step, source and product build IDs, and URL on success. Confirm Prod `Ready` and the expected commit with `app info`, then verify the returned URL.
+- Results include the promotion state/step, source and product build IDs, and URL on success.
 
 ### app info
 
@@ -247,7 +251,7 @@ Reads build output and deployment lifecycle events for a commit. Check `makecli 
 **Output and completion:**
 - Snapshot `auto` prints log text on a terminal and JSON in a pipe/agent. JSON contains `appKey`, `appRole`, `commitSha`, `stage`, `content`, `nextCursor`, and `completed`; `appRole` is the selected `beta` or `prod` value.
 - Follow prints log text to stdout; diagnostics go to stderr. Its total timeout covers task lookup, requests, polling, and process output, without restarting between stages. Timeout stops local reading; the remote task continues.
-- `completed` concerns the selected log stages, not deployment success. A build failure before deployment gives an empty, completed deploy stage. For status, use `app deploy --status` for Beta or `app promote --status --id <promoteId>` for a production publication.
+- `completed` concerns the selected log stages, not deployment success. A build failure before deployment gives an empty, completed deploy stage. For acceptance, follow the [code delivery guide](app-code-delivery.md).
 
 | Exit code | Meaning |
 |-----------|---------|
@@ -258,17 +262,17 @@ Reads build output and deployment lifecycle events for a commit. Check `makecli 
 
 ```bash
 # Both stages, last 100 lines per stage, bounded follow
-makecli logs deploy --stage all --tail 100 -f --timeout 3m
+makecli logs deploy --stage all --tail 100 -f --timeout 3m --context <context> --profile <profile>
 
 # Production deployment events for a specific commit
-makecli logs deploy --appRole prod --commit-sha <fullSHA> --stage deploy
+makecli logs deploy --appRole prod --commit-sha <fullSHA> --stage deploy --context <context> --profile <profile>
 
 # JSON snapshot outside an App project
-makecli logs deploy --app <appKey> --commit-sha <fullSHA> --output json
+makecli logs deploy --app <appKey> --commit-sha <fullSHA> --output json --context <context> --profile <profile>
 
 # Only new content, or resume a previous snapshot
-makecli logs deploy --tail 0 -f --timeout 120s
-makecli logs deploy --appRole prod --commit-sha <fullSHA> --stage all --cursor <nextCursor>
+makecli logs deploy --tail 0 -f --timeout 120s --context <context> --profile <profile>
+makecli logs deploy --appRole prod --commit-sha <fullSHA> --stage all --cursor <nextCursor> --context <context> --profile <profile>
 ```
 
 ---
