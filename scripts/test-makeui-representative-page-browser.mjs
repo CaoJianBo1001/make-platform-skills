@@ -224,9 +224,14 @@ if (serve) {
     }
 
     const layeredIdentityURL = new URL('layered-record-identity', url).href;
+    const overhangFont = await readFile(new URL('./fixtures/makeui-overhang.woff', import.meta.url), 'base64');
     await page.route(layeredIdentityURL, route => route.fulfill({
       contentType: 'text/html; charset=utf-8',
       body: `<!doctype html><style>
+        @font-face {
+          font-family: MakeUIOverhangFixture;
+          src: url("data:font/woff;base64,${overhangFont}") format("woff");
+        }
         body{margin:0;overflow:hidden;background:white;font:22px monospace}
         #cached{position:fixed;left:-600px;top:72px;width:200px;height:105px;z-index:1}
         #stale{position:absolute;left:730px;top:16px;color:#f00;white-space:nowrap}
@@ -264,7 +269,7 @@ if (serve) {
     ]) {
       await context.test(`cached identity uses painted characters: ${sample.name}`, async () => {
         await page.goto(layeredIdentityURL);
-        await page.evaluate(({ pointerEvents = '', background = '', coverLeft = '', coverRadius = '', opacity = '',
+        await page.evaluate(async ({ pointerEvents = '', background = '', coverLeft = '', coverRadius = '', opacity = '',
           coverClip = '', lowerContext, cacheZIndex, staleLeft = '', staleText, clipPath = '', textShadow = '',
           fitCoverToRange, overhangAtViewport, shadowPseudo }) => {
           const current = document.querySelector('#current');
@@ -287,17 +292,17 @@ if (serve) {
           }
           if (staleText) stale.textContent = staleText;
           if (fitCoverToRange || overhangAtViewport) {
-            // Georgia and the platform serif fallback may have different glyph bounds.
+            // The fixture's digit 7 advances 500 units and paints to x=800 in a 1000-unit em.
+            const font = '96px MakeUIOverhangFixture';
+            const [face] = await document.fonts.load(font, '7');
             const metrics = document.createElement('canvas').getContext('2d');
-            metrics.font = '96px Georgia, serif';
-            const overhangingGlyph = [...'fjAWTy'].find(glyph => {
-              const { width, actualBoundingBoxLeft, actualBoundingBoxRight } = metrics.measureText(glyph);
-              if (overhangAtViewport) return actualBoundingBoxRight > width + 2;
-              return actualBoundingBoxLeft > 1 || actualBoundingBoxRight > width + 1;
-            });
-            if (!overhangingGlyph) throw new Error('the serif fixture needs a glyph with measurable paint overhang');
-            stale.style.font = metrics.font;
-            stale.textContent = overhangingGlyph;
+            metrics.font = font;
+            const { width: advance, actualBoundingBoxRight } = metrics.measureText('7');
+            if (face?.status !== 'loaded' || !(actualBoundingBoxRight > advance + 2)) {
+              throw new Error('the fixture font must paint its digit beyond the right edge of its advance');
+            }
+            stale.style.font = font;
+            stale.textContent = '7';
             const range = document.createRange();
             range.selectNodeContents(stale);
             const { left, right, width } = range.getBoundingClientRect();
