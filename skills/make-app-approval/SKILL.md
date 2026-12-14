@@ -2,7 +2,7 @@
 name: make-app-approval
 description: "当新建、迭代或检查 Make App 前台审批接入时使用：需求确认后的默认审批导航、BPM/bpmDefinitionKey、审批新建字段、站内审批详情与 BPM 独立入口、保存并提交、未提交记录发起、撤回、退回后继续提交、流程状态与标题 Tag，以及 @qfei-design/make-app-approval 我的审批包、待处理/已完成/已发起、任务及实例详情和审批历史。不负责流程设计器、Console 审批管理、后端审批引擎或未经确认的终态重新发起。"
 metadata:
-  version: 0.2.55
+  version: 0.2.56
 ---
 
 # Make App 前台审批完整接入
@@ -39,12 +39,12 @@ URL 只读字段复用宿主共享注册表并遵循 [跨端链接字段](../mak
 | 我的审批 PC 内边距、空表格、手机一体搜索与胶囊筛选、真实布局验收 | [列表展示合同](references/list-presentation.md)、[浏览器几何验收器](scripts/verify-list-presentation.mjs) |
 | 已发起页签、实例只读详情及实例独立链接 | [已发起与实例详情](references/initiated-instances.md) |
 | 节点字段、同意/拒绝/退回/继续提交、任务附件及失败恢复 | [任务详情与办理](references/task-detail.md) |
-| Service 路由、Workflow Target、DTO、Long ID 与信封 | [接口合同](references/workflow-api.md) |
+| Service 路由、Workflow Target、实例可见性授权、版本迁移、DTO、Long ID 与信封 | [接口合同](references/workflow-api.md) |
 | 配置/详情读取、发起、办理及撤回的业务错误提示 | [公共错误文案合同](../make-app-observability/references/business-error-message.md)，同时保留本 Skill 的失败恢复规则 |
 | 节点字段完整枚举、配置保留、成功响应与异常边界 | [节点字段转换合同](references/form-metadata.md) |
 | Service 可复用纯转换、宿主转换验证及响应样例 | [参考转换器](assets/bpm-form-metadata.mjs)、[行为验证器](scripts/verify-form-metadata.mjs)、[脱敏夹具](scripts/fixtures/form-metadata.json) |
 | Lookup 节点内关系、目标最小描述与单/多选 | [依赖合同](references/lookup-metadata.md)、[纯解析器](assets/bpm-lookup-metadata.mjs)、[行为验证](scripts/verify-bpm-lookup-metadata.mjs) |
-| 业务详情流程区、任务与实例历史插槽、完整时间线与共用结果 | [审批历史](references/history.md)、[历史结果适配器](assets/history-result.mjs) |
+| 业务详情流程区、自定义审批进度、任务与实例历史插槽、完整时间线与共用结果 | [审批历史](references/history.md)、[历史结果适配器](assets/history-result.mjs) |
 | 业务列表/详情流程状态、标题 Tag 和普通编辑限制 | [状态展示与禁编合同](references/status-display.md)、[旧包兼容适配器](assets/record-write-policy.mjs) |
 | 升级后核验 UI/Service 实际安装包的普通记录禁编行为 | [公开入口验证器](scripts/verify-record-write-policy.mjs)（参数为宿主包目录，检查 ESM/CJS，不替代入口及保存回归） |
 | 核验宿主已安装包的只读策略兼容性 | [包校验脚本](scripts/verify-task-detail-policy.mjs) |

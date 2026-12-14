@@ -6,7 +6,7 @@
 
 正式 npm `@qfei-design/make-app-approval@0.2.16` 的 `/list` 提供 `tabs={["pending", "approved", "initiated"]}`，默认仍为原两个任务页签，旧 provider 不会被动收到实例查询。`/detail` 提供 `ApprovalInstanceDetail`、`ApprovalInstanceProvider`；实例 reference 只有 processInstanceId，provider 只有 loadDetail，固定只读且没有 submitAction。
 
-已核验 0.2.16 正式产物的公开类型和 ESM/CJS 导出。使用精确版本，UI 与 Service 同版，移除本地候选 tgz、file/link/workspace 包替代和 node_modules 补丁；干净安装、宿主回归及构建仍需通过，不以发布记录替代 App 验收。
+上述实例能力已在 0.2.16 正式产物的公开类型和 ESM/CJS 导出中核验。新接入基线和存量锁版规则以 [审批包版本](package-and-list.md) 为准。使用精确版本，UI 与 Service 同版，移除本地候选 tgz、file/link/workspace 包替代和 node_modules 补丁。Workflow 运行版本独立按 [Workflow 版本与存量迁移](workflow-api.md#workflow-版本与存量迁移) 核对。干净安装、宿主回归及构建仍需通过。
 
 ## 列表
 
@@ -19,7 +19,8 @@
 
 ## 详情及字段
 
-- 同一 bpm-process 资源的 `MakeService.GetResource` 接受 `{ processInstanceId }`，不混入 taskId、viewType 或业务定位三元组。访问授权由后端判断；前端保留正常登录、请求错误处理与响应定位校验，不另做“本人或参与人”的权限算法。
+- 实例 provider 向宿主 Service 提交 `{ processInstanceId }`。新合同下 Service 按 [实例与业务记录定位](workflow-api.md#实例与业务记录定位) 向 `bpm-process / MakeService.GetResource` 发送 `{ appKey, processInstanceId }`。存量宿主按 [Workflow 版本与存量迁移](workflow-api.md#workflow-版本与存量迁移) 核对真实出站请求。实例定位不混入 `taskId`、`viewType` 或业务记录字段。
+- 站内详情与独立页共用 [实例可见性授权](workflow-api.md#实例可见性授权)。在返回实例数据前核实当前登录人的查看资格，前端继续校验响应定位并使用宿主既有错误反馈。
 - formData 与 fieldPermission.viewPermission 来自实例详情，按实例绑定版本的发起节点查看规则展示。字段定义返回结构与任务一致，复用现有字段转换及 renderField，涵盖金额、枚举、人员、部门、附件及关联；实例固定只读，不消费 editPermission/actions，不请求编辑候选、上传或写入。
 - 字段定义直接取同次 bpm-process 的 data.formMetadata，processKey 与实例外层 bpmKey 对齐。节点和字段范围来自绑定 BPM 版本，名称、选项、校验、关系来自当前 Meta。复用字段转换，不请求独立元数据接口、不伪造 taskId、不使用最新 START 或普通 entity/Schema 补字段。
 - 无可见字段时显示合法空表单；可见字段缺定义明确报错，不猜类型或扩大授权。currentTasks 不是完整历史，也不授予当前用户办理权限。完整历史复用 [历史合同](history.md)，已结束且无当前任务仍可查看。

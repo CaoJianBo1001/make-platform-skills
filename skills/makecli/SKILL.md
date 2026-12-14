@@ -2,7 +2,7 @@
 name: makecli
 description: "Use when the user asks to manage Make platform resources with makecli — create/deploy apps, promote beta to production, check build/deploy progress or app URLs, read build/deployment logs, entities, relations, records, query server-side statistics (统计、汇总、分组统计), inspect resources, switch backend context, log in to Make, or run makecli CLI commands. Also triggered by requests like \"部署\", \"发布到 production\", \"promote\", \"部署进度\", \"构建状态\", \"构建日志\", \"部署日志\", \"apply\", \"查看应用\", \"创建记录\", \"登录 Make\", \"切换环境\", or \"/makecli\". Does not own DSL schema design (use makedsl), frontend UI (makeui), auth (make-app-auth), Service/API code (make-app-service), runtime packaging (make-app-runtime), OCR integration (make-integration), or canvas-table behavior."
 metadata:
-  version: 0.7.8
+  version: 0.7.9
 ---
 
 # makecli — Make Platform CLI
@@ -19,6 +19,12 @@ brew tap qfeius/makecli
 brew install makecli
 makecli update          # self-update + sync Make platform skills
 ```
+
+## CLI update notices
+
+Before filtering or truncating any makecli JSON output, check the top-level `_notice.update`. This includes `configure verify` and `app list`. Keep the notice when selecting business fields. For example, to summarize the login check without exposing credentials, use `jq '{valid, update: ._notice.update}'`.
+
+When the notice contains `current` and `latest`, finish the user's task first. Then add one short line in the user's language with both versions and the command `makecli update`. Mention each target version only once per conversation. Skip the reminder if already upgraded or if the user requires exact machine-readable output. If the notice is absent, continue silently. Never run an upgrade just because a notice appeared.
 
 ## Pre-flight Check
 

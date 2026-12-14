@@ -17,20 +17,20 @@
 | GET `/api/users/:userId` | 单人详情及所属部门；规范化结果见 [发起部门](initiation-contract.md#发起部门) |
 | POST `/api/entities/:entityKey/records/:recordID/bpm-start` | `{ starterDepartmentId? }`；返回规范化流程发起结果 |
 | POST `/api/entities/:entityKey/records/:recordID/bpm-withdraw` | `{comment}`；保留 Workflow 信封 |
-| POST `/api/bpm/process/form` | 一个实例或业务记录定位；从同次读取的 data.formMetadata 返回 `{ ...原信封, metadata: 宿主MakeAppSchema }`，只读 |
+| POST `/api/bpm/process/form` | `{ processInstanceId }` 或 `{ entityKey, recordId }`；从同次读取的 data.formMetadata 返回 `{ ...原信封, metadata: 宿主MakeAppSchema }`，只读 |
 | POST `/api/bpm/process/query` | 固定 viewType: MY；已发起列表，详见 [已发起合同](initiated-instances.md) |
-| POST `/api/bpm/process/detail` | 一个实例定位或一个业务记录定位；保留 Workflow 信封 |
+| POST `/api/bpm/process/detail` | `{ processInstanceId }` 或 `{ entityKey, recordId }`；保留 Workflow 信封 |
 | POST `/api/bpm/tasks/query` | taskStatus、分页及可选条件；保留 data 数组和 pagination.total |
 | POST `/api/bpm/tasks/detail` | `{ processInstanceId, taskId }`；保留 Workflow 原始信封，任务 UI 加载改用 form 聚合接口 |
 | POST `/api/bpm/tasks/actions` | 任务 reference、actionType、comment、recordPatch、RETURN 的 targetNodeKey；保留 Workflow 信封 |
 | POST `/api/bpm/tasks/:processInstanceId/:taskId/files/:fieldKey` | multipart file；任务授权预上传，返回文件元数据数组 |
-| POST `/api/bpm/timeline/query` | 一个实例或业务记录定位；不分页，保留完整 data、actionResult 和 TASK_PENDING |
+| POST `/api/bpm/timeline/query` | `{ processInstanceId }` 或 `{ entityKey, recordId }`；不分页，保留完整 data、actionResult 和 TASK_PENDING |
 
 不要假定所有 API 都直接返回 data 或都带信封。启动配置/首次发起是宿主规范化结果；原始任务、流程详情、撤回、时间线保留 Workflow 信封；任务 form 成功时保留 data 并增加 metadata，lookup-options 是规范化结果。聚合是宿主编排，不是新增 Workflow Target；失败保留上游 HTTP/业务错误，不把失败变为空元数据。UI provider 在声明的边界解析一次，不能多次猜测 `data.data`。
 
 ## Workflow 资源与 Target
 
-以下均 POST，Service 设置 `X-Make-Target`。网关前缀沿用运行时：部署 `/make`，本地预览 `/api/make`；下面只列其后的资源路径，不硬编码域名。
+以下均 POST，Service 设置 `X-Make-Target`。部署沿用 `/make` 前缀，本地预览沿用 `/api/make`。表中仅列前缀后的资源路径，实际域名取自宿主网关配置。流程详情和时间线表格使用新合同，旧部署见 [Workflow 版本与存量迁移](#workflow-版本与存量迁移)。
 
 | 资源 | Target | 正文 |
 | --- | --- | --- |
@@ -41,13 +41,45 @@
 | `/workflow/v1/bpm-process` | MakeService.CreateResource | `{ appKey, entityKey, recordId, starterDepartmentId? }`，已有记录发起 |
 | `/workflow/v1/bpm-process` | MakeService.UpdateResource | `{ appKey, entityKey, recordId, comment }` |
 | `/workflow/v1/bpm-process` | MakeService.ListResources | `{ appKey, viewType: "MY", pagination, entityKey?, processStatus?, startDate?, endDate? }` |
-| `/workflow/v1/bpm-process` | MakeService.GetResource | `{ processInstanceId }` 或 `{ appKey, entityKey, recordId }` |
+| `/workflow/v1/bpm-process` | MakeService.GetResource | `{ appKey, processInstanceId }` 或 `{ appKey, entityKey, recordId }` |
 | `/workflow/v1/bpm-task` | MakeService.ListResources | `{ appKey, viewType: 'MY', taskStatus, pagination, ...filters }` |
 | `/workflow/v1/bpm-task` | MakeService.GetResource | `{ processInstanceId, taskId }` |
 | `/workflow/v1/bpm-task` | MakeService.CreateResource | `{ processInstanceId, taskId, actionType, comment, recordPatch, targetNodeKey? }` |
-| `/workflow/v1/bpm-timeline` | MakeService.ListResources | 一个实例或业务记录定位；无 pagination，返回完整事件数组 |
+| `/workflow/v1/bpm-timeline` | MakeService.ListResources | `{ appKey, processInstanceId }` 或 `{ appKey, entityKey, recordId }`；无 pagination，返回完整事件数组 |
 
-实例定位与业务记录定位二选一，不混传；业务记录定位的 appKey 由 Service 注入。任务详情/动作只带已声明 reference，不擅自追加 bpmKey、客户端 appKey 或另一个记录身份。服务端继续对实例和任务执行访问授权，不能因路径有 ID 就允许访问。
+### 实例与业务记录定位
+
+- 应用标识来源。Service 仅从部署配置 `MAKE_APP_KEY` 注入 `appKey`。浏览器请求携带 `appKey` 时由 Service 拒绝，零上游请求。
+- 定位字段。浏览器的实例定位 `{ processInstanceId }` 和业务记录定位 `{ entityKey, recordId }` 互斥。Service 拒绝混传，零上游请求。Workflow 出站正文按 [Workflow 版本与存量迁移](#workflow-版本与存量迁移) 选择。
+
+部署 `MAKE_APP_KEY` 必须非空。标准宿主路由中，浏览器只提交宿主路由表中的定位字段。Service 复用当前登录身份、Trace、取消和既有错误透传。
+
+`bpm-task` 的读取与办理沿用表中各自的请求合同，任务 reference 仍为 `{ processInstanceId, taskId }`。不向这些任务请求追加 `appKey`、`bpmKey` 或业务记录定位字段。
+
+### 自定义审批进度接口
+
+已有自定义审批进度接口沿用浏览器调用的既有业务路由和响应形状。Service 发给 Workflow 的流程详情和时间线请求都按 [Workflow 版本与存量迁移](#workflow-版本与存量迁移) 选择正文。
+
+如果宿主先按业务记录读取实例，Service 使用 `bpm-process / MakeService.GetResource` 发送 `{ appKey, entityKey, recordId }`。核验当前用户的实例可见性以及实例的应用和记录归属后，使用该实例响应中的 `processInstanceId` 调用 `bpm-timeline / MakeService.ListResources`。新合同下由 Service 从部署配置 `MAKE_APP_KEY` 注入 `appKey`，发送 `{ appKey, processInstanceId }`。旧合同下只发送 `{ processInstanceId }`。
+
+### 实例可见性授权
+
+在已核验的公开流程详情和时间线读取中，Workflow 当前实现不检查逐实例可见性。Workflow 要求有效身份上下文，按组织、应用和定位字段读取实例。`appKey` 用于应用归属校验，表单的 `viewPermission` 用于裁剪字段。网关或宿主是否已有逐实例授权，须在目标环境独立核实。
+
+先确认当前 App 的业务可见性规则和执行该规则的服务端。宿主 Service 负责保证 `/process/detail`、`/process/form`、`/timeline/query` 的两种定位和返回实例历史的 [自定义审批进度接口](#自定义审批进度接口) 均受该规则保护，覆盖站内入口和独立深链。只有经验证对当前登录人逐实例执行相同规则的上游授权才可复用。否则，在 Service 的读入口复用宿主已有的权威服务端授权，以实际解析出的实例及其应用、业务记录和当前登录身份判定可见性，再对外返回数据。任务历史若经业务规则允许随任务查看，须由服务端核实当前用户的任务查看资格及任务与实例的对应关系。
+
+无法确认授权时拒绝返回业务数据。已登录、在「已发起」列表中出现、能够打开任务页或持有深链，都不能代替逐实例判定。沿用已有权限错误合同，拒绝响应不包含表单、当前任务、意见或历史。在宿主 API 文档记录可见性规则、实际执行位置和拒绝响应。缺少权威规则或接点时标明该入口未满足交付条件。任务详情、办理和撤回动作继续沿用各自原有授权。
+
+### Workflow 版本与存量迁移
+
+以目标环境实际部署版本为准。通过 Workflow 发布记录、镜像版本或提交 SHA 核对对应接口合同。App、Console 和审批 npm 包的版本不能代替 Workflow 运行版本。部署版本或接口合同未核实时，先记录待验证项并核对目标环境。
+
+| 已核验的 Workflow 合同 | 实例定位正文 | 业务记录定位正文 |
+| --- | --- | --- |
+| 含 `be18bbd` 的新合同，例如 `20261208-master` | `{ appKey, processInstanceId }` | `{ appKey, entityKey, recordId }` |
+| 旧合同，例如 `20261125-master` | `{ processInstanceId }` | `{ appKey, entityKey, recordId }` |
+
+旧版拒绝实例 ID 与 `appKey` 同传，新版拒绝只传实例 ID。存量迁移要协调目标 Workflow 和宿主 Service 的切换，逐个核对流程详情、实例表单和时间线的实际出站正文，保留原业务记录定位和浏览器合同。按部署目标选定已核实的请求格式。禁止在收到错误后切换定位格式重试。
 
 ## 审批节点字段元数据
 
@@ -57,7 +89,7 @@
 | --- | --- | --- | --- |
 | 新建/发起 | bpm-start-config | `{ appKey, entityKey }` | 当前启动配置 processKey/startNodeKey |
 | 待处理/已完成 | bpm-task | `{ processInstanceId, taskId }` | 已授权任务 appKey/entityKey；有 bpmKey 时核对 processKey |
-| 已发起实例 | bpm-process | `{ processInstanceId }` 或 `{ appKey, entityKey, recordId }` | 实例 bpmKey 对应 formMetadata.processKey |
+| 已发起实例 | bpm-process | 实例详情和表单按 [Workflow 版本与存量迁移](#workflow-版本与存量迁移) 选择出站定位正文 | 实例 bpmKey 对应 formMetadata.processKey |
 
 formMetadata 为 `{ appKey, entityKey, processKey, nodeKey, nodeName, fields, relations }`。节点和字段范围取实例绑定的 BPM 版本，字段名称、选项、校验、关系等读取当前 Meta。新建取当前已启用且已部署流程发起节点；实例详情取其绑定版本发起节点。退回重提 taskDefinitionKey 可能带 `bpm_resubmit_` 前缀，实际表单节点以 formMetadata.nodeKey 为准，不能强行比较这两个 key，也不能挑 currentTasks 代替实例表单。
 

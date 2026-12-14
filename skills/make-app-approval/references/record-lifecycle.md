@@ -32,7 +32,7 @@ export function getSavedRecordApprovalIntents({ hasDefinition, status, locked, c
 
 ## 撤回资格
 
-业务详情按 `entityKey + recordId` 查询 `bpm-process / GetResource`，校验返回定位与当前记录一致，从 `starter.userId` 取得真实发起人：
+业务详情向宿主 Service 提交 `{ entityKey, recordId }`，由 Service 按 [请求合同](workflow-api.md#实例与业务记录定位) 注入部署应用标识并查询 `bpm-process / GetResource`。通过 [实例可见性授权](workflow-api.md#实例可见性授权) 后，校验返回定位与当前记录一致，从 `starter.userId` 取得真实发起人。
 
 - 当前登录用户与真实 starter 相同；字符串 ID 无损比较，数值只允许安全整数转换。
 - 最新 `processStatus` 为 IN_APPROVAL 或 RETURNING，且没有 endedAt；无可靠发起人、读取失败或流程已结束，不显示/不执行撤回。
@@ -51,7 +51,7 @@ export function getSavedRecordApprovalIntents({ hasDefinition, status, locked, c
 
 成功返回校验：recordId 匹配，processInstanceId 非空，status 和 processStatus 均为 CANCELLED，processEnded 为 true。不匹配或响应不完整属于结果待核查，不能按成功关闭或直接重发。
 
-确认成功后关闭弹层、使当前撤回按钮失效，刷新业务详情/列表、系统状态与历史；普通刷新失败不得恢复成可撤回并再次提交。业务记录解锁可能异步，前端不能把 qfei_is_locked 强改 false；重新读取后按真实锁与普通 IAM 决定编辑资格。网络失败保留原因，再操作前重查流程，不能自动重发。
+确认成功后关闭弹层、使当前撤回按钮失效，刷新业务详情/列表、系统状态与历史；普通刷新失败不得恢复成可撤回并再次提交。业务记录解锁可能异步，前端不能把 qfei_is_locked 强改 false；重新读取后，普通编辑入口、保存及最终写入复用 [统一禁编合同](status-display.md#锁与范围) 和宿主既有 `getOrdinaryRecordWriteRestriction`。读回 `CANCELLED` 后即使已解锁且普通 IAM 允许，也保持只读；撤回成功不能恢复普通编辑，最终授权仍由后端校验，删除资格独立判断。网络失败保留原因，再操作前重查流程，不能自动重发。
 
 ## 状态读取不一致
 
