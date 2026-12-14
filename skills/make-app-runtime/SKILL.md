@@ -2,7 +2,7 @@
 name: make-app-runtime
 description: Use when generating, refactoring, reviewing, or debugging Make App project runtime structure, workspace manifests, Service runtime, local/dev scripts, build outputs, Docker/K8s image entrypoints, publish readiness, or packaging errors such as missing `apps/service/dist/server.js`. Covers `apps/` workspace contracts, `apps/ui/dist`, `apps/service` port/build/start contracts, runtime config file location, runtime artifact tests, forwarded host/proto header preservation, and publish gates that include auth, default Trace ID, and applicable permission audits. Does not cover UI layout, authentication implementation, Trace behavior, permission logic, Make adapter env semantics, DSL modeling, Make CLI resource deployment, or canvas-table internals.
 metadata:
-  version: 0.1.11
+  version: 0.1.12
 ---
 
 # make-app-runtime
@@ -115,7 +115,9 @@ For a direct-gateway App, use `--mode direct` in `trace:audit` and keep the same
 
 Do not describe `verify:publish` as a universal makecli hook unless the target makecli version supports it. It is a project-local quality gate to run before `makecli app deploy`.
 
-Do not pass backend-context flags through `verify:publish`. For a new or explicitly migrated pnpm App, run the gate as `corepack pnpm run verify:publish`; a compatible legacy App uses its established equivalent gate and package manager. Then deploy code to Beta with `makecli app deploy --context <context> --profile <profile> --wait`. Follow the `makecli` skill for the Beta completion guide and, after explicit user authorization, publish that Beta version to Prod with `makecli app promote --context <context> --profile <profile> --yes --wait`. Keep the same backend context/profile throughout; promotion uses the deployed Beta version and does not push local code. If a project-local Node wrapper must accept flags through `corepack pnpm run`, normalize argv by dropping a standalone `--` before parsing because `corepack pnpm run <script> -- --flag` can expose that separator to the script.
+Do not pass backend-context flags through `verify:publish`. For a new or explicitly migrated pnpm App, run the gate as `corepack pnpm run verify:publish`; a compatible legacy App uses its established equivalent gate and package manager. If a project-local Node wrapper must accept flags through `corepack pnpm run`, normalize argv by dropping a standalone `--` before parsing because `corepack pnpm run <script> -- --flag` can expose that separator to the script.
+
+For code synchronization or remote deployment, follow the installed [Make App code delivery guide](../makecli/references/app-code-delivery.md) from the `makecli` Skill (introduced in 0.7.10). If the guide is missing, install only the `makecli` Skill from the same channel and in the same installation scope. For a makecli-managed global installation, verify the selected channel and use `makecli skills install makecli`. For an authorized non-interactive install, add `--yes`. For an Agent-specific or project installation, repeat the original `npx skills add` with `--skill makecli`, keeping the source and Agent selection. Include `--global` only for a global install. Open the installed guide before continuing. If the channel still lacks it, report that limitation.
 
 For Service-fronted Apps, the Service test suite (run via the project's declared package manager; `corepack pnpm run test` for a new/migrated pnpm App) must include the gateway-mode contract:
 

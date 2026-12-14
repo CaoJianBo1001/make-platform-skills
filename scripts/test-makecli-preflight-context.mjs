@@ -38,11 +38,32 @@ test('预检示例在精简 JSON 时保留升级提示，过滤凭据', t => {
   const filter = skill.match(/`jq '([^']+)'`/)?.[1];
   assert.ok(filter?.includes('._notice.update'), '预检示例须保留顶层更新提示');
   const update = { current: '0.5.21', latest: '0.5.24', command: 'makecli update' };
-  for (const notice of [undefined, { update }]) {
-    const input = JSON.stringify({ valid: true, token: 'test-only', _notice: notice });
+  for (const [valid, source, notice] of [[true, 'credentials'], [false, 'env', { update }], [false, 'flag']]) {
+    const input = JSON.stringify({ valid, source, token: 'test-only', message: 'local diagnostic', _notice: notice });
     const result = spawnSync('jq', [filter], { input, encoding: 'utf8' });
     if (result.error?.code === 'ENOENT') return t.skip('未安装可选工具 jq');
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual(JSON.parse(result.stdout), { valid: true, update: notice?.update ?? null });
+    assert.deepEqual(JSON.parse(result.stdout), { valid, source, update: notice?.update ?? null });
   }
+});
+
+test('过期凭据按 verify 的有效来源恢复', () => {
+  for (const [source, action] of [
+    ['flag', /(?:replace|remove|drop)[^\n]*--access-token/i],
+    ['env', /(?:replace|remove|unset)[^\n]*MAKE_ACCESS_TOKEN/i],
+    ['credentials', /makecli login --context <context> --profile <profile>/],
+  ]) {
+    const row = skill.split('\n').find(line => line.startsWith('| `' + source + '` |'));
+    assert.match(row ?? '', action, `source=${source} 应修复实际生效的凭据`);
+  }
+});
+
+test('环境准备只为 profile 凭据进入引导登录', async () => {
+  const setup = await readFile(new URL('../skills/make-env-setup/SKILL.md', import.meta.url), 'utf8');
+  const section = setup.split('## Verify Token With Guided Login')[1].split('## Initialize App Project Folder')[0];
+  const beforeLogin = section.split('makecli login')[0];
+  assert.match(beforeLogin, /(?:supplied|explicit) token override/i);
+  assert.match(beforeLogin, /(?:network|connection)[^.!?]*keep[^.!?]*credentials/i);
+  assert.match(beforeLogin, /`flag`.*`env`/);
+  assert.match(beforeLogin, /only (?:when|for).*profile credentials/i);
 });

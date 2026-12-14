@@ -116,7 +116,7 @@ Codex 判断优先级：
 | Trace ID、`traceparent`、`X-Log-Id`、请求关联日志、网络/HTTP/业务错误卡片、`@qfei-design/make-app-observability` | `make-app-observability` | 所有新建 Make App 默认接入；负责 UI 到 Gateway 的 Trace ID 链路和公共错误展示，不负责认证、Service 路由、AI 协议或 Trace 后端部署 |
 | 打包、发布、镜像入口、K8s、Service 启动失败、`apps/ui/dist`、`apps/service/dist/server.js`、Service 端口 `3000`、workspace/package.json、`X-Forwarded-Host` | `make-app-runtime` | 只负责运行态和打包发布契约，不负责 Service API、认证实现或 Make adapter 配置语义 |
 | App/Entity/Relation/Field 建模、DSL YAML、对象、字段、关系、选项 | `makedsl` | 只负责 DSL 设计和生成，不负责远端 apply |
-| `makecli` 命令、diff、apply、部署、查看应用/实体/关系/记录、配置 token/server-url | `makecli` | 只负责 Make CLI 操作，不负责 UI/认证实现 |
+| `makecli` 命令、diff、apply、同步或部署 Make App、查看应用/实体/关系/记录、配置 token/server-url | `makecli` | 只负责 Make CLI 操作，不负责 UI/认证实现 |
 | 发票、票据、OCR、验真、识别金额/税号/票据内容 | `make-integration` | 只负责 Make 集成服务能力 |
 
 常见组合：
@@ -257,7 +257,7 @@ npx skills update make-env-setup
 - 处理前置环境、makecli 登录校验或 Make skills 更新
 
 ### makecli
-指导如何使用 `makecli` 命令行
+指导如何使用 `makecli` 命令行。取得已有应用、同步队友代码和发布时，使用 [Make App 代码同步与部署指南](skills/makecli/references/app-code-delivery.md)。
 
 #### 升级 skill
 ```bash

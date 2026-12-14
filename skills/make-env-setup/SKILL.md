@@ -2,7 +2,7 @@
 name: make-env-setup
 description: Use when preparing or updating the local Make development environment before development. Triggered by Make 环境安装, Make 环境初始化, 更新 Make 环境. Distinguishes new Apps from existing Apps whose runtime must be preserved; does not manage Make resources, deploy Apps, or write PRD, DSL, Service, or UI code; use makecli for resource/deploy operations and the owning skills for implementation.
 metadata:
-  version: 0.4.4
+  version: 0.4.5
   homepage: https://github.com/qfeius/make-platform-skills
 ---
 
@@ -94,19 +94,19 @@ For an existing Make App without migration, check `node --version`, `git --versi
 
 ## Verify Token With Guided Login
 
-After the environment is configured successfully, check the current token:
+After the environment is configured successfully, check the token for the selected backend and credentials profile. Keep the same context and profile throughout. Include any explicit token override supplied for the operation when verifying; do not display its value:
 
 ```bash
-makecli configure verify --output=json
+makecli configure verify --context <context> --profile <profile> --output=json
 ```
 
 If verification succeeds, continue to project folder selection or initialization as appropriate.
 
-If verification fails because the token is missing, expired, invalid, or belongs to the wrong environment:
+Read the diagnostic before changing credentials. For network or server configuration errors, keep the current credentials and report the connection problem. If the token is missing, expired or rejected and the source is `flag` or `env`, correct that override and verify again. If an older CLI omits the source, check for an explicit access token or environment override first, without printing it. Use guided login only for missing or invalid profile credentials:
 
 1. Run:
    ```bash
-   makecli login --timeout=60s
+   makecli login --context <context> --profile <profile> --timeout=60s
    ```
    The command opens the browser, waits up to 60 seconds for the login callback, then exits on its own. If it prints an authorization URL instead of opening a browser, relay that URL to the user.
 2. If the command exits successfully, login is done; continue to project folder selection or initialization as appropriate.
@@ -115,15 +115,15 @@ If verification fails because the token is missing, expired, invalid, or belongs
    请在浏览器中完成 makecli 登录。完成后回复“已经完成登录”。
    ```
    Then stop and wait for the user to reply `已经完成登录`.
-4. After the user replies, run `makecli configure verify --output=json`. If `valid` is `true`, login succeeded; continue. If `valid` is `false`, go back to step 1.
+4. After the user replies, run `makecli configure verify --context <context> --profile <profile> --output=json`. If `valid` is `true`, login succeeded; continue. If `valid` is `false`, check the reported source before retrying.
 
 If browser login is not convenient, offer the token fallback:
 
 ```bash
-makecli configure token
+makecli configure token --context <context> --profile <profile>
 ```
 
-The user must complete interactive secret entry in their own terminal. After the user finishes, run `makecli configure verify --output=json` to confirm the token. If `valid` is `false`, ask the user to re-enter the token, or fall back to the guided `makecli login` flow above.
+The user must complete interactive secret entry in their own terminal. After the user finishes, run `makecli configure verify --context <context> --profile <profile> --output=json` to confirm the token. If verification still fails, use the source diagnostic above.
 
 ## Initialize App Project Folder
 
