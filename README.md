@@ -64,7 +64,7 @@ Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用
 
 | Skill | 当前源码版本 |
 | --- | --- |
-| makeui | `0.4.127` |
+| makeui | `0.4.128` |
 | makedsl | `0.2.18` |
 | canvas-table-integration | `0.1.33` |
 

@@ -75,6 +75,38 @@
     { id: 'clipped-alignment', profile: narrow, state: 'filled', expected: /正文共边.*可见/ },
     { id: 'clipped-inset', profile: narrow, state: 'filled', expected: /页面间距.*可见/ },
     { id: 'clipped-alignment-edge', profile: narrow, state: 'filled', expected: /正文共边.*(?:可见|裁切)/ },
+    { id: 'zero-fractional-horizontal-inset', profile: narrow, state: 'filled', clipStyle: 'inset(0px 50%)',
+      expected: /小数裁剪边.*(?:没有可见的布局区域|裁剪精度.*复核)/ },
+    { id: 'zero-fractional-vertical-inset', profile: narrow, state: 'filled', clipStyle: 'inset(50% 0px)',
+      expected: /小数裁剪边.*(?:没有可见的布局区域|裁剪精度.*复核)/ },
+    { id: 'zero-mixed-inset', profile: narrow, state: 'filled', clipStyle: 'inset(0px 56px 0px 44%)',
+      expected: /小数裁剪边.*(?:没有可见的布局区域|裁剪精度.*复核)/ },
+    { id: 'visible-fractional-inset', profile: narrow, state: 'filled', clipStyle: 'inset(0px 49.9%)' },
+    { id: 'zero-serialized-pixel-inset', profile: narrow, state: 'filled',
+      clipStyle: { clipPath: 'inset(0px 0px 0px 400.03125px)' },
+      clipCase: { span: 400.03125, center: 399.78125 },
+      expected: /小数裁剪边.*(?:没有可见的布局区域|复核)/ },
+    { id: 'zero-serialized-inset-intersection', profile: narrow, state: 'filled',
+      clipStyle: { clipPath: 'inset(0px 0px 0px 400.03125px)' },
+      clipCase: { span: 480.03125, center: 399.78125 },
+      expected: /小数裁剪边.*复核/ },
+    { id: 'visible-serialized-pixel-inset', profile: narrow, state: 'filled',
+      clipStyle: { clipPath: 'inset(0px 0px 0px 399.63125px)' },
+      clipCase: { span: 400.03125, center: 399.78125, hit: true } },
+    { id: 'zero-serialized-scaled-mixed-inset', profile: narrow, state: 'filled',
+      clipStyle: { clipPath: 'inset(0px 50.0234375px 0px 50%)', transform: 'scale(1.75, .85)' },
+      clipCase: { span: 100.046875, center: 50.0234375, scaleX: 1.75 },
+      expected: /小数裁剪边.*(?:没有可见的布局区域|复核)/ },
+    { id: 'visible-serialized-scaled-mixed-inset', profile: narrow, state: 'filled',
+      clipStyle: { clipPath: 'inset(0px 49.6234375px 0px 50%)', transform: 'scale(1.75, .85)' },
+      clipCase: { span: 100.046875, center: 50.2734375, scaleX: 1.75, hit: true } },
+    { id: 'zero-serialized-legacy-clip', profile: narrow, state: 'filled',
+      clipStyle: { clip: 'rect(auto, auto, auto, 400.03125px)' },
+      clipCase: { span: 400.03125, center: 399.78125 },
+      expected: /小数裁剪边.*(?:没有可见的布局区域|复核)/ },
+    { id: 'visible-serialized-legacy-clip', profile: narrow, state: 'filled',
+      clipStyle: { clip: 'rect(auto, auto, auto, 399.63125px)' },
+      clipCase: { span: 400.03125, center: 399.78125, hit: true } },
     { id: 'clipped-inset-edge', profile: narrow, state: 'filled', expected: /页面间距.*(?:可见|裁切)/ },
     { id: 'clipped-inset-container-edge', profile: narrow, state: 'filled', expected: /页面间距容器.*裁切/ },
     { id: 'visible-measured-edge', profile: narrow, state: 'filled' },
@@ -116,6 +148,9 @@
     'clipped-target-identity', 'partially-clipped-target-identity',
     'legacy-clip-hidden-identity', 'legacy-clip-partial-identity', 'legacy-clip-visible-identity',
     'fractional-clip-target-identity', 'static-legacy-clip-ignored', 'inset-clip-hidden-identity',
+    'offscreen-rotated-cached-detail', 'visible-identity-in-offscreen-detail',
+    'visible-text-in-offscreen-identity', 'transparent-text-in-onscreen-identity', 'clipped-text-in-onscreen-identity',
+    'zero-rotation-clip-identity', 'visible-rotated-clip-identity',
     'zero-font-target-identity', 'visible-split-target-identity',
   ].map(id => ({ id, profile: narrow, state: 'filled' }));
 
@@ -134,7 +169,7 @@
   }
 
   function render(caseInfo) {
-    const { id, profile, state, expected, feedbackStyle = '', clipStyle } = caseInfo;
+    const { id, profile, state, expected, feedbackStyle = '', clipStyle, clipCase } = caseInfo;
     get('report-page').remove();
     // 仅用于隔离夹具的静态内容。
     const root = document.createElement('main');
@@ -152,6 +187,7 @@
     const result = get('result');
     const action = get('add');
     action.addEventListener('click', () => { get('action-outcome').textContent = '已添加记录'; });
+    const alignments = [{ label: '正文共边', edge: 'left', elements: [tools, get('result-boundary')] }];
     let owner;
     let portalRoot;
     let insetContainer = root;
@@ -253,6 +289,45 @@
           });
         }
         break;
+      case 'zero-fractional-horizontal-inset':
+      case 'zero-fractional-vertical-inset':
+      case 'zero-mixed-inset':
+      case 'visible-fractional-inset':
+      case 'zero-serialized-pixel-inset':
+      case 'zero-serialized-inset-intersection':
+      case 'visible-serialized-pixel-inset':
+      case 'zero-serialized-scaled-mixed-inset':
+      case 'visible-serialized-scaled-mixed-inset':
+      case 'zero-serialized-legacy-clip':
+      case 'visible-serialized-legacy-clip': {
+        const vertical = id === 'zero-fractional-vertical-inset';
+        const mixed = id === 'zero-mixed-inset';
+        const center = clipCase?.center ?? (mixed ? 44 : 200);
+        const span = clipCase?.span ?? (mixed ? 100 : 400.046875);
+        const scaleX = clipCase?.scaleX ?? 1;
+        const clipper = document.createElement('div');
+        const marker = document.createElement('span');
+        const reference = document.createElement('span');
+        marker.id = 'inset-marker';
+        Object.assign(clipper.style, {
+          position: 'absolute', left: '50px', top: '50px', zIndex: '2', transformOrigin: 'top left',
+          width: (vertical ? 60 : span) + 'px', height: (vertical ? span : 60) + 'px',
+          ...(clipCase ? clipStyle : { clipPath: clipStyle }),
+        });
+        Object.assign(marker.style, {
+          position: 'absolute', background: '#263140',
+          left: vertical ? '8px' : (center - 0.25) + 'px', top: vertical ? '199.75px' : '8px',
+          width: vertical ? '24px' : '0.5px', height: vertical ? '0.5px' : '24px',
+        });
+        Object.assign(reference.style, {
+          position: 'absolute', left: vertical ? '20px' : '40px', top: '8px',
+          width: vertical ? '12px' : (10 + scaleX * (center + 0.25)) + 'px', height: vertical ? '242.25px' : '12px',
+        });
+        clipper.append(marker);
+        root.append(clipper, reference);
+        alignments.push({ label: '小数裁剪边', edge: vertical ? 'bottom' : 'right', elements: [reference, marker] });
+        break;
+      }
       case 'misalignment': tools.style.marginInlineStart = '9px'; break;
       case 'double-inset': root.style.paddingInline = `${profile.gutter * 2}px`; break;
       case 'off-center': get('feedback').style.transform = 'translateX(24px)'; break;
@@ -411,12 +486,21 @@
           throw new Error('浏览器小数像素夹具未显示预期的裁剪边');
         }
       }
+      if (get('inset-marker')) {
+        const marker = get('inset-marker');
+        const { x, y, width, height } = marker.getBoundingClientRect();
+        const canHit = point => document.elementFromPoint(x + width * point, y + height / 2) === marker;
+        const shouldHit = clipCase?.hit ?? (id === 'visible-fractional-inset');
+        if ([0.1, 0.5, 0.9].some(canHit) !== shouldHit) {
+          throw new Error('浏览器小数裁剪夹具未显示预期的命中区域');
+        }
+      }
       const parts = id.endsWith('scaled-svg-feedback') || id.endsWith('scaled-fractional-feedback')
         ? [] : [{ element: get('feedback-label') ?? get('feedback'), kind: 'text' }];
       if (get('indicator')) parts.push({ element: get('indicator'), kind: 'box' });
       assertRepresentativePageLayout({
         root, owner, tolerance: 1,
-        alignments: [{ label: '正文共边', edge: 'left', elements: [tools, get('result-boundary')] }],
+        alignments,
         insets: [{ label: '页面间距', container: insetContainer, element: title, edges: { left: profile.gutter, top: profile.gutter } }],
         centers: state === 'filled' ? [] : [{
           label: '等待反馈', container: result, boundary: get('result-boundary'), box,
@@ -513,6 +597,43 @@
         identity.before(clip);
         clip.append(identity);
         identity.style.position = 'absolute';
+      }
+      if (fixture.id === 'offscreen-rotated-cached-detail') {
+        identity.textContent = '记录 B';
+        identity.parentElement.insertAdjacentHTML('afterend', '<aside id="offscreen-detail" data-testid="active-record-detail" ' +
+          'style="position:fixed;inset:0 auto auto -2400px;width:240px;height:40px;rotate:12deg;clip-path:inset(0px)">' +
+          '<strong data-testid="record-identity">记录 A</strong></aside>');
+      }
+      if (fixture.id === 'visible-identity-in-offscreen-detail') {
+        identity.textContent = '记录 B';
+        identity.parentElement.insertAdjacentHTML('afterend', `
+          <aside id="offscreen-detail" data-testid="active-record-detail"
+            style="position:fixed;left:-220px;top:230px;width:160px;height:65px;rotate:8deg;transform-origin:top left;clip-path:inset(-80px -540px);overflow:visible">
+            <strong id="escaped-identity" data-testid="record-identity"
+              style="position:absolute;left:540px;top:6px;white-space:nowrap;background:#ffa">记录 A</strong>
+          </aside>`);
+      }
+      if (['visible-text-in-offscreen-identity', 'transparent-text-in-onscreen-identity', 'clipped-text-in-onscreen-identity'].includes(fixture.id)) {
+        identity.textContent = '记录 B';
+        const escapedText = fixture.id === 'visible-text-in-offscreen-identity';
+        const transparentText = fixture.id === 'transparent-text-in-onscreen-identity';
+        const clip = fixture.id === 'clipped-text-in-onscreen-identity' ? 'overflow:hidden' : '';
+        const cachedIdentity = escapedText
+          ? `<div id="cached-identity" data-testid="record-identity" style="position:absolute;left:10px;width:50px;height:20px">
+               <strong style="position:absolute;left:130px;white-space:nowrap">记录 A</strong>
+             </div>`
+          : `<strong id="cached-identity" data-testid="record-identity"
+               style="position:absolute;left:140px;white-space:nowrap;${transparentText ? '-webkit-text-fill-color:transparent' : ''}">记录 A</strong>`;
+        identity.parentElement.insertAdjacentHTML('afterend', `
+          <aside id="offscreen-detail" data-testid="active-record-detail"
+            style="position:fixed;left:-120px;top:230px;width:80px;height:60px;${clip}">${cachedIdentity}</aside>`);
+      }
+      if (fixture.id === 'zero-rotation-clip-identity' || fixture.id === 'visible-rotated-clip-identity') {
+        const zero = fixture.id === 'zero-rotation-clip-identity';
+        identity.textContent = '记录 B';
+        Object.assign(identity.style, { display: 'block', clipPath: 'inset(0px)', rotate: zero ? 'x 0deg' : '0 0 1 12deg' });
+        if (zero) identity.parentElement.style.rotate = '0deg';
+        else identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
       }
       if (fixture.id === 'zero-font-target-identity') {
         identity.insertAdjacentHTML('beforebegin', '<h2>记录 C 的详情</h2>');
