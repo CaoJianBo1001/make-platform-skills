@@ -4,6 +4,13 @@
 
 ## 2026-12-14
 
+- makecli Skill 0.7.14 统一模型预览与写入深度，补足实体及关系展示名差异，部署总览不可用时按实际 App 元数据核实模型目标。独立 Beta 支持空配对值验收。make-app-runtime 0.1.14 引用同版交付指南。
+
+- makecli Skill 0.7.13 按实际 Beta 的推送和部署证据验收代码，分开列表拒绝与凭据失效，阻止跨 App 的 Schema 预览及逻辑 Prod 键误写。make-app-runtime 0.1.13 和 make-env-setup 0.4.6 分别对齐安装入口与身份核验。
+
+- makecli Skill 0.7.12 以推送回执、原 App 配对和实际 Beta 的独立记录验收代码，按构建编号区分同提交重建。Prod 发布锁定已确认的构建与完整 SHA，Schema 指引补齐 App 元数据和 Beta 变量的写入范围。
+
+- makecli Skill 0.7.11 补齐 Beta 验收示例，分别报告 BuildTask 结果和本次提交的 Beta 状态。交付指南增加配置应用结果、构建产物、日志矛盾和 Prod 权限的排查步骤。
 - makecli Skill 0.7.10 将 Make App 的代码同步和部署收拢到一份指南，区分本地 Git 与 Make 远端操作，补齐多人同步、凭据弹窗及旧版工作区误报的处理。make-app-runtime 0.1.12 引用同一指南，并说明单独安装时如何按原通道补齐。makecli 和 make-env-setup 0.4.5 按实际生效的凭据来源处理验证失败。
 
 ## 2026-12-13

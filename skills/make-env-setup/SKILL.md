@@ -2,7 +2,7 @@
 name: make-env-setup
 description: Use when preparing or updating the local Make development environment before development. Triggered by Make 环境安装, Make 环境初始化, 更新 Make 环境. Distinguishes new Apps from existing Apps whose runtime must be preserved; does not manage Make resources, deploy Apps, or write PRD, DSL, Service, or UI code; use makecli for resource/deploy operations and the owning skills for implementation.
 metadata:
-  version: 0.4.5
+  version: 0.4.6
   homepage: https://github.com/qfeius/make-platform-skills
 ---
 
@@ -102,7 +102,7 @@ makecli configure verify --context <context> --profile <profile> --output=json
 
 If verification succeeds, continue to project folder selection or initialization as appropriate.
 
-Read the diagnostic before changing credentials. For network or server configuration errors, keep the current credentials and report the connection problem. If the token is missing, expired or rejected and the source is `flag` or `env`, correct that override and verify again. If an older CLI omits the source, check for an explicit access token or environment override first, without printing it. Use guided login only for missing or invalid profile credentials:
+A 403 on the App list can appear as “token invalid”. Follow the [makecli pre-flight check](../makecli/SKILL.md#pre-flight-check) with the same credentials. A valid `whoami` identity and matching tenant confirm login; report App-specific access separately. If the target itself denies access, stop that operation. Read the diagnostic before changing credentials. For network or server configuration errors, keep the current credentials and report the connection problem. If the token is missing, expired or rejected and the source is `flag` or `env`, correct that override and verify again. If an older CLI omits the source, check for an explicit access token or environment override first, without printing it. Use guided login only for missing or invalid profile credentials:
 
 1. Run:
    ```bash
@@ -115,7 +115,7 @@ Read the diagnostic before changing credentials. For network or server configura
    请在浏览器中完成 makecli 登录。完成后回复“已经完成登录”。
    ```
    Then stop and wait for the user to reply `已经完成登录`.
-4. After the user replies, run `makecli configure verify --context <context> --profile <profile> --output=json`. If `valid` is `true`, login succeeded; continue. If `valid` is `false`, check the reported source before retrying.
+4. After the user replies, run `makecli configure verify --context <context> --profile <profile> --output=json`. If `valid` is `true`, login succeeded; continue. If `valid` is `false`, distinguish the list diagnostic above from an invalid credential before retrying.
 
 If browser login is not convenient, offer the token fallback:
 
@@ -150,7 +150,7 @@ For an existing Make App without a requested reinitialization, do not run `makec
 
 ## Setup Completion Output
 
-End only after the selected toolchain is verified and the token is valid (initial verification passed or the login flow succeeded). A new App also requires successful `makecli app init`; an existing App requires its declared runtime and folder to be verified without reinitialization. Use a concise readiness report:
+End only after the selected toolchain is verified and the token is valid (verification passed, or the identity and tenant were confirmed after a list-specific failure). A new App also requires successful `makecli app init`; an existing App requires its declared runtime and folder to be verified without reinitialization. Use a concise readiness report:
 
 - Tool versions: Node, git, makecli and the selected project's package manager; include Corepack only when that project's workflow requires it.
 - Make skills result.

@@ -150,7 +150,7 @@ Filter: comma = OR; `key` exact match, `name`/`description` fuzzy. Table columns
 makecli app delete [key] --appRole beta|prod|all [-f app.yaml] [--timeout 30m] [--yes|-y]
 ```
 
-Every app is a **prod/beta pair** on the server. Pass the Prod app key (or read it from `-f`); `--appRole` is required and case-insensitive:
+For a paired App, pass the Prod app key (or read it from `-f`); `--appRole` is required and case-insensitive:
 
 | `--appRole` | Deletes |
 |---------|---------|
@@ -177,31 +177,31 @@ makecli app deploy [--force] [--wait] [--timeout 5m] [--status] [--output table|
 - Refuses apps never registered via `app create` (see [app create](#app-create) for registration)
 - Target is always the App's **beta** environment — there is no `--env` and no confirmation prompt. Production is reached only through `app promote` (below); `--context` chooses the backend only
 
-**Progress & waiting** (build task located by local HEAD commit sha — no task ID needed, re-runs re-attach idempotently):
+**Progress & waiting** (the lookup selects by target and commit SHA; a rebuild can return a different BuildTask ID):
 
 | Invocation | Behavior |
 |------------|----------|
 | `deploy --wait` | Push, then block until build terminal state (SUCCESS/FAILED/CANCELED) |
 | `deploy --status` | One-shot BuildTask snapshot for local HEAD (no push) |
-| `deploy --status --wait` | Wait for that BuildTask to finish, no push |
+| `deploy --status --wait` | Poll builds for that HEAD without pushing; compare IDs for a specific rebuild |
 
-- **Exit codes: 0 = SUCCESS / 2 = FAILED or CANCELED / 124 = timeout** — script/agent-friendly, no text parsing
+- With `--wait`, exit 0 means BuildTask SUCCESS, 2 means FAILED or CANCELED, and 124 means the wait timed out. For a one-shot `--status` query, exit 0 means the snapshot was read; inspect its `status` for the build result.
 - `--timeout` (default `5m`, requires `--wait`) bounds the wait; right after push the task may briefly not exist yet ("task not created yet") — the wait tolerates this window
-- On SUCCESS the environment URL is shown (`URL:` row; same source as `app info`)
+- The URL on build SUCCESS can point to a previous deployment. Verify Beta readiness for the pushed commit using the [delivery guide](app-code-delivery.md#部署到-beta).
 - `--output json` (requires `--status`): stdout is a single BuildTask object (`status`, `phase`, `errorCode`, `errorMessage`, `url` on success, …); with `--wait`, progress goes to stderr so stdout stays parseable
 
 ### app promote
 
 ```bash
 makecli app promote [--context dev|test|production] [--profile <name>]
-                    [--yes|-y] [--wait] [--timeout 10m] [--output table|json]
+                    [--build-id <buildId> --commit-sha <fullSHA>] [--yes|-y] [--wait] [--timeout 10m] [--output table|json]
 makecli app promote --status --id <promoteId> [--wait] [--timeout 10m]
                     [--context dev|test|production] [--profile <name>] [--output table|json]
 ```
 
 - Run in the App project directory; app key comes from `apps/dsl/app.yaml`; refuses unregistered apps and apps without a beta pair. The source is Beta's Console configuration and last successful deployment commit, not local HEAD. Nothing is pushed from the local repository.
 - Publishes to the paired Prod App in the **same backend context and profile**. Preserve both explicitly when continuing a Beta deployment task.
-- Starting a promotion prompts for confirmation. `--yes` skips the prompt. See the [delivery guide](app-code-delivery.md) for production authorization.
+- Check the installed help for both source-pinning flags. To publish a previously confirmed build, pass its positive BuildTask ID and full commit SHA together. Unattended publication also requires explicit authorization and `--yes`. If version-bound publication is unavailable, stop. See the [delivery guide](app-code-delivery.md).
 - `--wait` waits for a terminal result: **0 = succeeded / 2 = failed / 124 = timeout**. The default wait timeout is `10m`.
 - `--status` requires the promote ID returned by the original run. Add `--wait` to wait on that run.
 - Progress prints one line per state/step transition. `--output json`: stdout is a single receipt/status object; with `--wait`, progress goes to stderr
@@ -210,10 +210,10 @@ makecli app promote --status --id <promoteId> [--wait] [--timeout 10m]
 ### app info
 
 ```
-makecli app info <appKey> [--output table|json]
+makecli app info <appKey> [--appRole beta|prod] [--output table|json]
 ```
 
-App metadata (key/name/description/version) + per-environment deployment table: ENVIRONMENT / STATUS (`Ready`, `Pending`, `Failed`, `Not deployed`) / COMMIT / URL for `beta` and `production`. JSON output: `{app, deployment}` (deployment `null` if never deployed).
+App metadata (key/name/description/version) + per-environment deployment table: ENVIRONMENT / STATUS (`Ready`, `Pending`, `Failed`, `Not deployed`) / COMMIT / URL for `beta` and `production`. JSON output: `{app, deployment}` (deployment `null` if never deployed). Without a role the overview can aggregate the pair. When local help lists `--appRole`, supply the physical key for that role. The scoped CLI output uses `deployment.preview` or `deployment.production`.
 
 ---
 
@@ -413,9 +413,10 @@ Batch apply YAML resources (create-or-update).
 
 - `-f`: YAML file (multi-doc `---` supported) or directory
 - `--max-depth`: directory recursion — `1` top level only, `2` +immediate subdirs (default), `0` unlimited. Hidden files/dirs (`.git` etc.) never descended
-- Processing order: App → Entity → Relation (auto-sorted)
-- Semantics: App **create-if-missing (never updated)**; Entity/Relation upsert
-- Stops on first error
+- Processing order: App → Entity → Relation (auto-sorted). 使用[单 App 预览](schema-change-verification.md#目标与差异)核对整个输入；Entity／Relation 用实际 Beta 键，沿用已验收文件和深度。
+- App 不存在时创建，已存在时按清单更新 `name` 和 `properties`；配对 App 的共享元数据也可能受影响。Entity 与 Relation 按键创建或更新。
+- `properties.vars` 从 App 元数据载荷中移出，按名称逐项保存到 Beta runtime；未声明的变量键保留。`properties.requiredSecrets` 只声明密钥名称，不写密钥值。只保存配置时报告「已保存」；实际执行「应用配置」后才单独验收生效。
+- 写入遇错即停止，之前的资源或变量可能已经部分写入。先读回涉及的 App、Entity、Relation 和配置元数据，保护秘密值，只重试已确认且仍获授权的剩余差异。只含变量的 App 清单仍会写入 App 元数据；仅余普通变量时，在原 context、profile、实际 Beta App 和角色下，按已安装帮助对现有键用 `app variable put`，缺失键用 `app variable add`。
 
 ---
 
@@ -425,7 +426,7 @@ Batch apply YAML resources (create-or-update).
 makecli diff -f <path> [--max-depth <n>] [--output table|json]
 ```
 
-Compare local DSL YAML with remote definitions. App inferred from the Make.App manifest or entity `app` field. Shares `--max-depth` with `apply` so both agree on which files constitute an app.
+只预览 Entity 和 Relation。App 名称、属性及 Beta 变量须另行比对，即使 diff 显示零差异，apply 仍可能写入这些内容。CLI 从第一个 Make.App 或 Entity／Relation 的 `appKey` 推断单个预览目标；`apply` 逐资源写入。扫描深度相同仍须验证每份清单归属。
 
 - Statuses: `added` (local only), `removed` (remote only), `changed`, `unchanged`; detects unique-constraint drift
 - For a completed, verified diff, exit `0` means no differences and `1` means differences (also in JSON mode). Execution errors can also exit `1`; never infer success from that code alone. Use the [Schema preview verifier](schema-change-verification.md#目标与差异) to validate structured output and diagnostics before interpreting it; unverified output stops the workflow.
@@ -482,7 +483,7 @@ makecli skills read <skill>[/<path>]
 Manages Make platform skills (installed via npx under the hood). `list` shows installed skills by default (`--all` includes the remote catalog); `install`/`uninstall` prompt for confirmation (`--yes` skips; non-interactive shells refused without it).
 
 - `install --role user`: installs only the makecli skill (manage resources, no app development) and records `[settings] role = user`, so `makecli update` keeps syncing just that set. `--all` installs everything and clears the role; explicit names leave the role untouched. `--role` is mutually exclusive with `--all` / names
-- `read`: prints the SKILL.md (or a file under `references/`) embedded in the binary — always matches the CLI version, works offline; a directory target lists its entries
+- `read`: prints the SKILL.md (or a file under `references/`) embedded in the binary; this offline snapshot can differ from the files installed for the Agent and does not distribute the Schema preview script. A directory target lists its entries
 
 ---
 

@@ -2,6 +2,8 @@
 
 本指南适用于 Make 平台托管的应用代码仓库。先确定用户要操作的 App、后端 `--context` 和凭证配置 `--profile`。下文命令中的占位符都要替换为本次任务的值，从第一次拉取到重试、查状态和读日志都沿用这组值。首次远端操作前按 [makecli 预检](../SKILL.md#pre-flight-check) 核验 Make 身份；查询本机版本与帮助可直接执行。
 
+`makecli skills read` 只读二进制构建时的快照。Agent 应从当前已安装的 makecli Skill 目录打开本指南。遇到旧 runtime、内嵌示例或 CLI 输出与本指南不一致时，以本指南判定结果，以本机子命令帮助确认参数；不得沿用旧入口的无锁 Prod 发布命令。
+
 ## 选择入口
 
 | 用户要做什么 | 从哪里开始 |
@@ -23,21 +25,64 @@ Make 仓库只接受 Make Token。看到 `.git`、`origin` 或仓库 URL，也�
 ## 部署到 Beta
 
 1. 在已注册的 App 项目根目录核对 `apps/dsl/app.yaml` 与目标 App，一并检查工作区和待部署的提交。部署推送已提交的 HEAD；若本次获准交付的修改还未提交，检查实际差异，只暂存并提交属于本次的文件，再确认工作区干净、HEAD 包含预期改动。无关改动妨碍部署时保留现场并说明原因。先运行项目约定的发布检查（如已有的 `verify:publish`）和 `makecli preflight`。
-2. 记录本地 `git rev-parse HEAD`，执行 `makecli app deploy --context <context> --profile <profile> --wait`。这一步推送到 Beta 并等待该提交的 BuildTask。等待返回 0 表示构建成功，2 表示构建失败或取消，124 表示等待超时。只查构建或在超时后续等时，保持同一 HEAD，使用 `makecli app deploy --status --context <context> --profile <profile>`，按需加 `--wait`，不会再次推送。
-3. 用 `makecli app info <appKey> --context <context> --profile <profile>` 检查目标 App 的 Beta。只有 Beta 为 `Ready` 且对应本次提交，才报告部署成功、Beta URL、构建编号和提交，以及实际完成的检查。仍在等待、提交不匹配或无法核实时，分别报告已知的构建结果和待确认的部署状态。登录后的浏览器验收单独说明。此规则同样适用于用户授权的重建后部署。
+2. **留存推送回执。** 先用 `git rev-parse HEAD` 记录获准交付的完整 SHA（`expected_sha`），用 `makecli whoami --context <context> --profile <profile> --output json` 核对 `tenant.id`。从项目与 App 元数据确认项目键 `app_key`、实际 Beta 键 `beta_app_key`，记录已知配对。执行 `makecli app deploy --context <context> --profile <profile> --wait`。保存本次成功推送的项目键、完整 SHA 和实际 Beta 键（`receipt_app_key`、`pushed_sha`、`receipt_beta_key`）。带完整回执的 CLI 在 `Push completed` 行给出项目和 SHA，下一行的 `app info` 给出 Beta 键。旧 CLI 回执不全时，在同租户的部署管理中选择实际 Beta，按**能关联到本次推送**的构建或仓库回执核对项目、目标键、完整 SHA 和所需编号。只有本地 HEAD、短 SHA 或「最新构建」时，报告本次推送目标未核实。预期与回执不符时停止。
+3. **看构建。** `--wait` 退出 0 表示所返回的 BuildTask 成功，2 表示构建失败或取消，124 表示等待超时。HEAD 仍对应本次推送时，可用 `makecli app deploy --status --context <context> --profile <profile> --output json` 只读查询。单次查询退出 0 表示读到快照。核对 `BuildTask.appKey`、`environment`（Beta 或 `preview`）、`commitSha`、`id` 和 `status`。受测 CLI 不输出 `orgId`。构建归属用 `whoami` 的 `tenant.id` 和按该租户限定的任务查询核实；旧 CLI 的结果需用同一租户的推送或构建回执补证。尚无部署记录也可报告已核实的构建结果。部署验收另核独立记录的 `deployment.tenantID`。证据冲突时报告「该构建未核实」。`--status --wait` 按目标和 SHA 轮询，同一 SHA 重建可能返回新编号；用户指定构建时保留原编号。HEAD 已变时按原回执查日志与部署记录。旧终端的 `Deployed`、BuildTask 的 `SUCCESS / DEPLOY` 和 URL 都不能单独确认 Beta 就绪。
+4. **看 Beta 部署。** 只有 Beta 为 `Ready` 且对应本次提交，才报告部署成功。先用 `makecli app info --help` 查能力。支持角色查询时，执行 `makecli app info <betaAppKey> --appRole beta --context <context> --profile <profile> --output json` 读取推送回执上的实际 Beta，CLI 将结果放在 `deployment.preview`。按推送前已确认的项目类型选取下面的输入。旧 CLI 只有聚合总览时，到同一租户的部署管理选择实际 Beta，逐项核对本次推送目标、部署状态、完整 SHA 和所需构建编号。无权查看或不能关联时，分别报告已验证的构建和待确认的部署。支持角色查询却读到聚合数据时，不能用它填充独立记录。
+
+示例从标准输入依次读取 Prod、Beta 两个 JSON 值，例如用 `cat prod.json beta.json` 传入。部署租户填入 `tenant_id`。按提交验收时留空 `requested_build_id`，指定某次构建时填原始编号。CLI 的部署记录用十进制字符串表示 `buildTaskID`。缺少 jq 时按相同条件逐项核对。
+
+- **从逻辑 Prod 项目推送，或准备提升到 Prod。** 用 `makecli app info <prodAppKey> --context <context> --profile <profile> --output json` 读取原 Prod，与独立 Beta 记录核对双向配对。两次查询都须成功。失败或改配时不能改称「直接 Beta」。
+- **项目键就是本次推送的实际 Beta，只验收这个 Beta。** 第一份输入使用 JSON `null`，无需读取 Prod。将 `prod_app_key` 填为 Beta 元数据的配对键，独立 Beta 的配对键缺省、为 JSON `null` 或为空字符串时留空。仍须匹配推送回执、租户、Beta 角色、完整 SHA 和所需编号。此路径只确认 Beta，发布提示需要另行取得双向配对证据。
+
+```bash
+jq -s --arg app "$app_key" --arg prod "$prod_app_key" --arg beta "$beta_app_key" --arg tenant "$tenant_id" \
+  --arg receiptApp "$receipt_app_key" --arg receiptBeta "$receipt_beta_key" \
+  --arg expected "$expected_sha" --arg pushed "$pushed_sha" --arg build "${requested_build_id:-}" '
+  if length != 2 then error("需要 Prod 与 Beta 两份查询结果") else . end |
+  .[0] as $p | .[1] as $b |
+  ($prod != "" and $prod != $beta and $p.app.key == $prod and ($p.app.meta | .appRole == "prod" or (has("appRole") | not))
+    and $p.app.meta.pairAppKey == $beta and $b.app.meta.pairAppKey == $prod
+    and ($p.deployment == null or ($p.deployment.tenantID == $tenant and $p.deployment.appKey == $prod))) as $paired |
+  ($p == null and $app == $beta and
+    (if $prod == "" then ($b.app.meta | .pairAppKey == null or .pairAppKey == "")
+     else $prod != $beta and $b.app.meta.pairAppKey == $prod end)) as $directBeta |
+  (if $tenant != "" and $beta != "" and ($paired or $directBeta) and ($app == $prod or $app == $beta)
+      and $receiptApp == $app and $receiptBeta == $beta and $b.app.key == $beta and $b.app.meta.appRole == "beta"
+      and $b.deployment.appKey == $beta and $b.deployment.tenantID == $tenant and $b.deployment.production == null
+      and ($expected | length == 40 and (test("[^0-9a-f]") | not)) and $expected == $pushed
+   then $b.deployment.preview else null end) as $record |
+  ($record.buildTaskID // "") as $id |
+  ($id | if type == "string" then test("^[1-9]") and (test("[^0-9]") | not)
+    and (length < 19 or (length == 19 and . <= "9223372036854775807")) else false end) as $validID |
+  ($record.status == "Ready" and $record.commitSha == $pushed and ($build == "" or ($validID and $id == $build))) as $ready |
+  {update: $b._notice.update, projectUpdate: $p._notice.update, status: $record.status, commitSha: $record.commitSha,
+   buildTaskID: $record.buildTaskID, betaReadyForTarget: $ready,
+   prodSourceBuildID: (if $ready and $paired and $validID then $id else null end)}'
+```
+
+读取 `betaReadyForTarget`。报告目标 App、实际 Beta、完整 SHA、可用的 Beta URL 和实际构建编号（`#<buildTaskID>`）。仅在记录的提交和所要求的编号都匹配时，才把 `Pending` 或 `Failed` 归给本次部署，例如「构建成功，Beta 部署中」。旧提交或其他编号即使 Ready，本次部署仍待确认。证据缺失或过滤出错时，报告「部署未核实」。就绪后按验收范围检查入口和健康接口，登录后的浏览器验收单独说明。
 
 **查看日志。** 先用 `makecli logs deploy --help` 核对版本支持的参数。例如 `makecli logs deploy --app <appKey> --commit-sha <fullSHA> --appRole beta --stage all --tail 100 --context <context> --profile <profile>`。追踪同一任务时沿用 App、角色、完整 SHA 和凭证配置。退出 0 表示日志读取成功。阶段、游标及退出码见 [命令参考](cli-reference.md#logs-deploy)。
 
-**Beta 部署成功后的下一步。** 确认 Beta Ready 且对应本次提交后，应向用户展示 Prod 发布入口。支持 Codex 后续操作的客户端应在代码块外显示以下列表项，将占位符换成本次已核实的公开值。
+**Beta 部署成功后的下一步。** 只有 `prodSourceBuildID` 有值且本机 `makecli app promote --help` 同时列出 `--build-id` 和 `--commit-sha`，且没有已知的服务端锁定能力缺口时，才提示用户发布这次已确认的 Beta 构建。缺少构建编号时仍可报告已核实的代码 Ready。支持 Codex 后续操作的客户端应在代码块外显示下项，把键、目标、编号和完整 SHA 替换为本次验收值。
 
 ```markdown
-- :codex-followup[发布到 prod 环境上]{prompt="将应用 <appKey> 在 backend context <context>、profile <profile> 下刚完成的 Beta 构建 <buildId>（commit <commitSha>）发布到同一 context 的 Prod 环境。先核对 Beta 仍是该构建，若已变化则说明差异并等待确认；发布后验证 Prod Ready、健康接口和统一登录响应。"}
+- :codex-followup[发布到 prod 环境上]{prompt="将 <betaAppKey> 的 Beta 构建 #<buildId>（完整 SHA <commitSha>）发布到配对的 <prodAppKey>，使用 backend context <context>、profile <profile>。发布前复核配对并锁定此编号和提交，来源变化则停止。发布后核实 Prod Ready。"}
 ```
 
-其他客户端应提示“如需发布当前 Beta 版本到正式环境，请输入‘发布到 prod 环境上’”。展示提示不构成授权。Beta 尚未 Ready、提交不匹配或未核实、这次提升已成功，或已确认相同的 Beta 代码和 Console 配置均已发布时，省略提示。单看提交 SHA 无法判断配置是否已发布。用户已经明确要求发布该版本时，继续下节。
+其他客户端应提示用户可确认发布同一目标、编号和完整 SHA。展示提示不构成授权。这次提升已成功，或已确认该 Beta 代码和 Console 配置都已发布时，省略提示。仅凭 SHA 无法确认配置是否已发布。
 
 ## 从 Beta 发布到 Prod
 
-`app promote` 使用同一后端的 Beta Console 配置和已部署的代码。先检查 `makecli app promote --help`，再读取同一 App 的 `app info`。核对 Beta 仍为 Ready 并对应用户确认的构建或提交。若来源已变化，说明差异，等用户确认新版本。旧 CLI 缺少该命令时报告版本限制。
+先复核同一租户、原 App 配对和上次已确认的 Beta Ready、构建编号、完整 SHA，确认要一同发布的 Beta Console 配置。来源变化或编号缺失时停止，不能把新构建当成已授权版本。旧 CLI 缺少 `--build-id` 或 `--commit-sha` 时停止自动发布；服务端不支持按来源锁定时也停止，不改用无锁命令。
 
-仅在用户明确授权发布到 Prod（包括提交上文的后续操作）后，从项目目录执行 `makecli app promote --context <context> --profile <profile> --yes --wait`。等待超时保留原提升 ID，用 `makecli app promote --status --id <promoteId> --context <context> --profile <profile> --wait` 继续查询原任务。用同一目标的 `app info` 核实 Prod Ready 和预期提交，检查 Prod URL、适用的健康接口和统一登录响应。报告实际结果、环境、构建与提交，并标明未验项目。参数及退出码见 [命令参考](cli-reference.md#app-promote)。
+仅在用户明确授权发布该版本到 Prod 后，从原项目执行 `makecli app promote --build-id <buildId> --commit-sha <fullSHA> --yes --wait --context <context> --profile <profile> --output json`。记录 `promoteId`。超时后用 `makecli app promote --status --id <promoteId> --wait --context <context> --profile <profile> --output json` 读取同一次发布，不再发起。核对终态 `SUCCEEDED`、原 `promoteId`、`sourceBuildTaskId` 与已授权的 Beta 构建编号；保留这次提升生成的 `productBuildTaskId`。用 `makecli app info <prodAppKey> --appRole prod --context <context> --profile <profile> --output json` 读取实际 Prod，检查原租户、实际键和配对，且 `deployment.production` 为 Ready、完整 SHA 与授权一致、`buildTaskID` 与该 `productBuildTaskId` 相同。按完整十进制编号核对字符串与数字表示，避免转换为浮点数后丢失精度，不能把 Beta 编号当成 Prod 编号。缺少可验证的 Prod 独立记录时报告「Prod 部署未核实」。再检查 Prod URL、适用的健康接口和统一登录响应，标明未验项目。参数及退出码见 [命令参考](cli-reference.md#app-promote)。
+
+## 交付排障
+
+| 现象 | 怎么核对和报告 |
+| --- | --- |
+| ④ 构建失败，或镜像已出却没有部署 | 从该 BuildTask 的构建日志找第一条错误。若 INSTALL 提示 `neverBuiltDependencies` 与 `onlyBuiltDependencies` 互斥，先对照仓库和构建环境提供的 pnpm 配置。若镜像已生成，核对项目约定交付的 UI 或 Service 产物是否被平台识别，再查对应的部署事件。明确停在哪一步。 |
+| ⑤ 配置已保存，Service 启动仍缺变量 | 仅在本次实际执行了「应用配置」后，才单独核验配置生效。在 Console 选中同一 App 和目标环境，对照本批条目的「已生效／未生效」、应用结果及页面显示的最近应用时间。区分本批与应用后新保存的修改。只做了保存就报告「已保存、未应用」；应用中、失败或无法确认本批结果时，如实报告。单纯交付代码无需应用配置。Service 反复重启时读第一条启动错误，区分变量缺失和已注入但格式无效；重试可能复用旧快照，只记录变量名和错误类别。 |
+| ⑥ 页面阶段与实际故障不符 | 用同一 App、环境、提交和任务编号，对照构建日志、部署事件、对应 Service 实例的启动日志。前两项可从上文的 `logs deploy` 查看，启动日志从有权限的运行日志入口查。页面停在 UI 更新但 Service 已退出时，以启动首错定位；若 BuildTask 长期 RUNNING、对应 Job 却已消失，保留时间和任务编号交平台核查。缺少日志或证据冲突时标明待确认的阶段。 |
+| ⑦ Beta 已就绪，发布 Prod 返回 403 | 记录 Prod 发布被拒，分别核对当前 Make 账号、租户、目标 App 和该账号的正式发布权限。用户同意发布和账号具备权限是两个条件。授权看似正确仍被拒时，把脱敏错误、时间和可用的请求或任务编号交给权限维护者核查。 |

@@ -2,7 +2,7 @@
 name: makecli
 description: "Use when the user asks to manage Make platform resources with makecli — clone or sync Make App code, resolve a rejected push, create/deploy apps, promote beta to production, check build/deploy progress or app URLs, read build/deployment logs, entities, relations, records, query server-side statistics (统计、汇总、分组统计), inspect resources, switch backend context, log in to Make, or run makecli CLI commands. Also triggered by requests like \"拉取已有应用\", \"同步队友代码\", \"部署\", \"发布到 production\", \"promote\", \"部署进度\", \"构建状态\", \"构建日志\", \"部署日志\", \"apply\", \"查看应用\", \"创建记录\", \"登录 Make\", \"切换环境\", or \"/makecli\". Does not own DSL schema design (use makedsl), frontend UI (makeui), auth (make-app-auth), Service/API code (make-app-service), runtime packaging (make-app-runtime), OCR integration (make-integration), or canvas-table behavior."
 metadata:
-  version: 0.7.10
+  version: 0.7.14
 ---
 
 # makecli — Make Platform CLI
@@ -20,6 +20,8 @@ brew install makecli
 makecli update          # self-update + sync Make platform skills
 ```
 
+For code delivery and Schema changes, open this installed Skill’s references and scripts from the same directory. `makecli skills read` prints the embedded build snapshot and can be older than the installed Skill. If you only have that snapshot, install the complete makecli Skill in the original channel and scope. In a makecli-managed global installation use `makecli skills install makecli`; for an Agent or project installation repeat its original `npx skills add` with `--skill makecli`. Reopen the installed files and check their version. Keep the original installation scope and channel.
+
 ## CLI update notices
 
 Before filtering or truncating any makecli JSON output, check the top-level `_notice.update`. This includes `configure verify` and `app list`. Keep the notice when selecting business fields. For example, to summarize the login check without exposing credentials, use `jq '{valid, source, update: ._notice.update}'`.
@@ -36,7 +38,8 @@ For commands that call an authenticated remote Make API:
 
 1. Resolve this task's backend context and credentials profile from its explicit options, environment and existing configuration. Keep the same selection for verification, login and the actual operation; do not change global defaults merely to run a check.
 2. Run `makecli configure verify --context <context> --profile <profile> --output=json`, using the task’s resolved selection, including any token override already supplied for this operation. Read `valid`, `source` and the diagnostic `message` before summarizing. Keep token values out of reports.
-3. For a missing or expired token, use the reported source. If an older CLI omits `source`, check whether a flag or environment override was supplied without displaying its value. Token precedence is flag, then environment, then profile credentials.
+3. `configure verify` probes the App list. An explicit 403 on that list or a list-specific service error can produce `valid:false` and “token invalid” for a usable identity. For that case run `makecli whoami --context <context> --profile <profile> --output json` with the same effective credentials. Require `valid:true`, the intended identity and `tenant.id`; if identity verification fails or starts interactive login, stop the probe and handle the effective credential source below. For a known App, use the relevant authorized target read (an already requested pull can verify repository access). A 403 from the target means stop that operation. Continue only the operation already requested for that target. Each write is subject to its own authorization. For a new App, check creation permission through the requested creation workflow. Report transport or service failures without rotating credentials.
+4. For a missing, expired or explicitly rejected credential (401), use the reported source. If an older CLI omits `source`, check whether a flag or environment override was supplied without displaying its value. Token precedence is flag, then environment, then profile credentials.
 
 | Source | Recovery |
 | --- | --- |
@@ -44,7 +47,7 @@ For commands that call an authenticated remote Make API:
 | `env` | Replace or unset `MAKE_ACCESS_TOKEN` for this task. |
 | `credentials` | Have the user run `makecli login --context <context> --profile <profile>` in their terminal, or use manual token setup for that profile if selected. |
 
-After the source is corrected, verify again with the same target and effective credentials. Continue remote operations only when `valid` is true.
+After correcting a credential, verify again with the same target and effective credentials. Keep a list-permission failure distinct from failed authentication when reporting the result.
 
 For configuration errors mentioning stale keys, use `makecli doctor` for a read-only report. `makecli doctor --fix` modifies configuration; review its migration scope and keep it within the authorized task.
 
@@ -60,7 +63,7 @@ Keep backend context separate from the app's role and deployment environment:
 | **appRole** | which half of an app pair a command targets | `beta` / `prod` (`all` for deletion) | `logs deploy --appRole` defaults to `beta`; `app delete --appRole` is required |
 | **environment** | an app's deployment target | `beta` / `production` | `app deploy` is beta-only; `app promote` is beta → production |
 
-Every app is a **prod/beta pair** on the server, both living in the same backend context. `app deploy` only ever pushes to beta (no `--env`). Production is reached **only** by `app promote` (beta → production) — there is no direct production push. Preserve the current profile and backend context through deploy, promote, and verification; check local command help before relying on flags from an older CLI.
+Use the actual App role and pairing in the selected backend context. Production promotion requires a verified prod/beta pair. `app deploy` only ever pushes to beta (no `--env`). Production is reached **only** by `app promote` (beta → production) — there is no direct production push. Preserve the current profile and backend context through deploy, promote, and verification; check local command help before relying on flags from an older CLI.
 
 ## Decision Tree
 
@@ -102,18 +105,18 @@ When building a Vibe App, use `make-app-service` to call the Data API from the A
 ## Workflow: Declarative Schema (Primary)
 
 **When:** Creating or updating schema resources (App, Entity, Relation).
-**Why preferred:** Reproducible, diffable, safe (preview before apply).
+**Why preferred:** Keep schema declarations reproducible and review the intended writes before apply.
 
 先按 [Schema 变更验证](references/schema-change-verification.md) 确认后端、租户、实际应用键及条件性工具能力；不从 deploy 的 Beta 默认行为推断 Meta 写入目标。
 
 1. **Write** DSL YAML under `apps/dsl/` — invoke the `makedsl` skill for schema reference
 2. **Diff:** use the [Schema preview verifier](references/schema-change-verification.md#目标与差异), which runs read-only `makecli diff` with JSON output and verifies the result
-3. **Confirm** diff output with user
-4. **Apply:** `makecli apply -f apps/dsl`
-5. **Verify:** rerun the verified preview and read back the affected metadata with `makecli schema --app <appKey>`; follow the linked capability checks for defaults
+3. **Confirm** the Entity/Relation diff and separately inspect any App declaration and Beta runtime variables against the authorized scope.
+4. **Apply** the reviewed batch using the [write command in the same guide](references/schema-change-verification.md#写入已审批的批次).
+5. **Verify:** rerun the verified preview and read back the affected metadata with `makecli schema --app <appKey> --context <context> --profile <profile>`; follow the linked capability checks for defaults
 
 Key rules:
-- Entity/Relation: create if new, update if exists. **App is create-only — apply never updates an existing App**
+- Follow the [apply write scope](references/cli-reference.md#apply) for existing App metadata, Beta runtime variables, and recovery after partial writes.
 - A raw CLI exit `1` can also be an execution error. The verified preview tool returns `0` for verified no differences, `1` for verified differences, and `2` to stop; follow the linked workflow before confirmation or apply.
 - Directory scan recurses into immediate subdirs by default (`--max-depth 2`, shared by diff/apply)
 
