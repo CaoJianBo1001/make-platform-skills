@@ -51,6 +51,10 @@ function makeDouble(fault = '') {
       if (scenario.input === 'untouched' && fault !== 'dropped-untouched-default') data[roles.numericField] = scenario.field.defaultValue;
       if (scenario.input === 'zero') data[roles.numericField] = fault === 'replaced-zero' ? 18 : 0;
       if (scenario.input === 'absent' && fault === 'filled-missing') data[roles.numericField] = null;
+      if (scenario.input === 'blank' && fault !== 'dropped-blank') {
+        const wrongValue = { 'blank-as-zero': 0, 'blank-as-empty-string': '' };
+        data[roles.numericField] = wrongValue[fault] ?? null;
+      }
       if (fault === 'missing-state') delete data[roles.stateField];
       const combined = scenario.intent === 'submit';
       emit(combined ? 'workflow/v1/bpm-process-submit' : 'data/v1/record', 'MakeService.CreateResource', { appKey: 'test_app', entityKey: roles.sourceEntity, data },
@@ -196,6 +200,24 @@ const draftWithoutTask = await verifyDraftHostBoundaries(makeDouble(), { intents
 assert.equal(draftWithoutTask.passed, 8);
 await assert.rejects(() => verifyDraftHostBoundaries(makeDouble(), { draftEnabled: false, intents: ['draft'] }), /defaults-only/);
 
+const newProject = { newProjectFormEmptyValues: true };
+const blankIntents = [];
+const newProjectResult = await verifyDraftHostBoundaries(async (scenario, capture) => {
+  if (scenario.kind === 'numeric-record' && scenario.input === 'blank') {
+    assert.equal(Object.hasOwn(scenario.field, 'defaultValue'), false);
+    blankIntents.push(scenario.intent);
+  }
+  return makeDouble()(scenario, capture);
+}, newProject);
+assert.deepEqual(blankIntents, ['save', 'draft', 'submit']);
+assert.equal(newProjectResult.passed, 30);
+assert.equal((await verifyDraftHostBoundaries(makeDouble(), { ...newProject, draftEnabled: false })).passed, 5);
+const blankMutations = ['dropped-blank', 'blank-as-zero', 'blank-as-empty-string'];
+for (const fault of blankMutations) {
+  await assert.rejects(() => verifyDraftHostBoundaries(makeDouble(fault), newProject), /participating blank numeric field/);
+}
+await assert.rejects(() => verifyDraftHostBoundaries(makeDouble('filled-missing'), newProject), /missing and explicit clear/);
+
 const mutations = [
   ['dropped-clear', /missing and explicit clear/],
   ['dropped-untouched-default', /missing and explicit clear|untouched prefill/],
@@ -231,6 +253,14 @@ try {
   const defaultsCli = run([adapter]);
   assert.equal(defaultsCli.status, 0); assert.match(defaultsCli.stdout, /4 scenarios passed.*draft=false.*TASK=false/);
 
+  for (const [fault, expectedStatus] of [['', 0], ['dropped-blank', 1]]) {
+    writeFileSync(adapter, `const makeDouble = ${makeDouble.toString()};\nexport const runDraftHostCase = makeDouble(${JSON.stringify(fault)});\nexport const draftHostCapabilities = {draftEnabled:false,newProjectFormEmptyValues:true};\n`);
+    const newProjectCli = run([adapter]);
+    assert.equal(newProjectCli.status, expectedStatus);
+    if (expectedStatus === 0) assert.match(newProjectCli.stdout, /5 scenarios passed.*draft=false.*TASK=false/);
+    else assert.match(newProjectCli.stderr, /participating blank numeric field/);
+  }
+
   writeFileSync(adapter, `const makeDouble = ${makeDouble.toString()};\nexport const runDraftHostCase = makeDouble('dropped-clear');\n`);
   assert.equal(run([adapter]).status, 1);
   for (const [fault, pattern] of [...mutations, ...taskMutations]) {
@@ -241,4 +271,4 @@ try {
     assert.doesNotMatch(rejected.stdout, /scenarios passed/);
   }
 } finally { rmSync(temporary, { recursive: true, force: true }); }
-console.log(`draft host verifier: ${result.passed} scenarios, ${mutations.length + taskMutations.length} negative mutations and portable CLI passed; real host integration is separate`);
+console.log(`draft host verifier: ${result.passed} default scenarios, ${newProjectResult.passed} with new-project checks, ${mutations.length + taskMutations.length + blankMutations.length} negative mutations and portable CLI passed; real host integration is separate`);
