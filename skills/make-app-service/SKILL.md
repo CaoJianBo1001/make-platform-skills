@@ -7,6 +7,8 @@ metadata:
 
 # make-app-service
 
+生成新 App 的记录保存链路时，Service 沿用原权限和校验。在最终 Make 请求核对授权字段的显式 `null`、合法文本空串（Text、TextArea、RichText）和未提交字段的缺 key 语义。读取保持原响应合同，空多选控件由 UI 适配。若 makeui 的 [新项目表单空值的保存与回显](../makeui/references/component-usage.md#新项目表单空值的保存与回显) 章节可读，可用它核对宿主表单。makeui 未安装或缺少该章节时，按本段核对 Service 请求。存量 App 继续使用原接口适配。
+
 仅在用户明确需要持久化业务草稿时读取 [业务草稿合同](references/business-record-drafts.md)：接入按钮意图、Record URL 参数、项目保存状态及正式业务消费者资格。无此需求不生成草稿功能。字段固定默认值独立支持，Schema 归一化保留字段顶层 `defaultValue`；见 [字段合同](../makedsl/references/FieldDesign.md#字段默认值--default-value)。
 
 明确的业务报表、趋势、构成、排名或分析指标需求用 [make-app-analytics](../make-app-analytics/SKILL.md) 规划口径、固定可视化和建设规模；本 Skill 继续拥有统计链路、宿主 API 和 Make 适配器。宿主声明业务群体、日期、分母、目标及公式含义，通用编排和派生／分组序列计算复用分析包，不在每个 App 重写算法。普通初始化不因此新增分析接口／探查；PRD 已要求分析时按范围实施。现有列表 total 与临时查数沿用原流程。包发布、Skill 安装与宿主验收分别核验；列表联动的完整条件与参数能力按 [筛选交接](../make-app-analytics/references/list-filter-integration.md) 验证，不静默扩大统计范围。

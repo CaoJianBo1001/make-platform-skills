@@ -61,7 +61,7 @@ function resolveSaveFormIntents({ canSave, canSaveAndSubmit, draftEnabled }) {
 
 桌面与手机通过同一条宿主保存链路提交。先按 [Service 记录接口](../../make-app-service/references/service-api-contracts.md) 核实当前普通更新保留未传字段，再应用局部更新示例。仅有 `PATCH` 方法名和 `{ data }` 形状还不能证明缺字段会保留；未核实时先补齐实际接口合同及回读验证，不用整条旧记录补齐请求。
 
-宿主表单在真实用户修改或选择器确认时记录针对当前记录的字段变化。未修改、未渲染且未发生编辑的字段不产生修改项，也不把控件初始回填、卸载或取消当成清空。跨端切换时，先前确认的合法编辑仍留在共同 Controller。提交时只使用 [当前普通更新可见／可编辑字段](../../make-app-permission/references/ui-permission-runtime.md)，不从旧草稿恢复已撤销字段。明确清空交原字段适配器转换为已约定的值，按字段类型区分 `null`、空字符串和空数组，并保留 `0`、`false`。未修改人员、含秒时间和日期区间不经过二次格式化。
+宿主表单在真实用户修改或选择器确认时记录针对当前记录的字段变化。未修改、未渲染且未发生编辑的字段不产生修改项，也不把控件初始回填、卸载或取消当成清空。跨端切换时，先前确认的合法编辑仍留在共同 Controller。提交时只使用 [当前普通更新可见／可编辑字段](../../make-app-permission/references/ui-permission-runtime.md)，不从旧草稿恢复已撤销字段。新项目的桌面和手机共用 [新项目表单空值的保存与回显](component-usage.md#新项目表单空值的保存与回显)。存量项目继续由原字段适配器处理清空。未修改人员、含秒时间和日期区间不经过二次格式化。
 
 复制 [ordinary-record-update.mjs](../assets/record-page-patterns/ordinary-record-update.mjs) 和相邻 [类型声明](../assets/record-page-patterns/ordinary-record-update.d.mts)，从原普通编辑 Controller 取得当前授权并通过校验后调用。字段适配器输出可直接传输的 JSON。组装器在编码出口拒绝非有限数字，包括嵌套值，避免 JSON 把它们误写为 `null`。显式 `null` 仍按字段自身的主动清空合同处理。
 

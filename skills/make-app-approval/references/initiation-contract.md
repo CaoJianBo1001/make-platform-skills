@@ -68,7 +68,7 @@ type BpmStartConfig<FieldSchema> = {
 
 复用宿主控件、值序列化和 Service 创建编排，审批改变的是源字段授权，不另造业务写入格式。
 
-- File：使用已确认的不依赖 recordID 的预上传合同，完成上传后将后端认可的附件数组随创建数据保存。只有依赖已保存记录的旧上传接口时，先补合法的预上传合同，不为了上传先建一条空记录。支持原始 `File[]` 与已上传元数据同时回显；不得只按已有附件对象解析而丢掉新选文件。保存或发起失败后复用已确认上传结果，保留追加、移除、上限和预览行为。
+- File：已采用预上传合同的新项目，纳入提交的可选附件留空传 `null`，有附件时沿用不依赖 recordID 的预上传并提交后端认可的附件数组。必填校验仍随原保存动作执行。若 makeui 的 [新项目表单空值的保存与回显](../../makeui/references/component-usage.md#新项目表单空值的保存与回显) 章节可读，可用它核对宿主表单。makeui 未安装或缺少该章节时，按本段核对附件请求。只有依赖已保存记录的旧上传接口时，先补已确认的预上传合同，不为了上传先建一条空记录。支持原始 `File[]` 与已上传元数据同时回显；不得只按已有附件对象解析而丢掉新选文件。保存或发起失败后复用已确认上传结果，保留追加、移除、上限和预览行为。
 - Lookup：新接口返回 relationKey/targetFieldKey/targetFieldType 和 formMetadata.relations，关系及最小目标描述见 [Lookup 边界](workflow-api.md#lookup-依赖边界)。候选与目标读权限沿用既有链路；提交稳定的字符串 ID 或 ID 数组，沿用宿主 `relations` 输入，Service 按当前审批源字段授权、基数和目标身份检查后构造后端关系数据。UI 不直接传原始 `qfei_relation`，不能为了审批绕过目标对象授权。
 - 多个独立关系指向同一目标实体时，创建载荷的 `qfei_relation: [{ entityKey, id }]` 不能凭字段名区分关系；按 [Service 关系合同](../../make-app-service/references/service-api-contracts.md#lookup-relation-updates) 核对明确的后台映射。任务 recordPatch 可按 fieldKey 区分，不代表首次创建也支持同样的关系组合；没有已确认映射时不猜测或合并两次选择。
 - 日期、数值、选项、人员、部门等使用业务字段原有格式。不要仅为审批引入第二套控件、精度或序列化规则。
