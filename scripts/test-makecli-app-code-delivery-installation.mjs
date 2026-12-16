@@ -17,7 +17,7 @@ for (const layout of ['runtime only', 'makecli 0.7.9', 'old guide present', 'pai
     } else if (layout !== 'runtime only') {
       mkdirSync(cli);
       const old = layout === 'old guide present';
-      writeFileSync(join(cli, 'SKILL.md'), `---\nname: makecli\nmetadata:\n  version: ${old ? '0.7.10' : '0.7.9'}\n---\n`);
+      writeFileSync(join(cli, 'SKILL.md'), `---\nname: makecli\nmetadata:\n  version: ${old ? '0.7.14' : '0.7.9'}\n---\n`);
       if (old) {
         mkdirSync(join(cli, 'references'));
         writeFileSync(join(cli, 'references/app-code-delivery.md'), '# Older delivery guide\n');
