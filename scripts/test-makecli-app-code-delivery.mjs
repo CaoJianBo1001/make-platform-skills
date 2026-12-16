@@ -149,6 +149,93 @@ for (const [name, beta, env, ready] of [
   });
 }
 
+test('活动版本冲突时，即使 SHA 和指定构建都匹配也不能交付', () => {
+  const beta = betaInfo();
+  Object.assign(beta.deployment.preview, { activeRelease: 'r1', desiredRelease: 'r2' });
+  for (const requested_build_id of ['915', '']) {
+    const result = betaVerdict(beta, { requested_build_id });
+    assert.equal(result.betaReadyForTarget, false);
+    assert.equal(result.prodSourceBuildID, null);
+    assert.equal(result.releaseConflict, true);
+  }
+  const direct = betaVerdict(beta, { app_key: 'trial', receipt_app_key: 'trial' }, null);
+  assert.equal(direct.betaReadyForTarget, false);
+  assert.match(guide.split('## 从 Beta 发布到 Prod')[1], /(?:版本冲突|releaseConflict|活动版本)[^。]*未核实/);
+});
+
+test('部署中或失败时版本尚未切换，保留原状态', () => {
+  for (const status of ['Pending', 'Failed']) {
+    const beta = betaInfo(status);
+    Object.assign(beta.deployment.preview, { activeRelease: 'r1', desiredRelease: 'r2' });
+    const result = betaVerdict(beta);
+    assert.equal(result.status, status);
+    assert.equal(result.releaseConflict, false);
+    assert.equal(result.betaReadyForTarget, false);
+    assert.equal(result.prodSourceBuildID, null);
+  }
+});
+
+test('版本相同或旧回包缺少版本字段时保留原验收条件', () => {
+  for (const fields of [
+    { activeRelease: 'r2', desiredRelease: 'r2' },
+    { activeRelease: 'r2' }, { desiredRelease: 'r2' },
+    { activeRelease: '', desiredRelease: '' }, { activeRelease: null, desiredRelease: null },
+  ]) {
+    const beta = betaInfo();
+    Object.assign(beta.deployment.preview, fields);
+    const result = betaVerdict(beta, { requested_build_id: '915' });
+    assert.equal(result.betaReadyForTarget, true);
+    assert.equal(result.prodSourceBuildID, '915');
+    assert.equal(result.releaseConflict, false);
+  }
+});
+
+test('旧 CLI 的配对总览和表格只能证明同一份 Beta 快照', () => {
+  const reference = read(new URL(entryPaths[1], root));
+  assert.match(reference, /deployment\.preview[^.\n]*beta[^.\n]*row/i);
+  assert.match(reference, /table[^.\n]*(?:omits|does not show|does not include)[^.\n]*buildTaskID/i);
+  const legacy = guide.split('**旧版聚合总览')[1]?.split('**独立 Beta 记录。**')[0] ?? '';
+  assert.match(legacy, /`deployment\.preview` 对应同源表格的 `beta` 行/);
+  assert.match(legacy, /完整 `commitSha` 均匹配目标提交且无版本冲突，可报告/);
+  for (const term of ['app.meta.appRole', 'pairAppKey', 'BuildTask.appKey', 'SUCCESS', 'deployment.preview', 'commitSha', 'buildTaskID', '部署管理']) {
+    assert.ok(legacy.includes(term), term);
+  }
+  assert.match(legacy, /(?:离线|快照)[^。]*(?:目录|凭证)[^。]*(?:快照|在线|实时)/);
+  assert.match(legacy, /(?:不能|不得|禁止)[^。]*(?:发布来源|prodSourceBuildID)/);
+  const aggregate = structuredClone(project);
+  aggregate.deployment = { ...betaInfo().deployment, appKey: 'project' };
+  const verdict = betaVerdict(aggregate, {}, aggregate);
+  assert.deepEqual([verdict.betaReadyForTarget, verdict.prodSourceBuildID], [false, null]);
+});
+
+test('旧 CLI 回显请求的 SHA 时不得把错配日志归给目标任务', () => {
+  const logs = guide.split('**查看日志。**')[1].split('**Beta 部署成功')[0];
+  assert.match(logs, /commitSha[^。]*回显[^。]*(?:不能|不足)/);
+  assert.match(logs, /(?:冲突|不符|错配)[^。]*(?:停止|不得|不能)[^。]*归因/);
+});
+
+const prodGuide = guide.split('## 从 Beta 发布到 Prod')[1].split('## 交付排障')[0];
+
+test('每次查询发布都核对原 promoteId，错号或缺号不能依据成功状态放行', () => {
+  assert.match(prodGuide, /每次查询先确认返回的 `promoteId` 与原回执或请求的编号完全一致/);
+  assert.match(prodGuide, /(?:缺失|缺少)[^。]*(?:不符|不一致|错配)[^。]*未核实/);
+  assert.match(prodGuide, /(?:不可|不得|不再|不要)[^。]*(?:重新|再次|重复)发起/);
+});
+
+test('逐次核验使用单次查询，等待模式无法核对中间编号', () => {
+  assert.match(prodGuide, /--wait[^。]*无法[^。]*中间[^。]*编号/);
+  const query = prodGuide.split('`').find(s => s.startsWith('makecli app promote --status --id'));
+  assert.ok(query?.includes('--output json'));
+  assert.doesNotMatch(query, /--wait|--build-id|--commit-sha/);
+  assert.match(read(new URL(entryPaths[1], root)), /without `--wait`[^.]*each (?:poll|response)/i);
+});
+
+test('Prod 独立查询先查能力，旧 CLI 走同租户部署管理', () => {
+  assert.match(prodGuide, /`makecli app info --help`，支持 `--appRole` 时才用 `makecli app info <prodAppKey> --appRole prod/);
+  assert.match(prodGuide, /不支持时到同租户的部署管理中选择实际 Prod/);
+  assert.match(prodGuide, /无法核实[^。]*Prod 部署未核实/);
+});
+
 for (const [name, mutate] of [
   ['Prod 改配', p => { p.app.meta.pairAppKey = 'replacement'; }],
   ['Prod 脱配', p => { delete p.app.meta.pairAppKey; }],
@@ -254,16 +341,13 @@ test('缺少可用于发布的构建编号，只能验收代码', () => {
   }
 });
 
-test('重建、旧 CLI 和原发布续查均不能改用新的任务或可变来源', () => {
+test('重建和旧 CLI 不能改用新的任务或可变来源', () => {
   assert.doesNotMatch(guide + read(new URL(entryPaths[1], root)), /继续等同一构建|re-attach idempotently|Wait for that BuildTask to finish/i);
   for (const term of ['BuildTask.appKey', 'orgId', 'environment', 'sourceBuildTaskId', 'productBuildTaskId', '--appRole beta', '--appRole prod']) {
     assert.ok(guide.includes(term), term);
   }
   assert.match(guide, /旧(?:版)? CLI[^。\n]*(?:回执|完整 SHA)/);
   assert.match(guide, /(?:不支持|缺少)[^。\n]*--build-id[^。\n]*(?:停止|不发起|不执行)/);
-  const resume = guide.split('`').find(s => s.startsWith('makecli app promote --status --id'));
-  assert.ok(resume);
-  assert.doesNotMatch(resume, /--build-id|--commit-sha/);
 });
 
 test('apply 写入与 diff 预览的范围在三个 Schema 入口一致', () => {

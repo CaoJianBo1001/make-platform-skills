@@ -185,7 +185,7 @@ makecli app deploy [--force] [--wait] [--timeout 5m] [--status] [--output table|
 | `deploy --status` | One-shot BuildTask snapshot for local HEAD (no push) |
 | `deploy --status --wait` | Poll builds for that HEAD without pushing; compare IDs for a specific rebuild |
 
-- With `--wait`, exit 0 means BuildTask SUCCESS, 2 means FAILED or CANCELED, and 124 means the wait timed out. For a one-shot `--status` query, exit 0 means the snapshot was read; inspect its `status` for the build result.
+- With `--wait`, exit 0 means the returned BuildTask reported SUCCESS, 2 means FAILED or CANCELED, and 124 means the wait timed out. For a one-shot `--status` query, exit 0 means the snapshot was read; inspect its `status` for the build result.
 - `--timeout` (default `5m`, requires `--wait`) bounds the wait; right after push the task may briefly not exist yet ("task not created yet") — the wait tolerates this window
 - The URL on build SUCCESS can point to a previous deployment. Verify Beta readiness for the pushed commit using the [delivery guide](app-code-delivery.md#部署到-beta).
 - `--output json` (requires `--status`): stdout is a single BuildTask object (`status`, `phase`, `errorCode`, `errorMessage`, `url` on success, …); with `--wait`, progress goes to stderr so stdout stays parseable
@@ -203,7 +203,7 @@ makecli app promote --status --id <promoteId> [--wait] [--timeout 10m]
 - Publishes to the paired Prod App in the **same backend context and profile**. Preserve both explicitly when continuing a Beta deployment task.
 - Check the installed help for both source-pinning flags. To publish a previously confirmed build, pass its positive BuildTask ID and full commit SHA together. Unattended publication also requires explicit authorization and `--yes`. If version-bound publication is unavailable, stop. See the [delivery guide](app-code-delivery.md).
 - `--wait` waits for a terminal result: **0 = succeeded / 2 = failed / 124 = timeout**. The default wait timeout is `10m`.
-- `--status` requires the promote ID returned by the original run. Add `--wait` to wait on that run.
+- `--status` requires the promote ID returned by the original run. Query without `--wait` to verify each response. Compare the returned `promoteId` with the requested ID before interpreting the state or exit code. A waiting command does not expose intermediate IDs.
 - Progress prints one line per state/step transition. `--output json`: stdout is a single receipt/status object; with `--wait`, progress goes to stderr
 - Results include the promotion state/step, source and product build IDs, and URL on success.
 
@@ -213,7 +213,7 @@ makecli app promote --status --id <promoteId> [--wait] [--timeout 10m]
 makecli app info <appKey> [--appRole beta|prod] [--output table|json]
 ```
 
-App metadata (key/name/description/version) + per-environment deployment table: ENVIRONMENT / STATUS (`Ready`, `Pending`, `Failed`, `Not deployed`) / COMMIT / URL for `beta` and `production`. JSON output: `{app, deployment}` (deployment `null` if never deployed). Without a role the overview can aggregate the pair. When local help lists `--appRole`, supply the physical key for that role. The scoped CLI output uses `deployment.preview` or `deployment.production`.
+App metadata (key/name/description/version) + per-environment deployment table: ENVIRONMENT / STATUS (`Ready`, `Pending`, `Failed`, `Not deployed`) / COMMIT / URL for `beta` and `production`. JSON output: `{app, deployment}` (deployment `null` if never deployed). In the paired overview, `deployment.preview` supplies the `beta` row and `deployment.production` supplies the production row. The table omits `buildTaskID`. When local help lists `--appRole`, supply the physical key for that role. See the [delivery guide](app-code-delivery.md#部署到-beta) for paired snapshots and independent verification.
 
 ---
 
@@ -243,7 +243,7 @@ Reads build output and deployment lifecycle events for a commit. Check `makecli 
 | `--output` | `auto`, `table` (plain log text), or `json`; follow does not support explicit JSON output | `auto` |
 
 **Task and cursor selection:**
-- Task lookup uses the SHA and the environment selected by `--appRole`; the returned task must belong to the app or its matching pair. Once selected, the task ID stays fixed during that read/follow.
+- Task lookup uses the SHA and the environment selected by `--appRole`; the returned task must belong to the app or its matching pair. Once selected, the task ID stays fixed during that read/follow. Older clients can echo the requested `commitSha` even when the returned task differs. Verify the task before attributing logs.
 - Build cursors are byte offsets; deploy cursors are event sequence numbers. `all` returns a combined cursor bound to the selected task. Use a cursor with the same SHA, role, and stage that produced it.
 - Explicit cursors bypass the default tail limit. Tail applies only to the first read of each stage; subsequent reads use its cursor. `all` keeps the last N lines of each stage separately.
 - Build tail is truncated by the build service; deployment events are paged and truncated by the CLI. If the build service reports that tail is unsupported, use `--tail=-1`.
