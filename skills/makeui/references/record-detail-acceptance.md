@@ -142,6 +142,38 @@ await expect(excluded).toBeHidden();
 
 身份文字保留浏览器的渲染文本和空白语义。占据文字布局的片段或其可观察祖先的 CSS 不透明度为零时，验收停止。对普通字形还检查计算后的 `color` 或覆盖其颜色的 `-webkit-text-fill-color`，拒绝生效填充色的 alpha 为零的片段。颜色直接绘制时，显式 `/ none` 按零 alpha 处理，省略 alpha 则使用默认的不透明值。计算颜色均为零 alpha 的文字阴影同样透明。存在可能着色的文字阴影、描边或裁到文字轮廓的背景时，宿主在实际浏览器核对绘制效果。标题或编号与完全透明的备用文字共用外层节点时，宿主在同一详情内定位独立的可见业务文字节点。
 
+### 整页详情的首屏遮挡
+
+选择 `page` 时，在 1280px 和 1650px 两种桌面宽度运行上面的搜索用例。布局稳定后、执行 `close.click()` 前调用 `await checkPageTitle(heading, approvedTitlePng)`。仅框选完整标题文字，用初始视口截图检查局部遮挡，包含不拦截指针的覆盖层。返回按钮另查首屏截图，保留上面的真实点击和返回后查询断言，不能强制点击。
+
+`approvedTitlePng` 是同一合成记录、浏览器、字体、主题、视口及缩放下独立确认无遮挡的标题截图（Node Buffer）。基准与待测图都用下方相同的取图方式。不得从待验结果自动更新基准。缺少可比基准或图片有差异时人工复核首屏，不能直接判通过，也不能仅凭差异认定产品缺陷。
+
+```js
+export async function checkPageTitle(heading, approvedTitlePng) {
+  if (!approvedTitlePng?.length) throw new Error('缺少整页标题截图基准');
+  await heading.evaluate(node => node.ownerDocument.fonts.ready.then(() => undefined));
+  const clip = await heading.boundingBox();
+  const page = heading.page();
+  const fits = clip && await page.evaluate(({ x, y, width, height }) =>
+    width > 0 && height > 0 && x >= 0 && y >= 0 &&
+    x + width <= innerWidth && y + height <= innerHeight, clip);
+  if (!fits) throw new Error('整页标题隐藏或出屏');
+  const actual = await page.screenshot({ clip });
+  if (!actual.equals(approvedTitlePng)) throw new Error('请复核整页标题遮挡或其他视觉差异');
+}
+```
+
+### 列表与联动摘要
+
+仅适用于已有联动摘要的普通列表，不为其他布局新增侧栏。以双栏清单为例，单击第二行普通只读单元格后只切换摘要，不打开详情。分别通过[行首图标与键盘入口](../../canvas-table-integration/references/row-head-action-patterns.md)、摘要内已有的查看按钮打开详情，核对各入口均为同一记录 ID，且每次只打开一次。勾选、链接、编辑等独立操作保留原语义，手机仍按[手机列表](mobile-defaults.md)验收。
+
+打开详情时，宿主用同一条记录的稳定 ID 驱动当前行和摘要。刷新或直接访问时从详情路由取得记录 ID，在关闭详情前交给共享 Controller。不要用名称、行号或批量勾选状态代替。无详情地址的宿主只验实际支持的入口。
+
+1. 准备两条同名记录，编号和金额不同，查询同时匹配两条。选第二条，用测试数据独立记录预期 ID、编号和金额。编号和金额是示例，按实际可见字段选取能区分两条记录的值，不额外展示或请求受限字段。
+2. 分三次验证，分别直接关闭、刷新整个页面后关闭、在无列表历史的新标签页打开详情链接后关闭。直达时通过宿主返回当前对象列表，不盲退到站外。
+3. 每次先验详情，再等原查询和列表恢复，核对选中行、联动摘要和重新打开的详情均属于第二条，编号和金额逐项一致。有摘要入口时从该入口重开。直达没有原查询时沿用宿主默认查询。
+4. 记录已删除、无权查看或被当前筛选排除时，清空选中和过期摘要，按需说明不可用，不能自动改选首行。分页尚未加载完成时保留待恢复 ID，不能据此判定记录不存在。切换记录后，迟到的旧响应不得覆盖新选择。
+
 ### 局部抽屉的接线与验收
 
 由工作台为记录区域分配可用高度。承载层建立定位上下文，列表在内部子层滚动。把已挂载且稳定的承载层传给 `drawerContainer`，让 Drawer 与列表滚动层同级。局部抽屉由基座设置公开 `getContainer` 和 `rootStyle.position: "absolute"`，直接使用 AntD 的项目用同样两个 Drawer 属性。下拉、日期等控件沿用宿主的 `ConfigProvider.getPopupContainer` 规则。

@@ -352,6 +352,19 @@ test('手机卡片颜色可投影，字体、密度、圆角与阴影漂移必�
   assert.throws(() => checks.assertMobileCardBaseline({ ...input, parts: [{ element: title, reference: referenceTitle }] }), /冻结.*样式/);
 });
 
+test('卡片部位默认允许品牌色变化，显式冻结时拒绝颜色漂移和无效开关', () => {
+  const input = cardFixture();
+  const element = input.element('SPAN', { color: 'rgb(221, 221, 221)' });
+  const reference = input.element('SPAN');
+  input.card.append(element);
+  input.reference.append(reference);
+  const check = part => checks.assertMobileCardBaseline({ ...input, parts: [{ element, reference, ...part }] });
+  check({});
+  check({ freezeTextColor: false });
+  assert.throws(() => check({ freezeTextColor: true }), /color 颜色/);
+  assert.throws(() => check({ freezeTextColor: 'true' }), /freezeTextColor/);
+});
+
 test('手机卡片表面属于冻结基线，不能被透明色或PC普通底色覆盖', () => {
   const input = cardFixture();
   input.card.style.backgroundColor = 'rgba(0, 0, 0, 0)';
@@ -535,6 +548,39 @@ for (const target of ['card', 'list', 'page']) {
   }
 }
 
+test('手机白卡保留普通标题和金额颜色，品牌链接按当前方案独立检查', {
+  skip: dependencies ? false : '显式提供依赖后检查真实 CSSOM',
+}, () => {
+  const view = frozenSurfaceDom();
+  try {
+    const { card, reference } = view.options;
+    for (const node of [card, reference]) {
+      node.style.color = 'rgb(25, 25, 25)';
+      node.innerHTML = '<h3>普通记录</h3><span>8,800.00</span><a>查看</a>';
+    }
+    const [title, amount, link] = card.children;
+    const brandReference = view.dom.window.document.createElement('a');
+    view.dom.window.document.body.append(brandReference);
+    view.options.parts = [
+      { element: title, reference: reference.children[0], freezeTextColor: true },
+      { element: amount, reference: reference.children[1], freezeTextColor: true },
+      { element: link, reference: reference.children[2] },
+    ];
+    for (const brand of ['#2878f0', '#124acc', '#aa3050']) {
+      link.style.color = brand;
+      brandReference.style.color = brand;
+      view.checkCard();
+      checks.assertThemeColorsMatch({ element: link, reference: brandReference, properties: ['color'] });
+      for (const target of [title, amount, card]) {
+        const before = target.style.color;
+        target.style.color = 'rgb(221, 221, 221)';
+        assert.throws(view.checkCard, /color 颜色/, target.tagName);
+        target.style.color = before;
+      }
+    }
+  } finally { view.dom.window.close(); }
+});
+
 test('真实 CSSOM：同状态批准的透明度／滤镜可以保留，品牌文字颜色变化不误拒', {
   skip: dependencies ? false : '显式提供依赖后执行冻结整体绘制效果回归',
 }, () => {
@@ -611,6 +657,7 @@ test('选定 Skill 的实际声明在隔离目录通过 TypeScript 消费合同'
       assertMobileCreateEntry({state:'normal',creatable:false,entry:null});
       assertListSearch({region:element,input,presentation:'phone',control:input,hitTarget:label});
       assertMobileCardBaseline({card:element,reference:element,actions:[element] as const,parts:[{element,reference:element}] as const});
+      assertMobileCardBaseline({card:element,reference:element,actions:[],parts:[{element,reference:element,freezeTextColor:true}]});
       assertMobileListBaseline({list:element,reference:element,cards:[element] as const,referenceCards:[element] as const,page:element,pageReference:element});
       assertThemeColorsMatch({element,reference:element,properties:['color','backgroundColor'] as const});
       assertMobileNativeValueSurface({owner:element,control:input,kind:'input',phase:'rest',hitTarget:input});

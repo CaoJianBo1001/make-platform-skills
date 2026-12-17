@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.128
+  version: 0.4.129
 ---
 
 # makeui
@@ -63,7 +63,7 @@ MakeDesign 负责风格、布局选择、预览和方案交接。makeui 统一�
 
 新项目生成列表或手机 Lookup 前，读取 [宿主组合示例与交付门禁](references/record-page-patterns.md)，复用随包受控示例或沿既有结构实现等价合同。搜索不能因模板简化而省略，立即应用与输入法事件交原 Controller；手机悬浮新建与底部导航必须实际避让、可点击，Lookup 单选保留键盘操作且不能误用普通单选的即时确认。将随包验收工具接入宿主默认测试，并用真实浏览器复核命中、主题及尺寸；示例不替代字段、权限、请求或 Controller 合同。
 
-生成普通编辑时，把[编辑提交回归](references/record-page-patterns.md#编辑与跨端组合回归)接入项目默认测试，核对保存载荷及服务端回读。交付手机 View 时加测断点往返，并在使用 MakeDesign 的手机 View 验证当前方案更新后页面与已打开弹层的品牌色。
+生成普通编辑时，按[普通编辑退出保护](references/page-route-layout.md#普通编辑退出保护)处理未保存变更，把[编辑提交回归](references/record-page-patterns.md#编辑与跨端组合回归)接入项目默认测试，核对保存载荷及服务端回读。交付手机 View 时加测断点往返，并在使用 MakeDesign 的手机 View 验证当前方案更新后页面与已打开弹层的品牌色。
 
 所有新 Make App（含 POC、模板项目）在生成表单、详情或字段控件前，必须读取 [统一表单与详情骨架](references/drawer-layout.md)、[组件与主题接入](references/component-usage.md) 和 [字段类型图标](references/field-type-icons.md)。MakeDesign 不是绕过 Form、Detail 和字段图标合同的另一条生成路径；视觉来源与唯一组件基座分开记录，MakeDesign 默认 Ant Design 时读取 [AntD 基座接入](references/antd-foundation.md)，用户指定其他组件库时保留该库并适配同一份 Make 合同。
 
