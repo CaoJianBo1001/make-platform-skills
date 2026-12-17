@@ -41,6 +41,18 @@ const full = () => ({
   requiredCapabilities: ['responsive-record-detail', 'framework-regions'],
 });
 
+test('illustration semantics survive projection independently of the asset name', () => {
+  const asset = '/design/assets/new.webp';
+  for (const fields of [{}, { variant: 'illustration', placement: 'page-header' }, { variant: 'banner', placement: 'page-header' }]) {
+    const illustration = { asset, ...fields };
+    assert.deepEqual(resolveAppPresentation(toFoundationDesign({ ...full(), illustration })).illustration, illustration);
+  }
+  for (const fields of [{ variant: 'banner' }, { placement: 'page-header' }, { variant: 'banner', placement: 'host-slot' },
+    { variant: 'illustration', placement: 'host-slot' }, { variant: 'banner', placement: 'footer' }, { variant: null }]) {
+    assert.throws(() => validateDesignPlan({ ...full(), illustration: { asset, ...fields } }), /插图/);
+  }
+});
+
 const linkRoot = 'https://make.qfei.cn/design/?mdv=2#plan=';
 const encodePacket = (packet) => deflateSync(Buffer.from(JSON.stringify(packet))).toString('base64url');
 const planPacket = encodePacket({ designPlan: full() });
@@ -489,9 +501,13 @@ test('CLI preserves the existing snapshot and writes no asset when image respons
   for (const [name, , , bytes] of validFormats) {
     await context.test(name + ' pins successfully', async () => {
       const asset = origin + '/design/assets/' + name;
-      const link = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration: { asset } } });
+      const illustration = { asset, variant: 'banner', placement: 'page-header' };
+      const link = origin + '/design/?mdv=2#plan=' + encodePacket({ designPlan: { ...full(), illustration } });
       await runCliAsync(process.execPath, [importerFile, link, '--output', output]);
       const result = JSON.parse(readFileSync(output));
+      const pinned = { ...illustration, sha256: createHash('sha256').update(bytes).digest('hex') };
+      assert.deepEqual(result.designPlan.illustration, pinned);
+      assert.deepEqual(toFoundationDesign(result).illustration, { ...pinned, asset: result.localAssets.illustration.path });
       assert.deepEqual(readFileSync(join(directory, result.localAssets.illustration.path)), bytes);
       rmSync(join(directory, 'design-assets'), { recursive: true, force: true });
     });

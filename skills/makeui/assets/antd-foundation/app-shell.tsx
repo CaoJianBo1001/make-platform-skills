@@ -4,7 +4,7 @@ import { createMakeRegionRadiusTheme } from './theme-config';
 import { createPortal } from 'react-dom';
 import type { MakeAppShellProps, MakeDesignPresentation, MakeFrameworkRegion } from './types';
 import { MakeDesignContext, useMakeDesign } from './design-context';
-import { resolveAppPresentation, resolveMakeAppShellAppearance, toRegionSpacingVariables, withRegionDesign } from './theme.mjs';
+import { isDarkDesign, resolveAppPresentation, resolveMakeAppShellAppearance, toRegionSpacingVariables, withRegionDesign } from './theme.mjs';
 
 /** Attach before portal children run layout effects; ref detachment also handles real unmounts. */
 function useBrandPortalSlot(top: boolean) {
@@ -32,10 +32,13 @@ function useBrandPortalSlot(top: boolean) {
 }
 
 /** Presentation only: stable content ancestry preserves host Controllers and forms on plan changes. */
-export function MakeAppShell({ brand, title, headerEnd, navigation, primaryNavigation, children, className, design, illustrationSlot, secondaryCardsSlot }: MakeAppShellProps) {
+export function MakeAppShell({ brand, title, headerEnd, navigation, primaryNavigation, children, className, design, illustrationSlot, bannerHeading, secondaryCardsSlot }: MakeAppShellProps) {
   const inherited = useMakeDesign();
   const activeDesign = design ?? inherited;
   const { presentation, variables } = resolveMakeAppShellAppearance(activeDesign);
+  const { illustration } = presentation;
+  const hasArt = illustrationSlot != null && typeof illustrationSlot !== 'boolean';
+  const headerArt = hasArt && illustration?.placement === 'page-header';
   const mode = presentation.navigation.mode;
   const headerBrand = mode === 'top' || mode === 'header' || mode === 'bottom';
   const brandSlot = useBrandPortalSlot(headerBrand);
@@ -43,7 +46,7 @@ export function MakeAppShell({ brand, title, headerEnd, navigation, primaryNavig
   return <div className={['makeui-antd-shell', className].filter(Boolean).join(' ')}
     data-navigation={mode} data-surface={presentation.surface} data-presentation={presentation.presentationId}
     data-makeui-navigation={mode} data-makeui-surface={presentation.surface} data-makeui-presentation={presentation.presentationId}
-    data-makeui-illustration={illustrationSlot == null ? 'not-provided' : 'provided'}
+    data-makeui-illustration={hasArt ? 'provided' : 'not-provided'}
     data-makeui-secondary-cards={presentation.applicability.secondaryCards === 'disabled' ? 'disabled' : secondaryCardsSlot == null ? 'not-provided' : 'provided'}
     data-component-panels={presentation.componentSuite.rules.panels ?? 'bordered'}
     style={variables}>
@@ -57,8 +60,14 @@ export function MakeAppShell({ brand, title, headerEnd, navigation, primaryNavig
       <div className="makeui-antd-shell-header-end" data-makeui-slot="header-end">{headerEnd}</div>
     </header>
     <main className="makeui-antd-shell-main">
+      {headerArt && <div className="makeui-antd-shell-banner" data-variant={illustration.variant} data-dark={isDarkDesign(activeDesign)}>
+        {bannerHeading != null && <h2 className="makeui-antd-shell-banner-heading">{bannerHeading}</h2>}
+        <div className="makeui-antd-shell-banner-art" aria-hidden="true">
+          <div style={{ filter: illustration.filter }}>{illustrationSlot}</div>
+        </div>
+      </div>}
       <div className="makeui-antd-shell-content">{children}</div>
-      <div className="makeui-antd-shell-illustration makeui-antd-shell-region" hidden={illustrationSlot == null} style={{ filter: presentation.illustration?.filter }}>{illustrationSlot}</div>
+      {!headerArt && <div className="makeui-antd-shell-illustration makeui-antd-shell-region" hidden={!hasArt} style={{ filter: illustration?.filter }}>{illustrationSlot}</div>}
       <section className="makeui-antd-shell-secondary makeui-antd-shell-region" data-secondary-style={presentation.applicability.secondaryCards === 'disabled' ? 'disabled' : presentation.secondaryCards.resolvedStyle ?? 'system'} hidden={secondaryCardsSlot == null}>{secondaryCardsSlot}</section>
     </main>
     {brandSlot.target && createPortal(brandLabel, brandSlot.target)}

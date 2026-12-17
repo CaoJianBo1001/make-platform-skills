@@ -37,6 +37,8 @@ node "<已加载 makeui>/scripts/import-design-plan.mjs" \
 
 `localAssets.illustration.path` 相对快照定位文件。宿主把它接入自身静态资源机制，测试从嵌套路由刷新且官网断开时仍能显示插图。运行端从本地交付图片和方案里的调色参数取值。
 
+PC／平板（含非 AntD 宿主）按 `designPlan.illustration.placement` 确定位置。`page-header` 表示应用导航之后、筛选和业务分区之前的页面标题区，左侧业务标题只展示一次，右侧装饰图限制在页头内。`variant` 只决定适配方式，`banner` 铺满裁切（cover），`illustration` 完整展示（contain）。禁止按图片 ID、文件名、尺寸或主题猜位置。未声明位置时沿用宿主已有装饰位，无图不预留横幅。手机只同步品牌色。
+
 PC／平板实现读取 `snapshot.designPlan` 的 `appearance`、`layout`、`illustration`。同一方案下，显式选项优先于视觉默认，具体区域距离和圆角依区域配置落地。区域项按 `layout.framework.regions[].items` 的顺序绑定，`view` 使用项目已有的摘要、记录列表和详情，`control` 由所选库和现有业务赋予实际用途。项目缺少某个选定项目的能力时报告区域和具体角色，等待解决。表格优先复用对应业务列表和 Canvas 规则。预览示例不新增真实字段、统计、授权或动作。
 
 对已选基座使用其公开 API。AntD 将完整 `snapshot` 传给 [基座参考](antd-foundation.md) 的 `toFoundationDesign`，有插图的 Vite 客户端按 [Vite 插图接线](antd-foundation.md#vite-插图接线)选择适用版本的接法并传入项目静态资源路径。其他宿主按自身静态资源机制传项目内路径。其他库直接消费同一份视觉、区域和容器语义。公共包按已启用的 [公开主题接口](public-component-theme.md) 适配。手机仅投影品牌色，继续使用 [移动专用控件和平台规范](mobile-theme.md)。

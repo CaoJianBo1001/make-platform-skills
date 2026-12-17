@@ -278,6 +278,51 @@
 .makeui-antd-shell-header-end { flex: none; }
 .makeui-antd-shell-main { box-sizing: border-box; display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
 .makeui-antd-shell-content { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+.makeui-antd-shell-banner {
+  display: flex;
+  align-items: center;
+  flex: none;
+  isolation: isolate;
+  overflow: hidden;
+  min-height: clamp(66px, 6.5vw, 86px);
+  margin-block-end: var(--makeui-gap);
+  border: 1px solid var(--makeui-border);
+  border-radius: var(--makeui-radius);
+  background: var(--makeui-surface);
+}
+.makeui-antd-shell-banner-heading {
+  flex: 1;
+  min-width: 0;
+  padding: var(--makeui-gap);
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 600 var(--makeui-role-page-title-size) / 1.25 var(--makeui-heading-font);
+}
+.makeui-antd-shell-banner-art {
+  position: relative;
+  align-self: stretch;
+  flex: 1;
+  pointer-events: none;
+}
+.makeui-antd-shell-banner-heading + .makeui-antd-shell-banner-art { flex: 0 0 min(36%, 360px); }
+.makeui-antd-shell-banner-art > div { position: absolute; inset: 0; }
+.makeui-antd-shell-banner-art img { display: block; width: 100%; height: 100%; object-fit: contain; object-position: right center; }
+.makeui-antd-shell-banner[data-variant='banner'] .makeui-antd-shell-banner-art {
+  opacity: .86;
+  filter: saturate(.76);
+  mask-image: linear-gradient(90deg, transparent, black 38%);
+}
+.makeui-antd-shell-banner[data-variant='banner'] img { object-fit: cover; }
+.makeui-antd-shell-banner[data-variant='banner'][data-dark='true'] .makeui-antd-shell-banner-art {
+  mix-blend-mode: screen;
+  filter: invert(1) hue-rotate(180deg) saturate(.72);
+  opacity: .72;
+}
+@media (width < 768px) {
+  .makeui-antd-shell-banner { display: none; }
+}
 .makeui-antd-shell-illustration,
 .makeui-antd-shell-secondary { margin-block-start: var(--makeui-gap); }
 .makeui-antd-shell-illustration img { max-width: 100%; height: auto; }
