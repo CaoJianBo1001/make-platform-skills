@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const skill = new URL('../skills/makeui/', import.meta.url);
 const helper = 'representative-page-browser-acceptance.mjs';
@@ -96,6 +96,90 @@ if (serve) {
     context.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1250, height: 760 } });
     const moduleURL = new URL(`${testMount}${helper}`, url).href;
+
+    await context.test('foundation example separates workspace identity and page heading', async () => {
+      const guide = await readFile(new URL('references/antd-foundation.md', skill), 'utf8');
+      const shell = guide.match(/<MakeAppShell [^]*?<\/MakeAppShell>/)?.[0];
+      assert.match(shell, /title=\{workspaceTitle\}/);
+      assert.match(shell, /bannerHeading=\{heading\}/);
+      assert.match(shell, /illustrationSlot=/);
+    });
+
+    await context.test('shell places the same local image by semantics without resetting content', async t => {
+      const view = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      t.after(() => view.close());
+      const foundation = fileURLToPath(new URL('assets/antd-foundation/', skill));
+      const bundle = await require('esbuild').build({
+        stdin: { resolveDir: foundation, loader: 'tsx', contents: `
+          import { createRoot } from 'react-dom/client';
+          import { MakeAppShell } from './app-shell';
+          const root = createRoot(document.querySelector('#root'));
+          window.renderPlan = (illustration, show = true) => root.render(
+            <MakeAppShell brand="应用" title="工作台" design={{ illustration }}
+              bannerHeading="记录列表" illustrationSlot={show ? <img alt="" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1600' height='900'/%3E"/> : null}>
+              <input/><button onClick={e => e.currentTarget.textContent = '已选中'}>选择记录</button>
+              <div style={{ height: 1600 }} />
+            </MakeAppShell>);
+        ` },
+        bundle: true, write: false, jsx: 'automatic', nodePaths: [resolve(dependencies)],
+        define: { 'process.env.NODE_ENV': '"production"' },
+      });
+      await view.setContent('<body style="margin:0"><div id="root" style="height:100vh"></div></body>');
+      await view.addStyleTag({ path: join(foundation, 'styles.css') });
+      await view.addScriptTag({ content: bundle.outputFiles[0].text });
+      const banner = { variant: 'banner', placement: 'page-header' };
+      const render = (art, show = true) => view.evaluate(async ([art, show]) => {
+        window.renderPlan(art, show);
+        await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }, [art, show]);
+      await render(null, false);
+      const content = view.locator('.makeui-antd-shell-content');
+      const image = view.locator('main img');
+      const baseline = await content.boundingBox();
+      const input = view.locator('input');
+      const title = view.getByText('记录列表', { exact: true });
+      await input.fill('保留草稿');
+      for (const variant of ['banner', 'illustration']) {
+        await render({ variant, placement: 'page-header' });
+        assert.equal(await input.inputValue(), '保留草稿');
+        assert.equal(await image.count(), 1);
+        await image.evaluate(img => img.decode());
+        for (const width of [1280, 768]) {
+          await view.setViewportSize({ width, height: 600 });
+          const art = await image.boundingBox();
+          const records = await content.boundingBox();
+          assert.equal(await title.count(), 1);
+          const heading = await title.boundingBox();
+          assert.ok(art.height > 0 && art.y + art.height <= records.y && records.height > 250);
+          assert.ok(heading.x + heading.width <= art.x && heading.y < art.y + art.height);
+          assert.equal(await image.evaluate(img => getComputedStyle(img).objectFit), variant === 'banner' ? 'cover' : 'contain');
+          await input.click({ timeout: 2000 });
+          await input.press('End');
+          await input.press('x');
+          assert.equal(await input.inputValue(), '保留草稿x');
+          await input.press('Backspace');
+          await content.hover();
+          await view.mouse.wheel(0, 300);
+          await view.waitForFunction(() => document.querySelector('.makeui-antd-shell-content').scrollTop > 0);
+          await content.evaluate(el => { el.scrollTop = 0; });
+        }
+        for (const width of [767, 390]) {
+          await view.setViewportSize({ width, height: 800 });
+          assert.equal(await image.isVisible(), false);
+          assert.equal(await title.isVisible(), false);
+        }
+        await view.setViewportSize({ width: 1280, height: 800 });
+      }
+      await view.getByRole('button', { name: '选择记录' }).click({ timeout: 2000 });
+      assert.equal(await view.getByText('已选中').count(), 1);
+      await render({});
+      assert.equal(await title.count(), 0);
+      assert.equal(await view.locator('.makeui-antd-shell-illustration img').count(), 1);
+      await render(banner, false);
+      assert.deepEqual(await content.boundingBox(), baseline);
+      assert.equal(await image.count(), 0);
+      assert.equal(await view.locator('input').inputValue(), '保留草稿');
+    });
 
     await context.test('representative layout cases match actual browser geometry', async () => {
       await page.goto(url);

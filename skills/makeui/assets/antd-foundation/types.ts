@@ -43,7 +43,7 @@ export interface MakeDesignPresentation {
   };
   controls?: { style?: Record<string, string> };
   typography?: Partial<Record<'body' | 'heading' | 'mono', string>> & { roles?: Partial<Record<MakeTypographyRole, number>>; tracking?: { body?: number; heading?: number }; sources?: Readonly<Record<string, string>>; contract?: string };
-  illustration?: { id?: string; name?: string; path?: string; asset?: string; filter?: string; sha256?: string; bytes?: number; source?: string } | null;
+  illustration?: { variant?: 'banner' | 'illustration'; placement?: 'page-header'; id?: string; name?: string; path?: string; asset?: string; filter?: string; sha256?: string; bytes?: number; source?: string } | null;
   layout?: {
     framework?: {
       id: string;
@@ -102,6 +102,7 @@ export interface MakeAppShellProps {
   className?: string;
   design?: MakeDesignPresentation;
   illustrationSlot?: ReactNode;
+  bannerHeading?: ReactNode;
   secondaryCardsSlot?: ReactNode;
 }
 
