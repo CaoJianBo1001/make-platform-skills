@@ -48,7 +48,7 @@ export interface DesignPlan {
     componentSuite?: { id: string; rules: Record<string, number | string> };
     secondaryCards?: { enabled: boolean; resolvedStyle: 'soft' | 'outline' | 'accent' | 'system' };
   };
-  illustration?: { id?: string; name?: string; asset: string; sha256?: string; filter?: string; width?: number; height?: number };
+  illustration?: { variant?: 'banner' | 'illustration'; placement?: 'page-header'; id?: string; name?: string; asset: string; sha256?: string; filter?: string; width?: number; height?: number };
   requiredCapabilities: string[];
 }
 export interface DesignSnapshot {

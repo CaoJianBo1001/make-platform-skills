@@ -99,9 +99,16 @@ const currentDesign = toFoundationDesign(snapshot, assetUrl.pathname);
 表单骨架完整示意：
 
 ```tsx
+const art = currentDesign?.illustration;
+const heading = workspaceTitle === pageTitle ? null : pageTitle;
+const headerImage = art?.placement === 'page-header' ? art.asset : undefined;
+
 <MakeDesignProvider design={currentDesign}>
-  <MakeAppShell brand={appBrand} title={pageTitle} headerEnd={accountEntry}
+  <MakeAppShell brand={appBrand} title={workspaceTitle} headerEnd={accountEntry}
+    bannerHeading={heading}
+    illustrationSlot={headerImage ? <img src={headerImage} alt="" /> : null}
     navigation={businessNavigation} primaryNavigation={moduleNavigation}>
+    {!headerImage && heading && <h2>{heading}</h2>}
     {authorizedPageContent}
     <MakeRecordSurface mode="create" open title={entity.name}
       actions={authorizedActions} onClose={closeForm}>
@@ -183,7 +190,8 @@ function ObjectPage({ currentDesign }: Props) {
 
 `illustrationSlot`／`secondaryCardsSlot` 仅填充宿主已有内容，不因交接包含插画或次级卡片元数据就新增指标、演示卡片或业务模块。
 
-- `illustrationSlot` 按当前插画选择及适用范围组合已有装饰区域。宿主使用经校验固定到项目的本地插图及当前方案的 `filter`，应用入口或嵌套路由都能脱离官网加载。
+- PC／平板按[方案插图语义](design-plan.md)接线。上例的 `workspaceTitle` 是工作区名称，`pageTitle` 是当前业务页标题。两者相同时仅保留一处标题。正文已有标题时直接复用，移到页头后从原位置移除。无图时保留原业务标题，不增加空横幅。
+- `headerImage` 使用当前方案投影后的本地资源地址，确保从应用入口和嵌套路由都能脱离官网加载。两类页头图均由 Shell 在业务区上方渲染并应用一次方案 `filter`，不要在正文或底部再插图，也不要依赖宿主另写样式限制图片尺寸。手机沿用移动视图，只同步品牌色。
 - `secondaryCardsSlot` 的 `enabled=false` 或 `applicability=disabled` 表示不应用所选卡片装饰，不是业务可见性或权限开关。已有概览／统计内容继续展示，保留原指标、单位、语义状态、交互和 Controller；不因装饰开关隐藏或删除已有业务内容。关闭时参考预览可隐藏示例模块，目标项目不新增该模块；基座只撤除相应装饰。
 
 Shell 的 `data-makeui-navigation`、`data-makeui-surface`、`data-makeui-presentation` 以及 `data-makeui-slot`（当前 header-end／primary-navigation）是验收定位信号。必须同时核对真实可见位置、尺寸、样式与交互；属性或能力标记存在不证明布局和功能已实现。

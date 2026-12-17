@@ -140,6 +140,9 @@ export function validateDesignPlan(plan) {
   const framework = layout.framework;
   const illustration = plan.illustration;
   requirePlan(illustration === undefined || record(illustration) && typeof illustration.asset === 'string' &&
+    ((illustration.variant === undefined && illustration.placement === undefined) ||
+      (illustration.placement === 'page-header' &&
+        (illustration.variant === 'banner' || illustration.variant === 'illustration'))) &&
     ['id', 'name', 'sha256'].every((key) => illustration[key] === undefined ||
       typeof illustration[key] === 'string' && illustration[key].length <= 512) &&
     (illustration.filter === undefined || illustration.filter === '' ||
@@ -180,7 +183,7 @@ export function validateDesignPlan(plan) {
         })),
       } } : {}),
     },
-    ...(illustration ? { illustration: from(illustration, ['id', 'name', 'asset', 'sha256', 'filter', 'width', 'height']) } : {}),
+    ...(illustration ? { illustration: from(illustration, ['id', 'name', 'variant', 'placement', 'asset', 'sha256', 'filter', 'width', 'height']) } : {}),
     requiredCapabilities: [...required],
   };
 }
