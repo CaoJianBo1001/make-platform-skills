@@ -12,10 +12,10 @@ import {
 } from 'lucide-react';
 import type {
   MakeDesignPresentation, MakeDetailGridProps, MakeFormItemProps,
-  MakeFormLayoutProps, MakeRecordSurfaceProps,
+  MakeFormLayoutProps, MakeRecordMode, MakeRecordSurfaceProps,
 } from './types';
 import { isWideField, resolveAppPresentation, resolveRecordSurface, toMakeDesignVariables } from './theme.mjs';
-import { createMakeDesignTheme } from './theme-config';
+import { createMakeDesignProviderTheme } from './theme-config';
 import { emptyMakeDesign, MakeDesignContext, useMakeDesign } from './design-context';
 
 const fieldIcons: Readonly<Record<string, LucideIcon>> = Object.freeze({
@@ -78,13 +78,13 @@ function withTracking<Info>(base: ControlTypographyStyles | ((info: Info) => Con
 /** ConfigProvider also themes official Select/DatePicker/Tooltip portals through React context. */
 export function MakeDesignProvider({ design, locale = zhCN, children }: { design?: MakeDesignPresentation; locale?: ConfigProviderProps['locale']; children: ReactNode }) {
   const inherited = useContext(ConfigProvider.ConfigContext);
-  const variables = toMakeDesignVariables(design);
+  const { theme, variables } = createMakeDesignProviderTheme(design);
   const tracking = variables['--makeui-tracking'];
   const controlText = variables['--makeui-role-control-text-size'];
   const textSlots = ['root', 'input'] as const;
   const choiceSlots = ['root', 'input', 'content', 'placeholder'] as const;
   // Both public providers are always mounted, so toggling reduced motion does not reparent host Controllers.
-  return <MakeDesignContext.Provider value={design ?? emptyMakeDesign}><ConfigProvider theme={{ token: { motion: false } }}><ConfigProvider locale={locale} theme={createMakeDesignTheme(design)}
+  return <MakeDesignContext.Provider value={design ?? emptyMakeDesign}><ConfigProvider theme={{ token: { motion: false } }}><ConfigProvider locale={locale} theme={theme}
     input={{ ...inherited.input, styles: withTracking(inherited.input?.styles, tracking, textSlots, false, controlText) }}
     textArea={{ ...inherited.textArea, styles: withTracking(inherited.textArea?.styles, tracking, ['root', 'textarea'], false, controlText) }}
     inputNumber={{ ...inherited.inputNumber, styles: withTracking(inherited.inputNumber?.styles, tracking, textSlots, false, controlText) }}
@@ -94,7 +94,7 @@ export function MakeDesignProvider({ design, locale = zhCN, children }: { design
     timePicker={{ ...inherited.timePicker, styles: withTracking(inherited.timePicker?.styles, tracking, textSlots, true, controlText) }}
     cascader={{ ...inherited.cascader, styles: withTracking(inherited.cascader?.styles, tracking, choiceSlots, true, controlText) }}
     button={{ ...inherited.button, styles: withTracking(inherited.button?.styles, tracking, ['root', 'content'], false, controlText) }}>
-    <div className="makeui-antd-foundation" style={toMakeDesignVariables(design)}>{children}</div>
+    <div className="makeui-antd-foundation" style={variables}>{children}</div>
   </ConfigProvider></ConfigProvider></MakeDesignContext.Provider>;
 }
 
@@ -124,16 +124,19 @@ export function MakeTabs({ type, styles, classNames, ...props }: TabsProps) {
 
 type SurfaceFrameProps = {
   design: MakeDesignPresentation;
+  variables: ReturnType<typeof toMakeDesignVariables>;
+  mode: MakeRecordMode;
   surface: ReturnType<typeof resolveRecordSurface>;
   open: boolean;
   title: ReactNode;
   actions: ReactNode;
+  drawerContainer?: HTMLElement;
   onClose: () => void;
   children: ReactNode;
 };
 
-function RecordPage({ design, title, actions, onClose, children }: Omit<SurfaceFrameProps, 'surface' | 'open'>) {
-  return <section className="makeui-antd-page" style={toMakeDesignVariables(design)}>
+function RecordPage({ variables, mode, title, actions, onClose, children }: Omit<SurfaceFrameProps, 'surface' | 'open'>) {
+  return <section className={`makeui-antd-page makeui-record-mode-${mode}`} style={variables}>
     <header className="makeui-antd-page-header">
       <Button type="text" icon={<ArrowLeft size={16} strokeWidth="var(--makeui-icon-stroke, 1.75)" />} aria-label="返回" onClick={onClose} />
       {title}{actions}
@@ -142,15 +145,26 @@ function RecordPage({ design, title, actions, onClose, children }: Omit<SurfaceF
   </section>;
 }
 
-function RecordDrawer({ design, surface, open, title, actions, onClose, children, priming = false, onPresented }: SurfaceFrameProps & { priming?: boolean; onPresented?: (open: boolean) => void }) {
+function RecordDrawer({ design, variables, mode, surface, open, title, actions, drawerContainer, onClose, children, priming = false, onPresented }: SurfaceFrameProps & { priming?: boolean; onPresented?: (open: boolean) => void }) {
   const drawerOpen = open && surface.kind === 'drawer';
+  const choice = design.choices?.detailOpening;
+  const responsive = mode === 'detail' && (choice === 'drawer' || choice === 'wide-drawer');
   return <Drawer
     open={drawerOpen || priming}
     onClose={onClose}
     placement="right"
     size={surface.kind === 'drawer' ? surface.size : undefined}
+    getContainer={drawerContainer}
     rootClassName="makeui-antd-foundation makeui-antd-surface"
-    rootStyle={{ ...toMakeDesignVariables(design), ...(surface.kind === 'page' ? { display: 'none' } : {}) }}
+    classNames={{
+      section: `makeui-record-mode-${mode}`,
+      ...(responsive ? { root: 'makeui-antd-detail-viewport', wrapper: 'makeui-antd-detail-panel' } : {}),
+    }}
+    rootStyle={{
+      ...variables,
+      ...(drawerContainer ? { position: 'absolute' } : {}),
+      ...(surface.kind === 'page' ? { display: 'none' } : {}),
+    }}
     title={title}
     extra={actions}
     closable={{ placement: 'end', 'aria-label': '关闭' }}
@@ -192,7 +206,7 @@ function useSurfacePortalSlot(page: boolean, className: string) {
 }
 
 function ClientRecordSurface(props: SurfaceFrameProps) {
-  const { surface, open, children } = props;
+  const { surface, open, children, variables } = props;
   const page = surface.kind === 'page' && open;
   const content = useSurfacePortalSlot(page, 'makeui-antd-surface-content');
   const title = useSurfacePortalSlot(page, 'makeui-antd-surface-title-content');
@@ -211,27 +225,29 @@ function ClientRecordSurface(props: SurfaceFrameProps) {
       actions={props.actions != null ? <div className="makeui-antd-surface-actions-slot" ref={actions.drawerSlot} /> : undefined}
     >
       <div className="makeui-antd-surface-slot" ref={content.drawerSlot} />
-      {createPortal(<div className="makeui-antd-surface-body" style={toMakeDesignVariables(props.design)}>{children}</div>, content.target)}
+      {createPortal(<div className="makeui-antd-surface-body" style={variables}>{children}</div>, content.target)}
       {createPortal(props.title, title.target)}
       {createPortal(props.actions, actions.target)}
     </RecordDrawer>
   </>;
 }
 
-export function MakeRecordSurface({ design, mode, open, title, status, actions, onClose, children }: MakeRecordSurfaceProps) {
+export function MakeRecordSurface({ design, mode, open, title, status, actions, drawerContainer, onClose, children }: MakeRecordSurfaceProps) {
   const inherited = useMakeDesign();
   const activeDesign = design ?? inherited;
   const surface = resolveRecordSurface(activeDesign, mode);
+  const staticExport = typeof document === 'undefined';
+  if (staticExport && surface.kind === 'page' && !open) return null;
   const titleGroup = <div className="makeui-antd-surface-title">
     <MakeStatusTag color="processing">{mode === 'create' ? '新建' : mode === 'edit' ? '编辑' : '详情'}</MakeStatusTag>
     <h2 className="makeui-antd-surface-heading" title={typeof title === 'string' ? title : undefined}>{title}</h2>
     {status != null && <span className="makeui-antd-surface-status">{status}</span>}
   </div>;
   const actionGroup = hasOptionalContent(actions) ? <div className="makeui-antd-surface-actions">{actions}</div> : undefined;
-  const frame = { design: activeDesign, surface, open, title: titleGroup, actions: actionGroup, onClose, children };
+  const frame = { design: activeDesign, variables: toMakeDesignVariables(activeDesign), mode, surface, open, title: titleGroup, actions: actionGroup, drawerContainer, onClose, children };
   // Make's Vite runtime is client rendered. Keep static server exports free of DOM/portal access.
-  if (typeof document === 'undefined') return surface.kind === 'page'
-    ? open && <RecordPage {...frame}><div className="makeui-antd-surface-body">{children}</div></RecordPage>
+  if (staticExport) return surface.kind === 'page'
+    ? <RecordPage {...frame}><div className="makeui-antd-surface-body">{children}</div></RecordPage>
     : <RecordDrawer {...frame}>{children}</RecordDrawer>;
   return <ClientRecordSurface {...frame} />;
 }

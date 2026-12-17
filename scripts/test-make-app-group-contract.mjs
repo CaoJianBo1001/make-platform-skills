@@ -51,6 +51,21 @@ const outerOverlayInteraction = readMarkdownSection(
   'Outer overlay interaction boundary',
 );
 const uiComponentTests = readMarkdownSection(testing, 'UI component tests');
+assert.match(skill, /references\/ui-and-drag\.md#makedesign-grouping-theme/,
+  'grouping generation must discover the MakeDesign adapter');
+const groupingTheme = readMarkdownSection(uiAndDrag, 'MakeDesign grouping theme');
+assert.match(groupingTheme, /@qfei-design\/make-app-group@0\.1\.2/);
+assert.match(groupingTheme, /`\/react` declarations[^.]*`Bundler`/);
+assert.match(groupingTheme, /`NodeNext`[^.]*extensionless declaration\s+re-exports[^.]*`TS2305`/);
+assert.match(groupingTheme, /existing type check with its current `tsconfig`/);
+assert.match(groupingTheme, /public declaration\s+compatibility gap/);
+assert.match(groupingTheme, /toGroupTheme/);
+assert.match(groupingTheme, /record-tools\.css/);
+assert.match(groupingTheme, /dragOverlayClassName/);
+assert.match(groupingTheme, /getDragOverlayContainer/);
+assert.match(groupingTheme, /no-plan[\s\S]*package defaults/i);
+assert.match(testing, /light, dark, and no-plan[\s\S]*drag preview/i);
+
 
 const groupSkillBundle = [
   skill,
@@ -214,7 +229,7 @@ assert.match(
 );
 assert.doesNotMatch(
   uiAndDrag,
-  /(DndContext|closestCenter|PointerSensor|KeyboardSensor|SortableContext|verticalListSortingStrategy|useSortable|DragOverlay)/,
+  /(DndContext|closestCenter|PointerSensor|KeyboardSensor|SortableContext|verticalListSortingStrategy|useSortable|\bDragOverlay\b)/,
   'the consumer skill must not duplicate package-internal dnd-kit recipes',
 );
 assert.match(

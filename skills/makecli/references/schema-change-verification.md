@@ -4,24 +4,43 @@
 
 ## 目标与差异
 
-在预览及后续写入前，从当前配置和远端读取确认后端 context、profile、租户、实际应用键及角色。应用代码 deploy 的 Beta 默认不代表 Meta/Data API 自动选择 Beta；不凭名称或固定后缀猜实际键。差异必须显示这些目标和实际增删改，只应用用户已确认范围；基线或目标变化则重新展示差异。
+先确认本次授权的 context、profile、租户和实际应用键。把从目标 App 元数据独立核实的键填入 `MAKE_SCHEMA_APP_KEY`。不要从待写清单反推授权目标。
 
-先定位当前安装的 `makecli` Skill，将 `MAKECLI_SKILL_DIR` 设为它的绝对目录；不要把本机路径写入项目 CI。其余变量由已核实配置赋值，不含凭证。使用随 Skill 分发的 Node.js 预览工具，沿用原 CLI 的认证与查询参数，只读预览单独执行：
+- **改实体或关系。** `diff` 用 Beta 角色读基线；`apply` 按每份清单的原始 `appKey` 写。目标必须是实际 Beta 键。从同一租户的 App 元数据核对物理键、`meta.appRole` 和配对键。部署总览 503 时仍可通过 Meta 核实模型目标。若项目使用逻辑 Prod 键，另读配对的实际 Beta 核实角色。把获准的 Entity／Relation 单独放进临时文件或目录，只将其顶层 `appKey` 对准已核实的 Beta，保留原项目和部署标识。不能把其他 App 的资源改写成这个 Beta。
+- **同一批只包含一个实际 App。** 包括同文件的多个 YAML 文档和扫描到的子目录。多个 App 各自分批预览、确认和写入。只改实体或关系时排除 `Make.App`。确需更新 App 时，另外按 [apply 写入范围](cli-reference.md#apply) 核对名称、属性、配对影响和 Beta 变量。仅有 App 声明的预览不要求它是 Beta。
+- **使用完整安装。** `makecli skills read` 只读取内嵌的 Markdown，无法取得预览脚本。若当前只有快照，或脚本缺失，按 [makecli 安装说明](../SKILL.md#installation) 在原通道和原安装范围补装完整 Skill，核对版本和脚本后再执行。将 `MAKECLI_SKILL_DIR` 设为安装绝对路径，`MAKE_SCHEMA_DIR` 指向本次审定的文件或目录。
+
+预览工具按 CLI 的文件范围逐份读取，核对所有资源的归属，差异查询只读取这些内容的私有副本。批次含 Entity／Relation 时，它先用同一身份回读清单键的实际角色。输出前再比对原始文件，发现改动就停止。正常完成、报错或收到 Ctrl-C、SIGTERM 时会清理临时副本。若组合查询 `app info` 失败，工具用同一 `configure resolve` 结果及有效凭据，只请求 Meta 的 App 资源（HTTPS，本机隔离测试也支持回环 HTTP）。仅在没有命令行或环境变量令牌时读取所选 profile 的本机凭据，不显示凭据。直接读取仍被拒绝，或实际键、Beta 角色不符时停止。辅助查询的升级提示出现在标准错误。
+
+准备写入时，先把本批已授权清单放到独立工作目录，预览和后续写入都用这份文件及相同的 `--max-depth`。在同一 shell 设置一次 `MAKE_SCHEMA_DEPTH`，默认 `2`，`1` 只含顶层，`0` 递归全部子目录。目录若是符号链接，请把 `MAKE_SCHEMA_DIR` 设为实际目录路径；CLI 不会遍历无尾分隔符的根目录链接。文件、深度、身份或远端基线更改后，重新预览。工具无法核实目标或角色时，先核对可访问的 Beta 元数据和清单键。拥有 Console 模型管理权限的用户也可在同一 Beta 的模型管理页核对并按原授权处理。
+
+同一批次内每个实体键、关系键各只声明一次。使用了命令行凭据或后端地址覆盖时，两条命令都携带相同的覆盖参数。不要把令牌写进清单或报告。
+
+只预览部分资源时，实体或关系**整项**的 `removed` 表示远端存在、本批清单未包含。执行这批 `apply` 不会删除该实体或关系。已纳入实体的字段、约束变更仍须逐项核对。
 
 <!-- schema-preview -->
 ```bash
-node "$MAKECLI_SKILL_DIR/scripts/preview-schema-change.mjs" -f "$MAKE_SCHEMA_DIR" --context "$MAKE_SCHEMA_CONTEXT" --profile "$MAKE_SCHEMA_PROFILE"
+node "$MAKECLI_SKILL_DIR/scripts/preview-schema-change.mjs" -f "$MAKE_SCHEMA_DIR" --max-depth "${MAKE_SCHEMA_DEPTH:-2}" --expected-app "$MAKE_SCHEMA_APP_KEY" --context "$MAKE_SCHEMA_CONTEXT" --profile "$MAKE_SCHEMA_PROFILE"
 ```
 
-原始 `makecli diff` 的退出码 `1` 既可能表示有差异，也可能来自登录、profile、参数或执行错误，不能单凭它判断预览成功。预览工具固定请求 `--output json`，共同检查原始退出状态、诊断输出及完整差异结果；只有 `appKey`、实体/关系列表、各项状态和汇总数量有效、相互一致且与退出状态相符时，才原样输出差异。合法空列表可为 `null`；格式依据已核对的 [CLI 0.5.21 公开实现](https://github.com/qfeius/makecli/blob/v0.5.21/cmd/diff.go)，其他版本结构变化须先核验，不能靠放宽检查猜测成功。
+原始 `makecli diff` 的退出码 `1` 既可能表示有差异，也可能来自登录、profile、参数或执行错误，不能单凭它判断预览成功。预览工具固定请求 `--output json`，共同检查原始退出状态、诊断输出及完整差异结果；只有 `appKey`、实体/关系列表、各项状态和汇总数量有效、相互一致且与退出状态相符时，才核对本批已有实体和关系的顶层展示名。原 CLI 忽略这两类名称，而 `apply` 会写入清单的 `name`，缺省或空名会写成资源键。名称变化记入对应项的 `nameChange.before/after`，已变化资源只计一次；其余差异和顶层 `_notice.update` 保留。无法核对已有资源名称时停止。字段自身的展示名和 `meta` 不在原 CLI 的字段比较范围；涉及它们时，另行比对目标实体的实际定义和待写字段，不能从退出码 0 推断二者相同。合法空列表可为 `null`；格式依据已核对的 [CLI 0.5.21 公开实现](https://github.com/qfeius/makecli/blob/v0.5.21/cmd/diff.go)，其他版本结构变化须先核验，不能靠放宽检查猜测成功。
 
 | 预览工具退出码 | 处理 |
 | --- | --- |
-| `0` | 已验证无差异；仍需核实工具识别新增属性，不能声称该属性已部署 |
-| `1` | 已验证有差异；展示完整差异，确认仍在用户授权范围内后独立执行原 apply |
+| `0` | 受支持的 Entity／Relation 已验证无差异；仍需核实工具识别新增属性，不能声称该属性已部署 |
+| `1` | Entity／Relation 已验证有差异；展示这些差异及另行核对的 App 写入，确认仍在用户授权范围内后独立执行原 apply |
 | `2` | 预览失败或结果未确认；停止，不进入确认应用步骤。包括原 CLI 报错但也返回 `1`、非空诊断、空/损坏/异常格式输出、汇总或状态不一致及进程中断 |
 
-工具不调用 `apply`，也不自动修改资源。它只证明本次差异预览完成，不证明默认值支持、目标环境或业务变更已获授权。遇到诊断或未知格式，按当前 CLI 版本检查原只读命令的输出并解决原因，不静默丢弃诊断后放行。不要使用 `diff && apply`，也不要用 `|| true` 隐藏错误；已有明确授权按会话范围判断，不反复询问相同内容。
+该脚本只执行只读查询。它的 `--expected-app` 属于预览工具，执行原 CLI 的 `apply` 时只传文件、相同深度及原 context/profile。它只证明本次差异预览完成，不证明默认值支持、目标环境或业务变更已获授权。遇到诊断或未知格式，按当前 CLI 版本检查原只读命令的输出并解决原因，不静默丢弃诊断后放行。不要使用 `diff && apply`，也不要用 `|| true` 隐藏错误；已有明确授权按会话范围判断，不反复询问相同内容。
+
+## 写入已审批的批次
+
+在同一 shell、同一授权范围内，确认预览中的名称、字段、关系及单独核对的 App 写入后，执行：
+
+<!-- schema-apply -->
+```bash
+makecli apply -f "$MAKE_SCHEMA_DIR" --max-depth "${MAKE_SCHEMA_DEPTH:-2}" --context "$MAKE_SCHEMA_CONTEXT" --profile "$MAKE_SCHEMA_PROFILE"
+```
 
 ## 固定默认值能力
 
@@ -35,7 +54,7 @@ node "$MAKECLI_SKILL_DIR/scripts/preview-schema-change.mjs" -f "$MAKE_SCHEMA_DIR
 
 | 场景 | 可观察的通过条件 |
 | --- | --- |
-| 原 CLI 返回 0 / 1 且有完整、一致的差异 JSON | 工具分别返回 0 / 1，保留差异及参数，均不执行 apply |
+| 原 CLI 返回 0 / 1 且有完整、一致的差异 JSON | 合入本批名称差异后返回 0 / 1，保留原有明细和升级提示，均不执行 apply |
 | 原 CLI 错误也返回 1，包括未配置 profile | 工具返回 2，无已验证差异输出，停止，不把错误当差异 |
 | 原 CLI 返回 0 但空输出、错误信封或损坏 JSON | 工具返回 2，不因退出 0 声称预览成功 |
 | 差异 JSON 与诊断、汇总或退出状态矛盾 | 工具返回 2，停止，不输出部分结果冒充完整差异 |
@@ -46,4 +65,4 @@ node "$MAKECLI_SKILL_DIR/scripts/preview-schema-change.mjs" -f "$MAKE_SCHEMA_DIR
 | 应用成功但读回缺默认值 | 停止，不继续宣称默认值生效或开启草稿 |
 | 缺 key 创建与显式空值创建 | 分别验证；结果仅适用于实际验证的版本和环境 |
 
-仓库脚本 `scripts/test-schema-change-guidance.mjs` 将 Skill 复制到含空格的独立安装目录，实际执行上面的预览工具和文档命令；模拟 CLI 覆盖错误与有效差异共用退出码 `1`、空值/异常输出、信号中断、参数保留和零写入。它验证的是预览边界，不证明真实 CLI 支持属性，也不代替实际平台验收。
+`scripts/test-makecli-schema-delivery.py` 用正式 CLI 和本机隔离的 Meta 服务执行相同的预览及写入示例，检查实际写入范围、改名及部署总览不可用时的模型操作。仓库脚本 `scripts/test-schema-change-guidance.mjs` 将 Skill 复制到含空格的独立安装目录，实际执行上面的预览工具和文档命令；模拟 CLI 覆盖错误与有效差异共用退出码 `1`、空值/异常输出、信号中断、参数保留和零写入。它验证的是预览边界，不证明真实 CLI 支持属性，也不代替实际平台验收。

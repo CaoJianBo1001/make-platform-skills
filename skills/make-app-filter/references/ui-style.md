@@ -83,6 +83,16 @@ Default desktop/tablet host Popover behavior:
 
 Do not hard-code a fixed initial height when content is shorter than the max height.
 
+## PC 深色主题
+
+新项目已启用高级筛选且采用 MakeDesign PC／平板深色方案时，按本节适配。宿主明确要求筛选面板适配深色时，也按本节核对已确认的修改范围和锁版。正式能力从 `@qfei-design/make-app-filter@1.1.3` 起核验。查看实际锁文件和已安装包，按 `package.ai.json.readOrder` 读到 `PUBLIC_API.md` 的 PC 深色示例，并确认公开 `@qfei-design/make-app-filter/styles.css` 支持 `--make-filter-desktop-panel-background` 与 `--make-filter-desktop-secondary-color`。存量锁版缺少这两项能力时，按本次升级范围使用受支持的正式包，或报告样式能力缺口。
+
+- 从同一份当前方案的宿主主题取色。Ant Design 使用既有 PC `ConfigProvider` 的 `theme.useToken()` 和原 AntD 适配器。其他组件库用同一主题语义映射到包的公开变量，并沿用该库的控件主题。按实际安装包的完整示例同步表面、正文、辅助文字、嵌套组、边框和错误状态。删除图标遇到更高优先级的宿主按钮样式时，以宿主组件主题为准。
+- 把变量放到 Popover 的 `content` 内实际包裹面板的 DOM 容器，随节点进入 Portal。Drawer 或 Modal 同样使用实际挂载的内容容器。沿用原弹层容器的开关、尺寸和滚动规则；配色更新复用原 Controller 和草稿。
+- 未使用 MakeDesign 且宿主也未要求主题覆盖时，省略这组变量，使用筛选包默认色。只在桌面容器设置整套覆盖。手机继续使用公开移动 Sheet 和移动控件，按 [手机颜色接入](../../makeui/references/mobile-theme.md) 仅同步品牌色。
+
+按 [PC 深色筛选验收](testing-and-pitfalls.md#pc-深色筛选验收) 验证实际宿主。
+
 ## Fixed three-region panel layout baseline
 
 Every Make advanced filter popover/panel must preserve the fixed three-region layout. Pixel values may follow the host theme. The structure and scroll ownership are shared; the following labels, button placement and wrapper dimensions are desktop/tablet defaults, not phone overrides:

@@ -45,6 +45,9 @@ jobs:
           node --test skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-conformance-suite.mjs
 
+      - name: Run schema delivery examples against released makecli
+        run: npm exec --yes --ignore-scripts --package=@qfeius/makecli@0.5.25 -- python3 scripts/test-makecli-schema-delivery.py -v
+
       - name: Execute analytics Skill examples against released 0.1.9
         run: |
           npm exec --yes --ignore-scripts \
@@ -63,7 +66,32 @@ jobs:
             node scripts/test-makeui-antd-foundation.mjs \
               --dependencies="$makeui_foundation_dependencies" \
               --dom-dependencies="$makeui_foundation_dependencies"
+            node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
+
+      - name: Check representative-page layout and record Drawer behavior in Chromium
+        run: |
+          npm exec --yes --ignore-scripts \
+            --package=esbuild@0.28.2 --package=playwright@1.62.1 \
+            --package=@qfei-design/make-app-approval@0.2.17 --package=@qfei-design/make-app-mobile@0.1.16 \
+            --package=antd@6.7.2 --package=dayjs@1.11.20 --package=lucide-react@1.47.0 \
+            --package=react@19.3.0 --package=react-dom@19.3.0 -- sh -ec '
+            makeui_browser_dependencies="$(dirname "$(dirname "$(command -v playwright)")")"
+            playwright install --with-deps chromium
+            node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node scripts/test-makeui-representative-page-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node scripts/test-approval-list-presentation.mjs --dependencies="$makeui_browser_dependencies"
+          '
+
+      - name: Build and run pinned MakeDesign illustration with Vite 5 and 8
+        run: |
+          for makeui_vite_version in 5.4.21 8.3.0; do
+            npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+              --package="vite@$makeui_vite_version" --package=jsdom@29.1.1 -- sh -ec '
+              makeui_vite_dependencies="$(dirname "$(dirname "$(command -v vite)")")"
+              node --experimental-vm-modules scripts/test-makeui-vite-illustration.mjs --dependencies="$makeui_vite_dependencies"
+            '
+          done
 
       - name: Check Ant Design foundation with React 18 StrictMode
         run: |
@@ -127,7 +155,7 @@ jobs:
         run: |
           npm exec --yes --ignore-scripts --omit=optional --registry=https://registry.npmjs.org/ \
             --package=typescript@7.0.2 --package=@typescript/typescript6@6.0.2 \
-            --package=@qfei-design/make-ai-assistant@0.4.6 \
+            --package=@qfei-design/make-ai-assistant@0.4.10 \
             --package=react@19.2.6 --package=react-dom@19.2.6 \
             --package=@types/react@19.2.14 --package=@types/react-dom@19.2.3 -- sh -ec '
             agent_compiler_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
@@ -148,31 +176,46 @@ jobs:
       - name: Check official Agent package and documented host example
         run: |
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
-            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.6 \
+            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 \
             --package=jsdom@29.1.1 \
             --package=react@19.2.6 --package=react-dom@19.2.6 \
             --package=@types/react@19.2.14 --package=@types/react-dom@19.2.3 -- sh -ec '
             agent_test_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
             node skills/make-ai-assistant/scripts/verify-agent-package.mjs "$agent_test_dependencies"
             node skills/make-ai-assistant/scripts/test-verify-agent-package.mjs "$agent_test_dependencies"
+            node skills/make-ai-assistant/scripts/verify-agent-default-contract.mjs "$agent_test_dependencies"
             node skills/make-ai-assistant/scripts/verify-host-example.mjs "$agent_test_dependencies"
-            node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_test_dependencies"
+            node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_test_dependencies" --verify-makedesign-theme
           '
 
       - name: Check Agent UI with minimum React peer version
         run: |
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
-            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.6 \
+            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 \
             --package=jsdom@29.1.1 --package=react@18.2.0 --package=react-dom@18.2.0 -- sh -ec '
             agent_test_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
-            node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_test_dependencies"
+            node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_test_dependencies" --verify-makedesign-theme
           '
 
       - name: Check official Agent terminal notice contract
         if: ${{ !cancelled() }}
         run: |
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
-            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.6 -- sh -ec '
+            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 -- sh -ec '
             agent_notice_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
             node skills/make-ai-assistant/scripts/verify-agent-terminal-notice.mjs "$agent_notice_dependencies"
+          '
+
+      - name: Check locked Agent 0.4.6 compatibility
+        run: |
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+            --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.6 \
+            --package=jsdom@29.1.1 \
+            --package=react@19.2.6 --package=react-dom@19.2.6 \
+            --package=@types/react@19.2.14 --package=@types/react-dom@19.2.3 -- sh -ec '
+            agent_locked_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
+            node skills/make-ai-assistant/scripts/verify-agent-package.mjs "$agent_locked_dependencies"
+            node skills/make-ai-assistant/scripts/verify-agent-terminal-notice.mjs "$agent_locked_dependencies"
+            node skills/make-ai-assistant/scripts/verify-host-example.mjs "$agent_locked_dependencies"
+            node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_locked_dependencies"
           '

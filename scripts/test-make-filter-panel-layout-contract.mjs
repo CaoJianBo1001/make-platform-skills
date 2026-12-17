@@ -27,6 +27,11 @@ const serviceTranslation = read('skills/make-app-filter/references/service-trans
 const headerTableLinkage = read('skills/make-app-filter/references/header-table-linkage.md');
 const filterPreset = read('skills/make-app-filter/references/preset-integration.md');
 const makeui = read('skills/makeui/SKILL.md');
+const makeuiUsage = read('skills/makeui/references/component-usage.md');
+const makeuiShell = read('skills/makeui/references/app-shell-layout.md');
+const makeuiFoundation = read('skills/makeui/references/antd-foundation.md');
+const makeuiQuality = read('skills/makeui/references/page-design-quality.md');
+const publicComponentTheme = read('skills/makeui/references/public-component-theme.md');
 const readme = read('README.md');
 
 const section = (content, heading) => {
@@ -34,6 +39,46 @@ const section = (content, heading) => {
   assert.notEqual(start, -1, `missing section: ${heading}`);
   return content.slice(start).split(/\n## /, 1)[0];
 };
+
+const desktopTheme = section(uiStyle, 'PC 深色主题');
+assert.match(skill, /references\/ui-style\.md#pc-深色主题/);
+assert.match(packageIntegration, /ui-style\.md#pc-深色主题/);
+assert.match(desktopTheme, /@qfei-design\/make-app-filter@1\.1\.3/);
+assert.match(desktopTheme, /--make-filter-desktop-panel-background/);
+assert.match(desktopTheme, /--make-filter-desktop-secondary-color/);
+assert.match(desktopTheme, /PUBLIC_API\.md/);
+assert.match(desktopTheme, /theme\.useToken\(\)/);
+assert.match(desktopTheme, /Popover[^\n]*content[^\n]*Portal/);
+assert.match(desktopTheme, /未使用 MakeDesign[^\n]*默认/);
+assert.match(desktopTheme, /手机[^\n]*仅同步品牌色/);
+assert.match(desktopTheme, /新项目[^\n]*高级筛选[^\n]*MakeDesign PC／平板深色/);
+assert.match(skill, /new Make Apps[^\n]*advanced filtering[^\n]*MakeDesign desktop\/tablet dark plan/);
+const makeuiTheme = section(makeuiUsage, '完整方案应用与差异记录');
+const filterRoute = makeuiTheme.split('\n').find((line) => line.includes('../../make-app-filter/references/ui-style.md#pc-深色主题')) ?? '';
+assert.match(filterRoute, /新项目[^\n]*高级筛选[^\n]*MakeDesign PC／平板深色[^\n]*公开变量/);
+assert.match(filterRoute, /存量项目[^\n]*已确认[^\n]*范围[^\n]*锁版/);
+assert.match(filterRoute, /单独安装[^\n]*缺少该章节[^\n]*package\.ai\.json\.readOrder[^\n]*PUBLIC_API\.md/);
+assert.match(filterRoute, /1\.1\.3[^\n]*无法核验公开能力[^\n]*报告[^\n]*缺口/);
+for (const source of [makeuiShell, makeuiFoundation, makeuiQuality]) {
+  assert.match(source, /引用包[^\n]*component-usage\.md#完整方案应用与差异记录/);
+  assert.doesNotMatch(source, /引用包自有 UI 保留正式版现有外观/);
+}
+
+const publicPackageCapabilities = section(publicComponentTheme, '公共包能力与后续顺序');
+const publicFilterRow = publicPackageCapabilities.split('\n').find((line) => line.startsWith('| 筛选 |'));
+assert.ok(publicFilterRow, 'public theme guide must list the supported filter panel separately from deferred packages');
+assert.match(publicFilterRow, /PC／平板深色[^\n]*\.\.\/\.\.\/make-app-filter\/references\/ui-style\.md#pc-深色主题/);
+assert.match(publicFilterRow, /component-usage\.md#完整方案应用与差异记录[^\n]*手机仅同步品牌色/);
+assert.doesNotMatch(publicPackageCapabilities, /^\|[^|\n]*筛选[^|\n]*\| 后续按各包公开适配接入/m);
+
+const desktopThemeAcceptance = section(testing, 'PC 深色筛选验收');
+assert.match(testing, /ui-style\.md#pc-深色主题/);
+assert.match(desktopThemeAcceptance, /宿主已交付的布局和端/);
+assert.match(desktopThemeAcceptance, /`default`[^\n]*`stacked`/);
+assert.match(desktopThemeAcceptance, /错误边框[^\n]*结构错误提示/);
+assert.match(desktopThemeAcceptance, /已有切换入口[^\n]*测试夹具/);
+assert.match(desktopThemeAcceptance, /草稿[^\n]*请求/);
+assert.match(desktopThemeAcceptance, /手机[^\n]*品牌色/);
 
 const phoneStyle = section(uiStyle, 'Phone sheet');
 assert.match(phoneStyle, /layout="mobile"/);

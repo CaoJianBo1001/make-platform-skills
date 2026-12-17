@@ -1916,6 +1916,14 @@
                 "pattern": "^task_[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$",
                 "minLength": 37,
                 "maxLength": 37
+              },
+              "pluginReferences": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginReferenceInput"
+                },
+                "maxItems": 16,
+                "description": "针对该 Agent 目标的显式 Plugin 引用；仅作用于本条消息。"
               }
             },
             "required": [
@@ -2266,6 +2274,18 @@
               },
               "config": {
                 "type": "object"
+              },
+              "exposure": {
+                "type": "string",
+                "enum": [
+                  "configurable",
+                  "internal"
+                ],
+                "description": "目标绑定所属 Plugin 的展示范围分类。"
+              },
+              "delegatedPlugin": {
+                "$ref": "#/components/schemas/DelegatedPluginSummary",
+                "description": "通用加载工具（如 skill_load）实际委托读取的目标 Plugin 摘要。"
               }
             },
             "additionalProperties": false
@@ -2499,6 +2519,18 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "exposure": {
+                "type": "string",
+                "enum": [
+                  "configurable",
+                  "internal"
+                ],
+                "description": "目标绑定所属 Plugin 的展示范围分类。"
+              },
+              "delegatedPlugin": {
+                "$ref": "#/components/schemas/DelegatedPluginSummary",
+                "description": "通用加载工具（如 skill_load）实际委托读取的目标 Plugin 摘要。"
               }
             },
             "additionalProperties": false
@@ -2809,6 +2841,22 @@
             ],
             "additionalProperties": false,
             "description": "本条消息的创建与正文收尾时间。"
+          },
+          "pluginReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessagePluginReference"
+            },
+            "maxItems": 32,
+            "description": "用户在本条消息提交并通过校验的结构化 Plugin 引用。"
+          },
+          "usedPlugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsedPluginSummary"
+            },
+            "maxItems": 64,
+            "description": "产生本条助手回复（final 或 intermediate）的 Task 实际加载或委托执行的对客可配置 Plugin 摘要。"
           }
         },
         "required": [
@@ -2891,7 +2939,8 @@
             "enum": [
               "user_input",
               "outcome_confirmation",
-              "authentication"
+              "authentication",
+              "document_processing"
             ],
             "description": "运行中确实等待时的用户可见原因；其他时候省略，不授予重试权限。"
           },
@@ -3752,6 +3801,22 @@
             },
             "required": [],
             "additionalProperties": true
+          },
+          "pluginReferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MessagePluginReference"
+            },
+            "maxItems": 32,
+            "description": "用户在本条消息提交并通过校验的结构化 Plugin 引用。"
+          },
+          "usedPlugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsedPluginSummary"
+            },
+            "maxItems": 64,
+            "description": "产生本条助手回复（final 或 intermediate）的 Task 实际加载或委托执行的对客可配置 Plugin 摘要。"
           }
         },
         "required": [
@@ -3834,7 +3899,8 @@
             "enum": [
               "user_input",
               "outcome_confirmation",
-              "authentication"
+              "authentication",
+              "document_processing"
             ],
             "description": "运行中确实等待时的用户可见原因；其他时候省略，不授予重试权限。"
           },
@@ -3940,7 +4006,24 @@
           },
           "related": {
             "type": "object",
-            "properties": {},
+            "properties": {
+              "frozenPlugins": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/MentionablePlugin"
+                },
+                "maxItems": 64,
+                "description": "本 Task 受理时冻结的对客可引用 Plugin 集合；仅在 N08 expand 包含 frozenPlugins 时查询返回，列表接口不隐式加载。"
+              },
+              "pluginLoads": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PluginLoadReceipt"
+                },
+                "maxItems": 128,
+                "description": "本 Task 真实记录的 Plugin 加载回执（含宿主显式预加载与模型工具委托读取）；仅在 N08 expand 包含 pluginLoads 时查询返回，N09 列表接口绝不逐行查询。"
+              }
+            },
             "required": [],
             "additionalProperties": true
           }
@@ -4134,6 +4217,18 @@
               },
               "config": {
                 "type": "object"
+              },
+              "exposure": {
+                "type": "string",
+                "enum": [
+                  "configurable",
+                  "internal"
+                ],
+                "description": "目标绑定所属 Plugin 的展示范围分类。"
+              },
+              "delegatedPlugin": {
+                "$ref": "#/components/schemas/DelegatedPluginSummary",
+                "description": "通用加载工具（如 skill_load）实际委托读取的目标 Plugin 摘要。"
               }
             },
             "additionalProperties": false
@@ -4373,6 +4468,18 @@
                   "null"
                 ],
                 "minLength": 1
+              },
+              "exposure": {
+                "type": "string",
+                "enum": [
+                  "configurable",
+                  "internal"
+                ],
+                "description": "目标绑定所属 Plugin 的展示范围分类。"
+              },
+              "delegatedPlugin": {
+                "$ref": "#/components/schemas/DelegatedPluginSummary",
+                "description": "通用加载工具（如 skill_load）实际委托读取的目标 Plugin 摘要。"
               }
             },
             "additionalProperties": false
@@ -5328,10 +5435,17 @@
           "expand": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "enum": [
+                "triggerMessage",
+                "configVersion",
+                "frozenPlugins",
+                "pluginLoads"
+              ]
             },
+            "maxItems": 4,
             "uniqueItems": true,
-            "description": "支持 triggerMessage、configVersion；后者需要配置读取权限。"
+            "description": "支持 triggerMessage、configVersion（需配置读取权限）、frozenPlugins、pluginLoads；frozenPlugins 与 pluginLoads 仅在显式请求对应 expand 项时查询填充。"
           }
         },
         "required": [
@@ -6348,7 +6462,14 @@
             "description": "查询时的当前配置版本摘要，不固定后续 Task 的版本。"
           },
           "inputCapabilities": {
-            "$ref": "#/components/schemas/InputCapabilities"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InputCapabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -6394,6 +6515,22 @@
               "minLength": 1
             },
             "uniqueItems": true
+          },
+          "documentContentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "uniqueItems": true,
+            "description": "MIME types supported by the enabled document-processing plugin, independently of model-native media. Omitted when unavailable."
+          },
+          "mentionablePlugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MentionablePlugin"
+            },
+            "maxItems": 64,
+            "description": "当前 Agent 已启用的对客可引用 Plugin 候选（用于对话输入 / 或 @ 引用）；严格排除 internal。"
           }
         },
         "required": [
@@ -6416,10 +6553,10 @@
             "description": "Agent 实体 ID。\n例：agent_01a161562d0075acb5711eb302238265。"
           },
           "source": {
-            "enum": [
-              "console",
-              "webchat"
-            ]
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "当前调用入口来源标识，支持 console 或已启用的渠道类型（如 webchat、feishu）。"
           }
         },
         "required": [
@@ -6599,6 +6736,288 @@
           "data"
         ],
         "additionalProperties": false
+      },
+      "PluginType": {
+        "type": "string",
+        "enum": [
+          "model",
+          "toolset",
+          "skill",
+          "channel",
+          "execution_environment",
+          "context_source"
+        ]
+      },
+      "PluginReferenceInput": {
+        "type": "object",
+        "properties": {
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "pluginKey"
+        ],
+        "additionalProperties": false,
+        "description": "用户在本条消息中显式选用的可见 Plugin 标识；仅作用于当前消息，不修改 Agent 绑定。"
+      },
+      "MessagePluginReference": {
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string",
+            "pattern": "^agent_[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$",
+            "minLength": 38,
+            "maxLength": 38
+          },
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "agentId",
+          "pluginKey",
+          "pluginType"
+        ],
+        "additionalProperties": false
+      },
+      "UsedPluginSummary": {
+        "type": "object",
+        "properties": {
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "pluginVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "pluginKey",
+          "pluginType",
+          "pluginVersion",
+          "name"
+        ],
+        "additionalProperties": false,
+        "description": "产生消息的 Task 实际使用过的对客可配置 Plugin 摘要（去重且排除 internal）。"
+      },
+      "MentionablePlugin": {
+        "type": "object",
+        "properties": {
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "minLength": 0,
+            "maxLength": 4096
+          },
+          "ownerScope": {
+            "type": "string",
+            "enum": [
+              "platform",
+              "app"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "packageName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "pluginKey",
+          "pluginType",
+          "name",
+          "description",
+          "ownerScope",
+          "version"
+        ],
+        "additionalProperties": false,
+        "description": "当前 Agent 已启用或当前 Task 已冻结的对客可引用 Plugin 候选；严格排除 internal。"
+      },
+      "PluginLoadReceipt": {
+        "type": "object",
+        "properties": {
+          "bindingId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "pluginVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "manifestDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "fileDigest": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "explicit_reference",
+              "model_tool"
+            ]
+          },
+          "exposure": {
+            "type": "string",
+            "enum": [
+              "configurable",
+              "internal"
+            ]
+          },
+          "messageId": {
+            "type": "string",
+            "pattern": "^message_[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$",
+            "minLength": 40,
+            "maxLength": 40
+          },
+          "runId": {
+            "type": "string",
+            "pattern": "^run_[0-9a-f]{12}7[0-9a-f]{3}[89ab][0-9a-f]{15}$",
+            "minLength": 36,
+            "maxLength": 36
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "maxItems": 32
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "loadedAt": {
+            "type": "string",
+            "format": "date-time",
+            "minLength": 20,
+            "maxLength": 35
+          }
+        },
+        "required": [
+          "bindingId",
+          "pluginKey",
+          "pluginType",
+          "pluginVersion",
+          "name",
+          "source",
+          "exposure",
+          "loadedAt"
+        ],
+        "additionalProperties": false,
+        "description": "真实发生的 Plugin 加载回执；区分用户显式引用预加载与模型工具委托调用。"
+      },
+      "DelegatedPluginSummary": {
+        "type": "object",
+        "properties": {
+          "pluginKey": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "pluginType": {
+            "$ref": "#/components/schemas/PluginType"
+          },
+          "pluginVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "exposure": {
+            "type": "string",
+            "enum": [
+              "configurable",
+              "internal"
+            ]
+          }
+        },
+        "required": [
+          "pluginKey",
+          "pluginType",
+          "pluginVersion",
+          "name",
+          "exposure"
+        ],
+        "additionalProperties": false,
+        "description": "工具调用实际委托读取或执行的目标 Plugin 结构化摘要。"
       }
     },
     "securitySchemes": {

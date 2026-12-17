@@ -91,6 +91,22 @@ const skillBundle = [
   testing,
 ].join('\n');
 const frontmatter = skill.split('---')[1] ?? '';
+assert.match(skill, /references\/package-integration\.md#makedesign-action-theme/,
+  'batch-action generation must discover the MakeDesign adapter');
+const actionTheme = packageIntegration.split('\n## MakeDesign action theme\n')[1]?.split('\n## ', 1)[0];
+assert.ok(actionTheme, 'action package integration must describe the MakeDesign theme scope');
+assert.match(actionTheme, /@qfei-design\/make-app-actions@0\.3\.1/);
+assert.match(actionTheme, /`\/react` declarations[^.]*`Bundler`/);
+assert.match(actionTheme, /`NodeNext`[^.]*extensionless declaration\s+re-exports[^.]*`TS2305`/);
+assert.match(actionTheme, /existing type check with its current `tsconfig`/);
+assert.match(actionTheme, /public declaration\s+compatibility gap/);
+assert.match(actionTheme, /toActionsTheme/);
+assert.match(actionTheme, /record-tools\.css/);
+assert.match(actionTheme, /RecordSelectionActionBar\.className/);
+assert.match(actionTheme, /RecordBatchEditModal[\s\S]*portal root/i);
+assert.match(actionTheme, /no-plan[\s\S]*package defaults/i);
+assert.match(testing, /light, dark, and no-plan[\s\S]*action bar[\s\S]*batch modal/i);
+
 
 const readScenarioTable = (markdown, heading) => {
   const headingIndex = markdown.indexOf(`## ${heading}`);

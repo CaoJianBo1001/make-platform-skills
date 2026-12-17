@@ -4,9 +4,11 @@
 
 本指导用于已明确纳入公共组件主题同步的项目。默认宿主接入仍按 [组件与主题](component-usage.md#完整方案应用与差异记录) 执行，不因选择 MakeDesign 自动改包。
 
-`makeui-public-theme/v1` 归一与适配资产已与正式 `@qfei-design/canvas-table@1.3.5`、`@qfei-design/make-app-approval@0.2.17` 核验。两包的 registry 元数据、tarball SHA512 integrity、公开导出／类型、运行代码和样式均须对应实际安装版本；语义主题常量分别为 `canvas-table/semantic-theme/v1` 与 `make-app-approval/semantic-theme/v1`。包内仍可能残留 unpublished-candidate 等旧文案，不能单凭该文案否定已发布能力，也不能只看版本号或伪造常量跳过门禁。
+`makeui-public-theme/v1` 归一与适配资产已与正式 `@qfei-design/canvas-table@1.3.8`、`@qfei-design/make-app-approval@0.2.17` 核验。两包的 registry 元数据、tarball SHA512 integrity、公开导出／类型、运行代码和样式均须对应实际安装版本；语义主题常量分别为 `canvas-table/semantic-theme/v1` 与 `make-app-approval/semantic-theme/v1`。包内仍可能残留 unpublished-candidate 等旧文案，不能单凭该文案否定已发布能力，也不能只看版本号或伪造常量跳过门禁。
 
 明确进行新主题接入时采用上述正式基线，同一宿主中审批列表与独立 Canvas 使用同一份 Canvas 依赖和主题来源；审批包的宽 peer 范围不代表旧 Canvas 已支持本合同。未要求升级的既有项目保留锁版与原公开 API，缺少语义主题时显式使用旧版兼容路径并记录差异，不传不存在的参数、不覆盖私有 CSS。后续使用候选隔离验收仍须记录源码、构建 integrity 与入口，候选路径不得进入正式依赖。
+
+排序主题按正式 `@qfei-design/make-app-sort@0.1.2` 的公开类型和 `PUBLIC_API.md` 接入。助手主题已核验正式 `@qfei-design/make-ai-assistant@0.4.10` 的公开能力，应用范围以[助手制品验收](../../make-ai-assistant/references/package-integration.md#makedesign-手机主题制品验收)为准。两个适配都从已导入的同一项目快照投影。未选方案时沿用原主题接线，已有项目仍按锁版运行。分组与批量操作使用已核验的正式包公开颜色变量，按下表将方案接到实际弹层根。
 
 ## 一次接入，按数据更新
 
@@ -14,8 +16,9 @@ MakeDesign 交付视觉与布局数据；makeui 在宿主适配层将其转换�
 
 ```text
 项目固定方案快照
+  → 所选基座的方案适配
   → makeui 的唯一归一层 makeui-public-theme/v1
-  → 所选主组件库、Canvas、审批的公开适配
+  → 所选主组件库与已启用公共包的公开适配
   → PC 各区域与独立弹层
   → 手机仅品牌／选中强调色投影
 ```
@@ -29,13 +32,13 @@ MakeDesign 交付视觉与布局数据；makeui 在宿主适配层将其转换�
 | 新增已有语义到另一公共包的公开适配 | 唯一适配层和该包接入指导 | 只改受影响接入，不复制映射 |
 | 新增语义能力或不兼容协议 | 合同、受影响包公开 API 和接入指导 | 需要一次能力升级和回归 |
 
-随包参考实现位于 [public-theme 资产](../assets/public-theme/README.md)。AntD 桥接复用既有纯解析器；其他组件库须提供其真实语义基线及方案解析，不偷偷套用 AntD 的默认值。页面布局继续读取 [页面设计基线](page-design-quality.md) 与 [Shell](app-shell-layout.md)。
+随包参考实现位于 [public-theme 资产](../assets/public-theme/README.md)。AntD 项目先用 `toFoundationDesign(snapshot, illustrationUrl)` 生成同一份 `currentDesign`，供根 Provider、公共主题和手机品牌色消费。有插图的 Vite 项目按 [插图接线](antd-foundation.md#vite-插图接线) 准备同源静态路径。其他库通过自身的 `resolveDesign` 和语义基线消费快照。页面布局继续读取 [页面设计基线](page-design-quality.md) 与 [Shell](app-shell-layout.md)。
 
 ## 固定快照与主动更新
 
-项目保存原方案 URL、交接合同、选择数据、解析后的设计数据、来源版本／hash、主组件库版本和适配合同版本。原 URL 供追溯，不作为运行时自动拉取指令。应用加载时使用已固定快照，不轮询官网、不自动跟随官网默认主题；网站后续修改不能直接改变已有项目。
+项目保存交接合同、解析后的设计数据、风格标识、来源版本、修订摘要、主组件库版本和适配合同版本。链接只用于此次导入。应用加载时使用已固定快照，不轮询官网、不自动跟随官网默认主题；网站后续修改不能直接改变已有项目。
 
-项目明确更新方案时，重新读取与校验交接，比较变化与能力差异，再替换这一份不可变快照。已有 token 的值变化只流入现有适配器，不重新生成业务代码或逐包修改。新增但未支持的语义须说明影响，不能悄悄丢弃或声称已应用。
+项目明确更新方案时，按 [快照更新步骤](design-plan.md) 核验交接、比较变化与能力差异，并一起固定候选快照及插图。已有 token 的值变化只流入现有适配器，不重新生成业务代码或逐包修改。新增但未支持的语义须说明影响，不能悄悄丢弃或声称已应用。
 
 热更新不以方案 ID／hash 为 React `key`，不销毁 Controller、Form、路由、选择器或表格。主题数据不作为查询／权限／Schema 的刷新条件。更新前后的输入、意见草稿、已选值、页签、记录选择、滚动和进行中的请求分别验证。
 
@@ -50,11 +53,15 @@ PC／平板消费选中方案的完整视觉语义，并按字号角色区分页
 | 区域 | 本批接入方式 | 保留边界 |
 | --- | --- | --- |
 | 主 UI 库和宿主表单／详情 | 既有公开主题与 makeui 资产 | 不复制第二套字段行为 |
-| Canvas | 正式 1.3.5 的公开 `ITableStyle` 和原 `updateProps({style})` | 绘制、缓存和 tooltip 由包负责；不重建表格 |
+| Canvas | 正式 1.3.8 的公开 `ITableStyle` 和原 `updateProps({style})` | 绘制、缓存和字段值 tooltip 由包负责；行首详情提示沿用 [CanvasTable 宿主接线](../../canvas-table-integration/references/row-head-action-patterns.md#tooltip-lifetime)。不重建表格 |
 | 审批 | 正式 0.2.17 的语义主题及 `/react` Provider／插槽 | 状态机、授权、提交与字段来源不变 |
 | 手机 | 既有公开颜色接口 | 仅品牌色，原移动显示合同不变 |
-| 筛选／分组／排序／操作 | 后续按各包公开适配接入 | 本批未修改，不宣称完整同步 |
-| 分析／AI／通知／打印 | 后续由各自 Skill 核验公开能力 | 图形序列语义、通知层级和打印输出独立验收 |
+| 筛选 | PC／平板深色高级筛选面板按 [筛选 Skill 的公开配色能力](../../make-app-filter/references/ui-style.md#pc-深色主题) 接入 | 见 [宿主启用条件与存量锁版](component-usage.md#完整方案应用与差异记录)。手机仅同步品牌色 |
+| 排序 | PC／平板 `toSortTheme` → 正式 0.1.2 的 `RecordSortPanel.theme`，同一主题传到包内拖拽浮层 | 保留排序规则、预设、拖拽和既有手机入口，见 [排序 Skill](../../make-app-sort/SKILL.md) |
+| AI 助手 | `toAssistantTheme` → 正式 0.4.10 的 `MakeAppAssistantEntry.theme`，PC／平板传品牌与表面等语义，手机仅同步品牌色 | 手机面板保留原底色，按 [助手制品验收](../../make-ai-assistant/references/package-integration.md#makedesign-手机主题制品验收) 验证。会话、传输和 Service 合同由助手 Skill 维护 |
+| 分组 | PC／平板用 `toGroupTheme` 和随附 CSS 接入正式 0.1.2 的公开配色变量。面板与独立拖拽浮层消费同一投影 | 保留分组草稿、Preset、查询和手机入口规则，见 [分组主题接线](../../make-app-group/references/ui-and-drag.md#makedesign-grouping-theme) |
+| 批量操作 | PC／平板用 `toActionsTheme` 和随附 CSS 接入正式 0.3.1 的公开配色变量。操作栏与注入的批量弹窗消费同一投影 | 保留选择、不可变操作快照、预检、保存与手机单条动作，见 [操作主题接线](../../make-app-actions/references/package-integration.md#makedesign-action-theme) |
+| 分析／通知／打印 | 后续由各自 Skill 核验公开能力 | 图形序列语义、通知层级和打印输出独立验收 |
 
 Canvas 和 DOM 对颜色的能力不同。纯适配器不能把尚未解析的 `var()`、`color-mix()` 或 `currentColor` 直接交给 Canvas；通过受控的宿主颜色解析边界得到可绘制值，无法解析时返回明确缺口。不能静默变黑、使用上一份颜色或伪造所有值均已生效。
 
@@ -65,10 +72,15 @@ PC 审批列表的内部 Canvas 也使用同一宿主 resolver，由 `toApproval
 ## 交付验证
 
 1. 默认主题、两个不同方案及任意一组颜色／字号／间距值，全部走同一合同和同一套代码；比较实际绘制及计算样式，不只比对象。
-2. 同页双主题、跨入口、独立 Portal 和热更新均正确；未提供主题时与发布基线一致。Canvas 验证文字、网格、表头、汇总、选中／活动、分组、空态和 tooltip。
+2. 同页双主题、跨入口、独立 Portal 和热更新均正确；未提供主题时与发布基线一致。Canvas 验证文字、网格、表头、汇总、选中／活动、分组、空态和 tooltip。使用固定表头或冻结列时，按安装版本核对透明表面下的绘制裁剪，覆盖纵向、横向和双轴滚动。
 3. 保留表格选择、滚动、编辑会话；审批意见、字段值、校验、只读和任务动作不变。更新主题不增加业务请求或提交。
 4. 手机切换方案前后仅品牌色变化，控件、布局、字号、密度、触控和交互保持冻结规范；保留 PC／手机同一业务 Controller。
 5. 实际正式依赖及公开类型通过；旧正式包走原兼容路径，新能力不能因常量缺失被伪造。源码／类型／组件测试、真实浏览器和真实设备验收分开报告；审批三终态禁编与已完成任务只读仍保留各自宿主适配，不能因主题接口发布而删除。
+
+6. 分组核对主面板和真实拖拽 Portal，批量操作核对实际操作栏、Modal 及字段弹层。覆盖浅色、深色和无方案默认，用计算样式比较公开颜色，批量弹窗同时检查包内字段标签和宿主弹窗表面。主题切换前后保留分组草稿和批量操作目标，切换时无查询、预检、Preset 写入或批量写入。已选记录、分组保存、混合权限拒绝和手机单条操作按原合同分别走真实入口验收。
+7. 排序核对面板和实际 Portal 内拖拽预览的浅色、深色和无方案计算样式。切换时保留排序草稿、拖拽和保存。助手按桌面和手机分别验证入口、真实面板和弹层，检查手机底色及布局一致，方案切换前后的会话、输入和发送仍可用。
+
+分组的拖拽边框与焦点颜色、批量操作的部分焦点颜色仍使用正式包自身规则。操作栏尺寸、弹窗布局和控件焦点由各自包与宿主公开组件接线负责。
 
 没有公开支持的选项按 [能力差异](component-usage.md#完整方案应用与差异记录) 记录，不补私有选择器，不以全局覆盖实现“统一样式”。
 

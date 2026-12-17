@@ -1,6 +1,6 @@
 # Agent Public API v1 与 Service 边界
 
-核对来源：[接口总览](https://make-agent-design-1183132516685447241.make.qfei.cn/api-reference/overview)、正式包 0.4.6 的 `/agent` 生成类型和校验器。包固定合同源为 `agent-design/docs/contracts/public` 提交 `1238c719e70ed80fd26976aedbc174bdff7998b4`。网站与已安装包不一致时记录具体差异，不能擅自合成第三套协议。
+核对来源：[接口总览](https://make-agent-design-1183132516685447241.make.qfei.cn/api-reference/overview)、正式包 0.4.10 的 `/agent` 生成类型和校验器。新项目的包固定合同源为 `agent-design/docs/contracts/public` 提交 `af43382e79f68efac0570ed343284c570b504118`。存量项目按其锁定制品校验，请求和响应以相应制品的公开合同为准。
 
 ## 路径与操作
 
@@ -32,17 +32,17 @@ origin 只来自可信部署配置（既有 MAKE_API_BASE_URL/MAKE_SERVER_URL �
 | /session/request | GetResource |
 | /content | CreateResource（multipart；公共合同允许省略操作头） |
 
-另有 GET `/session/stream` 与 GET `/content`（metadata/download）。Agent Get 是公共只读合同，但标准入口不主动查询管理详情；其权限仍由服务端校验。Agent 写入/删除、Plugin、Model、Runtime 目录和批量清理共 8 项控制面操作不向普通 App 开放，平台配置由 Console 负责。未知方法、路径、action 返回安全拒绝，不做 wildcard 透明代理。
+另有 GET `/session/stream` 与 GET `/content`（metadata/download）。Agent Get 是公共只读合同，但标准入口不主动查询管理详情；其权限仍由服务端校验。Agent 管理写入、插件管理、Model、Runtime 目录和批量清理归平台控制面，普通 App 仅开放上述操作。未知方法、路径、action 返回安全拒绝，不做 wildcard 透明代理。
 
 ## 校验与范围
 
 Service 从部署配置读取 appKey，不信任 body/query 覆盖。按精确 method/path/action allowlist 处理后，复用同版本公开 `assertAgentRequest(operation,input)` 校验请求；操作名形如 `session.message.CreateResource`（斜杠转点），不是重新实现 SDK DTO。
 
-JSON 校验先作用于原始请求，再检查 App 范围并重建允许的常量 filter；不能先裁剪或规范化再校验，以免吞掉合同禁止的顶层或嵌套字段。保留公开合同明确允许的扩展，不自行放宽校验器。
+JSON 校验先作用于原始请求，再检查 App 范围并重建允许的常量 filter；不能先裁剪或规范化再校验，以免吞掉合同禁止的顶层或嵌套字段。保留实际版本的公开校验器允许的扩展。例如 0.4.10 的消息创建可以带 `recipients[].pluginReferences`，它仍走原消息操作和 App 鉴权。任务恢复可在现有 `/session/task` 的 `GetResource` 请求中使用 `expand: ["frozenPlugins", "pluginLoads"]`，对应信息随 Task 详情返回。
 
 multipart 例外：`assertAgentRequest("content.CreateResource", metadata)` 只接收 `{requestId,fileName?,mediaType?}`，不传二进制 file 或 file 占位字符串；这个公开校验器已经移除了 multipart 的 file 字段。Service 另行验证恰好一个 file、大小、字段数量与重复项，再以 FormData 转发。不能套用生成类型里的 `N17Request.file:string`，也不必借用无关 Request 查询来校验 upload requestId。
 
-Agent List 的部署范围不能靠括号拼接未经解析的 CEL 文本保证。默认 App 入口只接受无 filter/null 或 SDK 自动生成的当前 App 等值条件（用 JavaScript 模板 `appKey == ${JSON.stringify(deployedAppKey)}` 求值生成的字符串）；Service 按部署值重建常量 filter，其余 Agent 筛选明确返回 400，不静默丢弃或拼接。此限制针对 App 入口，不是声称公共 Agent 管理列表不支持 CEL。需要扩展 Agent 查询条件时，使用已有可信的完整 CEL 解析器生成 AST 后构造 AND；不可仅用 schema 字符串校验或局部括号/引号扫描冒充完整语法校验。`assertAgentRequest` 只验证 DTO，不能证明 filter 的 CEL 语法或 App 隔离；例如 `true) || true || (true` 仍可能通过 DTO 校验。Agent Get 的 appKey 必须匹配。WebChat 输入能力 source 限定 webchat；建会话限定 personal、channel/webchat、externalId:null。Session/Message/Task/Run/Content 的归属由服务端独立鉴权，不能从客户端 scope 或可见状态推断。
+Agent List 的部署范围不能靠括号拼接未经解析的 CEL 文本保证。默认 App 入口只接受省略的 `filter`、`filter: null`，或 SDK 自动生成的对象 `{ filter: { expression } }`。其中 `filter.expression` 必须等于按可信配置生成的字符串 `appKey == ${JSON.stringify(deployedAppKey)}`。Service 按部署值重建同形状的 `filter` 对象，其余 Agent 筛选明确返回 400。此限制针对 App 入口，不是声称公共 Agent 管理列表不支持 CEL。需要扩展 Agent 查询条件时，使用已有可信的完整 CEL 解析器生成 AST 后构造 AND；不可仅用 schema 字符串校验或局部括号/引号扫描冒充完整语法校验。`assertAgentRequest` 只验证 DTO，不能证明 filter 的 CEL 语法或 App 隔离；例如 `true) || true || (true` 仍可能通过 DTO 校验。Agent Get 的 appKey 必须匹配。WebChat 输入能力 source 限定 webchat；建会话限定 personal、channel/webchat、externalId:null。Session/Message/Task/Run/Content 的归属由服务端独立鉴权，不能从客户端 scope 或可见状态推断。
 
 所有 POST（包括读取类 POST）要求恰好一个合法同源 HTTP(S) Origin，与实际 App Host 对比，拒绝缺失、重复或跨源值；不能信任浏览器的 X-Forwarded-Host。preview 在验证浏览器 App origin 后，才采用 Service 的预览凭据与可信上游 origin；published 保留经验证的 App origin。认证、Trace、转发 Host/Proto 和断开取消复用共享 helper。
 

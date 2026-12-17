@@ -1,10 +1,10 @@
-# 0.4.6 包契约
+# Agent SDK 包契约
 
 ## 安装与证据
 
-使用宿主现有的包管理器和锁文件，在 UI workspace 安装正式 `@qfei-design/make-ai-assistant@0.4.6`。Service 使用 `assertAgentRequest` 时也在 Service 的 dependencies 声明同版本，不能依赖 UI 的传递安装。核对 manifest、lockfile、实际 resolution 与发布构建提交；记录 registry 与 integrity。不要用本地 link、包源码、patch-package 或放宽校验代替正式包。
+新项目启用助手时，使用项目包管理器在 UI workspace 精确锁定正式 `@qfei-design/make-ai-assistant@0.4.10`。Service 使用 `assertAgentRequest` 时，在 Service 的 dependencies 同样精确锁定此版本。核对 manifest、lockfile、实际解析结果与发布制品，记录 registry 和 integrity。使用包的公开校验器和正式制品完成验收。
 
-当前基线明确为 0.4.6。用户要求未来最新版本时先查询 registry，再核验实际公开契约；遇到不一致时报告版本和缺失符号，不猜测或切回旧协议。
+存量项目继续按各消费 workspace 的锁文件接入和审计。UI 与 Service 的实际 SDK 版本不一致时先报告差异。用户要求升级时，核对目标 registry 制品与公开合同，并同步更新所有 SDK 消费 workspace 的依赖、锁文件、宿主 API 文档和版本断言。复验实际调用和部署环境。
 
 从安装包 export map 的 types 目标及其传递引用读取声明。公开字段以导出类型为准，内部源码/示例不能增加公开 API。
 
@@ -17,6 +17,10 @@
 | `/styles.css` | 全 App 导入一次 |
 
 `/client` 虽仍随包导出，但属于旧私有协议；存在旧路由不代表完成新 Agent 接入。新入口不得从旧 SDK 拼接 DTO、错误解析、上传或流恢复。
+
+## MakeDesign 手机主题制品验收
+
+项目明确启用 MakeDesign 手机助手品牌色时，通过[公开主题入口](ui-and-templates.md#makedesign-手机品牌色)验证背景和品牌切换。主题按项目方案选择，SDK 版本按上面的新项目基线或存量锁版规则决定。需要公开背景接口的存量项目先核对已安装版本的公开能力。
 
 ## 客户端
 
@@ -35,9 +39,11 @@ const client = createAgentClient({
 
 `MakeAppAssistantEntry` 负责入口解析、同步 transport 的 effect 创建/释放及 UI。不要为它再手工调用发现、管理详情、构造 bootstrap transport 或关闭 StrictMode。公开 `createMakeAppAssistantTransport` 也不再先异步读取旧 capabilities。
 
-## 升级到 0.4.6
+## 0.4.10 接入验收
 
-相对 0.4.5，0.4.6 保持公开入口、请求 DTO、Node/React 范围、固定公共合同 `1238c719e70ed80fd26976aedbc174bdff7998b4`、25 项 App 代理组合及原件 multipart 协议。UI 与 Service 同时锁定 0.4.6，同步锁文件、宿主 API 文档及版本断言。包继续使用精确依赖 `react-aria-components@1.22.1` 和 `@internationalized/date@3.12.4`，由包管理器解析；宿主不另建日期控件，不迁移既有运行时或路由，也不扩大权限与重试职责。
+相对 0.4.6，0.4.10 沿用公开入口、Node/React 范围、25 项 App 代理组合及原件 multipart 协议，随包公开合同更新为 [Agent Public API v1](make-app-protocol.md)。使用公开 UI 夹具验收日期触发器、日期时间取消与确认、键盘秒编辑、范围边界和草稿隔离。任务恢复和消息引用按 [流与附件](make-app-stream-and-attachments.md) 验证。宿主继续使用包内控件与认证字节桥。
+
+## 既有版本行为
 
 0.4.6 补齐 `/agent` 的终态失败通知。认证传输层按每次 I/O 通过 `options.onAttemptFailure?.(notify)` 登记当前尝试的安全通知，SDK 在重试或恢复最终失败时执行一次；并发请求、下载体与回执请求分别保留各自归属。主动取消按实际 AbortSignal 判断，不能仅因服务端错误码为 `AI_CLIENT_ABORTED` 就静默；流连接与读取超时保留 `AI_REQUEST_TIMEOUT` 并通知。完整接线见[宿主接线](make-app-host-integration.md#同源认证字节桥)，验证见[终态通知夹具](validation-tools.md#sdk-终态失败通知)。
 
@@ -47,7 +53,7 @@ const client = createAgentClient({
 
 ## 包缺陷与验收边界
 
-0.4.5 的终态通知缺失已由 0.4.6 修复；存量 App 仍锁定旧产物时不会自动获得修复，应更新实际消费 workspace 并重验。终态通知门禁继续独立执行，不设缺陷豁免，也不以包内错误可见或基础包检查通过代替。夹具只证明公开 SDK 合同，宿主真实 Trace Header、通知队列和浏览器行为仍须单独验证。
+0.4.6 修复了 0.4.5 的终态通知缺失。存量 App 若仍锁定 0.4.5，验收应记录该缺口。用户确认升级后，按本页安装规则更新实际消费 workspace 并重验。终态通知门禁继续独立执行，不设缺陷豁免，也不以包内错误可见或基础包检查通过代替。夹具只证明公开 SDK 合同，宿主真实 Trace Header、通知队列和浏览器行为仍须单独验证。
 
 旧版高层答案在回执 404 后重复 POST 的问题，以及无入口写成 `entry: null` 的文档冲突，已在 0.4.5 修复；当前受限列表为空使用 `data: []`。不再沿用旧版缺陷豁免、拦截器或 entry:null 兼容。已修复的入口发现竞态也不作为当前未修问题。
 

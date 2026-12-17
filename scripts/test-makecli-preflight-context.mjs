@@ -67,3 +67,12 @@ test('环境准备只为 profile 凭据进入引导登录', async () => {
   assert.match(beforeLogin, /`flag`.*`env`/);
   assert.match(beforeLogin, /only (?:when|for).*profile credentials/i);
 });
+
+test('列表拒绝与失效凭据分开，目标权限仍须核验', async () => {
+  const setup = await readFile(new URL('../skills/make-env-setup/SKILL.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(skill, /Continue remote operations only when `valid` is true/i);
+  assert.match(skill, /403[^\n]*(?:list|列表)/i);
+  assert.match(skill, /makecli whoami --context <context> --profile <profile> --output json/);
+  assert.match(skill, /目标[^\n]*403[^\n]*(?:停止|拒绝)|403[^\n]*target[^\n]*stop/i);
+  assert.match(setup, /403[^\n]*(?:pre-flight-check|whoami)/i);
+});

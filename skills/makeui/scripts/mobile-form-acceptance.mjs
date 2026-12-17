@@ -439,6 +439,12 @@ export function assertMobileNativeValueSurface({ owner, control, kind, phase, hi
   hitGeometry(hitTarget, 44, '宿主原生值区触控范围');
 }
 
+function textFill(element) {
+  const style = computed(element);
+  const fill = style.getPropertyValue?.('-webkit-text-fill-color')?.trim();
+  return !fill || fill.toLowerCase() === 'currentcolor' ? style.color : fill;
+}
+
 export function assertMobileCardBaseline({ card, reference, actions, parts = [] }) {
   rect(card); rect(reference);
   sameNonColorStyles(card, reference, '手机卡片冻结样式');
@@ -447,6 +453,12 @@ export function assertMobileCardBaseline({ card, reference, actions, parts = [] 
   for (const part of parts) {
     ensure(card.contains(part.element) && reference.contains(part.reference), '卡片冻结部位必须分别属于被测卡片与参考');
     sameNonColorStyles(part.element, part.reference, '手机卡片冻结部位样式');
+    ensure(part.freezeTextColor === undefined || typeof part.freezeTextColor === 'boolean', 'freezeTextColor 必须是布尔值');
+    if (part.freezeTextColor) {
+      assertThemeColorsMatch({ element: part.element, reference: part.reference, properties: ['color'] });
+      const actual = textFill(part.element), expected = textFill(part.reference);
+      ensure(resolvedColor(actual) && actual === expected, '普通文字填充色与手机冻结参考不一致');
+    }
   }
   ensure(Array.isArray(actions) && new Set(actions).size === actions.length, '必须显式传入不重复的卡片动作入口');
   // actions 由共享 Controller 的完整授权动作集合提供，不从正文 URL 等交互标签猜业务动作。
