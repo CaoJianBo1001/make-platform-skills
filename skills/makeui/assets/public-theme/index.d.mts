@@ -1,5 +1,5 @@
 import type {MobileBrandTheme} from '../mobile-brand-theme.mjs';
-import type {PublicThemeSnapshot,PublicThemeTokens,NormalizePublicThemeInput,CanvasColorResolver,CanvasPublicThemeStyle,LegacyCanvasThemeStyle,ApprovalPublicTheme,ApprovalMobileBrandTheme,ControlledPublicThemePorts,PublicThemeApplyResult,ThemeLogger} from './types.mjs';
+import type {PublicThemeSnapshot,PublicThemeTokens,NormalizePublicThemeInput,CanvasColorResolver,CanvasPublicThemeStyle,LegacyCanvasThemeStyle,ApprovalPublicTheme,ApprovalMobileBrandTheme,ControlledPublicThemePorts,PublicThemeApplyResult,ThemeLogger,SortPublicTheme,GroupPublicTheme,ActionsPublicTheme,AssistantPublicTheme,AssistantMobileBrandTheme,AssistantThemeOptions} from './types.mjs';
 export type * from './types.mjs';
 export const MAKEUI_PUBLIC_THEME_CONTRACT:'makeui-public-theme/v1';
 export const PUBLIC_THEME_PACKAGE_CONTRACTS:Readonly<{canvas:'canvas-table/semantic-theme/v1';approval:'make-app-approval/semantic-theme/v1'}>;
@@ -15,6 +15,12 @@ export function toLegacyCanvasTableStyle(snapshot:PublicThemeSnapshot,options?:{
 export function toApprovalTheme(snapshot:PublicThemeSnapshot,options:{capability:'make-app-approval/semantic-theme/v1';presentation?:'desktop';resolveColor?:CanvasColorResolver}):ApprovalPublicTheme;
 export function toApprovalTheme(snapshot:PublicThemeSnapshot,options:{capability:'make-app-approval/semantic-theme/v1';presentation:'mobile';resolveColor?:CanvasColorResolver}):ApprovalMobileBrandTheme;
 export function toMobileBrandTheme(snapshot:PublicThemeSnapshot):MobileBrandTheme;
+export function toSortTheme(snapshot?:PublicThemeSnapshot):SortPublicTheme|undefined;
+/** Scope class and host style for the package panel and its drag Portal, using record-tools.css. */
+export function toGroupTheme(snapshot?:PublicThemeSnapshot):GroupPublicTheme|undefined;
+/** Scope class and host style for the selection bar and injected Modal, using record-tools.css. */
+export function toActionsTheme(snapshot?:PublicThemeSnapshot):ActionsPublicTheme|undefined;
+export function toAssistantTheme(snapshot:PublicThemeSnapshot|undefined,options?:AssistantThemeOptions):AssistantPublicTheme|AssistantMobileBrandTheme|undefined;
 export function isConcreteCanvasColor(value:unknown):boolean;
 /** Explicit DOM+Canvas I/O boundary, never called by normalization or SSR import. Temporary nodes are removed. */
 export function createCanvasColorResolver(input:{owner:Element;createCanvas?:(document:Document)=>HTMLCanvasElement;logger?:ThemeLogger}):CanvasColorResolver;

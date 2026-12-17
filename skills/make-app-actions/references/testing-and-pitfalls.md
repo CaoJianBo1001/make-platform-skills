@@ -28,6 +28,20 @@ Package integration:
 - AntD `renderValueControl(field, control)` forwards `control.disabled`; generic
   controls forward the complete controlled-value contract
 
+When MakeDesign action themes are in scope, run these browser checks with the
+shared adapter.
+
+- Generate one new host with the verified package and shared makeui adapter.
+  Compare the actual computed colors in light, dark, and no-plan modes on the
+  selection action bar and the open batch modal portal. Verify package defaults
+  in the no-plan case and retain the host's own control and overlay theme.
+- Switch plans with multiple rows selected and the batch modal open. The
+  selection intent, immutable operation snapshot, field value draft and mounted
+  dialog survive. Theme changes issue zero prechecks, writes or list reloads.
+  Confirm once and verify the original single precheck and bulk request path.
+- Check mixed-permission denial and cleanup still use the original feedback
+  path. Phone cards and detail actions retain the single-record workflow.
+
 Action permissions:
 
 - independent combinations of update/delete/bulkUpdate

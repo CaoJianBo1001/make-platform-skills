@@ -6,7 +6,7 @@
 
 ## 依赖与职责
 
-- UI 安装审批包和兼容的 `@qfei-design/canvas-table`；明确接入语义主题时使用已核验的 CanvasTable `1.3.5`，宿主与审批列表复用同版依赖。审批包仍声明 `^1.3.2` peer；旧版非主题接入至少需要 1.3.2 的无动画滚动校正，不能沿用 1.3.1，也不能因宽 peer 推断旧版支持语义主题。审批包 React peer 为 `^18.2.0 || ^19.0.0`，运行环境兼容性由 `make-app-runtime` 核对，不能为接包擅自迁移整个项目。
+- UI 安装审批包和兼容的 `@qfei-design/canvas-table`。新接入审批语义主题使用已核验的 CanvasTable `1.3.8`，宿主与审批列表复用同版依赖；现有项目按实际锁版验证。审批包仍声明 `^1.3.2` peer；旧版非主题接入至少需要 1.3.2 的无动画滚动校正，不能沿用 1.3.1，也不能因宽 peer 推断旧版支持语义主题。审批包 React peer 为 `^18.2.0 || ^19.0.0`，运行环境兼容性由 `make-app-runtime` 核对，不能为接包擅自迁移整个项目。
 - Service 如消费状态、禁编或撤回校验函数，也安装同一审批包版本，只加载根入口。依赖与锁文件可在干净环境重装；生产不依赖开发机路径、未发布 tgz、node_modules 修改或未随构建分发的补丁。
 - 应用入口一次导入 `@qfei-design/make-app-approval/styles.css`，表格样式沿用宿主 CanvasTable 接入。Ant Design/dayjs 是包的示例依赖，不要求宿主更换 UI 库。
 - 0.2.10 发布包携带 `examples/field-adapters`，包含人员缓存、数值原文校验和 `use-input-modality.ts`。这些是宿主源码适配示例，按 [字段适配回归](../../makeui/references/field-adapter-regressions.md) 复用已有控件与校验，不当作新的 npm 公开子路径导入。
@@ -36,13 +36,24 @@
 
 ## 页面接线
 
-独立路由挂载 `MyApprovalsPage`，必传 `scopeKey`、`provider`、`components`、`onOpenApproval`：
+在 App 内的「我的审批」列表路由挂载 `MyApprovalsPage`，必传 `scopeKey`、`provider`、`components`、`onOpenApproval`。
 
 - `scopeKey` 从环境、应用、租户/权限范围、当前用户派生，不含 token；上下文改变时同时销毁旧详情和候选状态。它用于隔离缓存，不是鉴权凭据。
 - `provider.loadPage(query, { signal })` 仅经统一 UI → Service 请求层取得当前用户任务，返回 `{ rows, total }`。稳定 provider 身份，透传 AbortSignal，忽略过期结果，不能吞掉错误返回空数组。
-- `onOpenApproval(row)` 先按 referenceType 分流；任务使用 `processInstanceId + taskId` 打开详情，缺任一标识时报合同错误；实例只要求 processInstanceId，按 [实例接线](initiated-instances.md) 打开只读详情。不拿 recordId 代替 taskId，不根据当前对象是否绑定流程阻断历史访问。
-- 动作成功后改变 `refreshKey`，重新查当前页签和已查询条件，按包的刷新机制保留有效滚动位置；仅关闭详情不刷新。动态主题改变用 `themeKey` 通知 Canvas 重读主题。
+- `onOpenApproval(row)` 把点击交给宿主。宿主按下方入口规则选择容器，再按 `referenceType` 选择详情内容。任务使用 `processInstanceId + taskId`，缺任一标识时报合同错误。实例只要求 `processInstanceId`，按 [实例接线](initiated-instances.md) 打开只读详情。不拿 recordId 代替 taskId，不根据当前对象是否绑定流程阻断历史访问。
+- 仅在站内详情办理成功后改变 `refreshKey`，按当前页签和已应用条件刷新列表，沿用包的机制保留有效滚动位置。仅关闭详情时保留原列表。动态主题改变用 `themeKey` 通知 Canvas 重读主题。
 - `pageSize` 默认 20，合法范围 1–200；包的 provider 页码从 1 开始。Canvas 内部页码转换、缓存、并发、取消和后续页失败重试由包负责，宿主不能再加 1。
+
+### 详情入口与宿主容器
+
+| 入口 | 打开方式 |
+| --- | --- |
+| App 内「我的审批」 | 点击行或卡片时，默认复用宿主抽屉、弹窗或页内详情，手机可用宿主站内全屏页。关闭或返回时恢复原页签、已应用条件和滚动位置。 |
+| 独立入口 | 飞书等外链直达，或用户明确要求独立打开时，使用 [BPM 独立页面合同](standalone-pages.md) 的 `/bpm/...` 容器。 |
+
+站内列表的默认 `onOpenApproval(row)` 不拼接或跳转 `/bpm/...`。仅当本次明确包含默认列表接线的调整、存量列表共用了独立地址且用户未明确要求独立打开时，才迁移该列表回调到宿主站内容器。保留已确认的独立打开方式和已对接的独立地址。
+
+两种入口可以共用详情组件、provider 和授权逻辑，办理成功按 [容器行为合同](task-detail.md#办理成功后的容器行为) 处理。
 
 ## 查询与行映射
 

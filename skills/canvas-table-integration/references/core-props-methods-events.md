@@ -108,7 +108,7 @@ Use for compact row-head actions that visually belong beside the sequence number
 - `width`: the reserved suffix width
 - `render({ group, cell, x, y, height, rowData, index })`: add shapes to the provided row-head group
 
-For every table, add an open-detail icon after the sequence number by default unless the user explicitly says the table does not need a detail entry. The normal row-head state shows the sequence number; row hover or keyboard focus reveals the icon; clicking the icon opens the row detail Drawer or the host project's established detail surface. Read `row-head-action-patterns.md`.
+For the default row-head detail icon, tooltip and matching keyboard entry, follow [Row-head action patterns](row-head-action-patterns.md).
 
 #### `emptyStateOptions`
 

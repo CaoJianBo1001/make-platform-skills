@@ -1,0 +1,21 @@
+/* The published component roots define local defaults. Project only colors on opted-in roots. */
+.make-app-group.makeui-group-theme {
+  --make-app-group-bg: var(--makeui-group-bg);
+  --make-app-group-border: var(--makeui-group-border);
+  --make-app-group-text: var(--makeui-group-text);
+  --make-app-group-muted: var(--makeui-group-muted);
+  --make-app-group-primary: var(--makeui-group-primary);
+  --make-app-group-primary-bg: var(--makeui-group-primary-bg);
+  --make-app-group-danger: var(--makeui-group-danger);
+}
+
+.make-app-actions.makeui-actions-theme {
+  --make-app-actions-bg: var(--makeui-actions-bg);
+  --make-app-actions-border: var(--makeui-actions-border);
+  --make-app-actions-divider: var(--makeui-actions-divider);
+  --make-app-actions-text: var(--makeui-actions-text);
+  --make-app-actions-muted: var(--makeui-actions-muted);
+  --make-app-actions-primary: var(--makeui-actions-primary);
+  --make-app-actions-primary-bg: var(--makeui-actions-primary-bg);
+  --make-app-actions-danger: var(--makeui-actions-danger);
+}

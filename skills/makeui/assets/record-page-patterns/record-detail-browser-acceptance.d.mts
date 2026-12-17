@@ -1,11 +1,18 @@
-import type { RecordDetailDesign, RecordDetailPresentationEvidence } from './record-surface-acceptance.mjs';
+import type { RecordDetailBounds, RecordDetailPlanInput, RecordDetailPresentationEvidence } from './record-surface-acceptance.mjs';
 
-/** 在实际点击打开后，检查普通 PC／平板详情的初始正文与稳定尺寸。 */
+export { readRecordIdentityText } from './record-surface-acceptance.mjs';
+
+/** 在实际点击打开后，验证正文与待验详情由同一个渲染容器承载。
+ * 等待容器、正文及可选局部验收节点的几何和渲染祖先稳定，再验标记、可见性与尺寸。
+ */
 export function assertOpenedRecordDetail(input: {
-  design: RecordDetailDesign;
+  design: RecordDetailPlanInput;
   presentation: 'desktop' | 'tablet';
   surface: Element;
   content: Element;
+  expectedBounds?: RecordDetailBounds;
+  /** 局部普通详情抽屉的独立定位层和实际关闭按钮。真实点击和弹层另由宿主执行。 */
+  localViewport?: { readonly container: HTMLElement; readonly closeButton: HTMLElement };
   timeoutMs?: number;
 }): Promise<RecordDetailPresentationEvidence>;
 

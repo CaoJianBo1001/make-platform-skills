@@ -23,7 +23,7 @@
 
 Desktop and tablet create, edit, and detail UIs use a right-side Drawer by default. An explicit surface choice for ordinary record detail in a [MakeDesign plan](component-usage.md#makedesign-branch) takes precedence over the default placement and width. Phone CRUD uses the package-backed full-screen task route from `mobile-defaults.md`; it is not a resized Drawer.
 
-新建／编辑默认 `60%`，全屏可扩至 `100%`，窄容器按原平台适配；详情选择不得把 `560px` 或 `960px` 套到新建/编辑。只有普通记录详情消费方案显式的 page／drawer／wide-drawer；缺省或 system 不构成改用固定宽度的授权。
+新建／编辑默认 `60%`，全屏可扩至 `100%`，窄容器按原平台适配。详情选择只控制普通记录详情。标准／大抽屉按方案比例适配承载区，详情缺省或 system 时使用平台默认容器。
 
 生成普通详情时按 [详情方案接线与验收](record-detail-acceptance.md) 将完整方案连接到真实容器，并核对实际面板；不能用官网预览或新建／编辑容器代替该项目的详情验收。
 

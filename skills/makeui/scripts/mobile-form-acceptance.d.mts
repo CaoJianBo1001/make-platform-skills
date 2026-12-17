@@ -47,7 +47,8 @@ export function assertMobileNativeValueSurface(input: {
 /** 冻结卡片表面背景及非颜色样式（含自身opacity/filter）；parts传标题／字段等部位。调用方独立列出全部授权actions，包括当前native disabled动作：均至少44px且可见，仅启用动作要求命中；不从正文URL猜业务动作。 */
 export function assertMobileCardBaseline(input: {
   card: Element; reference: Element; actions: readonly Element[];
-  parts?: readonly { element: Element; reference: Element }[];
+  /** 普通文字显式冻结计算 color 和实际文字填充色。品牌链接和状态标记按各自语义另验。 */
+  parts?: readonly { element: Element; reference: Element; freezeTextColor?: boolean }[];
 }): void;
 /** 比较列表背景及非颜色样式、所属页面背景和自身opacity/filter；效果均对照同状态独立参考，不检查任意祖先或页面完整布局。
  * 以至少两张卡片的真实相邻矩形核验间距；card门禁自身不证明列表间距。

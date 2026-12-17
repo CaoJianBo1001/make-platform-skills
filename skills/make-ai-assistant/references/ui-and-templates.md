@@ -12,6 +12,12 @@ makeui 负责 App 底部导航，AI 包负责入口是否存在。使用公开 `
 
 包内部容器查询、最宽、会话选择器、输入框、问题日期/时间控件、统一时间线、思考折叠及文件/原生弹窗状态归包所有。makeui 的业务表单日期适配不套入 Agent 题面，不能引入第二套日期 UI 或用宿主时区转换改写答案。宿主不写 `.make-ai-agent__*`、`.make-ai-assistant__*` 覆盖规则；包内视觉或行为问题附复现交给维护者。
 
+## MakeDesign 手机品牌色
+
+明确启用主题时，按[制品验收](package-integration.md#makedesign-手机主题制品验收)核对已安装版本的 `MakeAppAssistantEntry.theme`。新项目默认的 0.4.10 已核验该接口。手机从已导入方案映射 `primary`、可用的 `primaryHover` 和 `onPrimary`。按 [makeui 助手主题接线](../../makeui/assets/public-theme/README.md#排序与助手) 保留已有显式底色和宿主公开背景变量。既有主题只有主色时，保留基于该主色的末级底色。未配置既有底色和主色时使用包公开的 `background: "var(--make-ai-default-bg)"`。无方案时沿用原接线。
+
+在已打开的助手中切换 A／B 方案，检查按钮、入口强调和焦点跟随品牌色。对照无方案和切换前后的实际背景、表面、字号和布局，并确认当前会话继续使用同一个 client。
+
 ## 能力边界
 
 本流程覆盖文本、多轮历史、实时预览、队列/取消、追加、停止、等待用户问题、反馈、文件图片与下载。实际显隐取决于获权事实和输入能力。不要把通用 Artifact 模板或测试 transport 当成 Agent 服务端输出协议；新格式须先有公开契约。

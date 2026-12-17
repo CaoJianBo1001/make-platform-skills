@@ -10,9 +10,9 @@ const scripts = path.dirname(fileURLToPath(import.meta.url));
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-fixture-'));
 const hashes = {
   'openapi.json':
-    'a3c77518616e6508877f06baeb815622df08f893981e261c637158aee6798303',
+    '17b6c5522d4db8da5a88ab2216fe18076b97c06ef32a2ecf2fb8167ea20ef963',
   'data.openapi.json':
-    '7372ee21a1bde993d73fa43e8374b87dd96d406847a77d0806b1ad21df8915b0',
+    'a2bb4c703d71715dd7894ac96291f66f4df8a17ea1595a6de01a052a29189271',
   'events.schema.json':
     '47b44cdab77abdd1545c443edd0e0cbf116736060c8e7afce089d9bd3ee53959',
 };
@@ -29,7 +29,7 @@ try {
   const first = run();
   assert.equal(first.status, 0, first.stderr);
   const source = JSON.parse(fs.readFileSync(path.join(output, 'source.json')));
-  assert.equal(source.sourceCommit, '1238c719e70ed80fd26976aedbc174bdff7998b4');
+  assert.equal(source.sourceCommit, 'af43382e79f68efac0570ed343284c570b504118');
   assert.deepEqual(source.sha256, hashes);
   for (const [file, hash] of Object.entries(hashes)) {
     assert.equal(
@@ -45,6 +45,31 @@ try {
       JSON.parse(fs.readFileSync(path.join(output, file))),
     ])
   );
+  const operations = JSON.parse(
+    fs.readFileSync(path.join(scripts, '../references/service-operations.json')),
+  );
+  assert.equal(operations.sourceCommit, source.sourceCommit);
+  const dataPaths = Object.entries(documents['data.openapi.json'].paths);
+  const dataPost = Object.fromEntries(dataPaths.flatMap(([resource, handlers]) => {
+    if (!handlers.post) return [];
+    const actions = Object.keys(handlers.post['x-make-targets'])
+      .map((target) => target.replace(/^MakeService\./u, ''));
+    return [[resource, actions.sort()]];
+  }));
+  const appPost = Object.fromEntries(
+    Object.entries(operations.post).map(([resource, actions]) => [resource, actions.sort()]),
+  );
+  const agentReadActions = ['GetResource', 'ListResources'];
+  const agentTargets = documents['openapi.json'].paths['/agent'].post['x-make-targets'];
+  for (const action of agentReadActions)
+    assert.ok(Object.hasOwn(agentTargets, 'MakeService.' + action));
+  assert.deepEqual(appPost, { ...dataPost, '/agent': agentReadActions });
+  assert.deepEqual(operations.get.sort(), dataPaths
+    .filter(([, handlers]) => handlers.get)
+    .map(([resource]) => resource)
+    .sort());
+  const operationCount = Object.values(appPost).flat().length + operations.get.length;
+  assert.equal(operationCount, 25, 'App allowlist must exclude control-plane routes');
   let references = 0;
   const verifyReferences = (node, file) => {
     if (!node || typeof node !== 'object') return;

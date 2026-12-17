@@ -8,7 +8,9 @@ header linkage.
 - Package and public controller choice
 - Draft lifecycle and visible states
 - Package-owned drag acceptance
-- Layout, styles, and CanvasTable header linkage
+- Layout and styles
+- MakeDesign panel theme
+- CanvasTable header linkage
 
 ## Package choice
 
@@ -121,6 +123,37 @@ Make host or this consumer Skill.
 Import package `styles.css` once. The package owns panel layout and internal styles;
 the host owns outer Popover placement, padding, arrow, portal, z-index, and active
 trigger styling. Scope any necessary outer override to this overlay only.
+
+## MakeDesign panel theme
+
+For a desktop/tablet sort panel that follows the imported plan, use the optional
+`theme?: RecordSortTheme` prop on either public panel:
+
+- `RecordSortPanel` from `@qfei-design/make-app-sort/react`
+- `AntdRecordSortPanel` from `@qfei-design/make-app-sort/adapters/antd`
+
+The React entry point also exports the `RecordSortTheme` type. This API is
+verified in the published `@qfei-design/make-app-sort@0.1.2`. Check the resolved
+artifact before using it on another version. Without an imported plan, keep the
+host's existing explicit `theme` if configured. Omit the prop when the host has
+no explicit theme so the package defaults apply. Keep existing compatible
+dependency locks unless the project needs the theme API or requests an upgrade.
+The published 0.1.2 declarations were verified with TypeScript Bundler
+resolution. NodeNext can fail to resolve the package's extensionless declaration
+re-exports. Check types against the existing workspace configuration before adoption.
+
+Use the host's resolved [public component theme](../../makeui/references/public-component-theme.md).
+The package applies the same theme to the panel and its actual drag overlay even
+when the overlay is portalled to `document.body`. Pass resolved values or CSS
+variables visible from both mount points, including a custom portal if used.
+Keep the outer Popover and host adapter controls on the host's public theme APIs.
+
+In a browser, check the actual panel and the active drag overlay under light,
+dark, and no-plan configurations. In no-plan mode, check the existing host
+theme and the package default when the host has no explicit theme. Change the
+plan while the panel is open and verify that the draft survives and dragging
+still works. Confirm zero Preset writes and record requests during the theme
+change. Use the established confirmation and query lifecycle when applying the sort.
 
 ## CanvasTable header linkage
 

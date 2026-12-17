@@ -22,6 +22,31 @@ export type LegacyCanvasThemeStyle=Pick<CanvasPublicThemeStyle,'primaryColor'|'r
 export type ApprovalRole=Exclude<PublicThemeRole,'pageTitle'>;
 export interface ApprovalPublicTheme {colors:PublicThemeTokens['colors'];typography:{fontFamily:string;headingFontFamily:string;roles:Record<ApprovalRole,number>;lineHeight:number;weights:{body:number;heading:number};tracking:{body:number;heading:number}};density:PublicThemeTokens['density'];spacing:PublicThemeTokens['spacing'];radius:PublicThemeTokens['radius'];border:PublicThemeTokens['border'];shadow:PublicThemeTokens['shadow']}
 export interface ApprovalMobileBrandTheme {colors:Pick<PublicThemeTokens['colors'],'primary'|'onPrimary'|'primarySoft'|'link'|'focusRing'>}
+/** Public fields consumed by the desktop sort panel and drag preview. */
+export interface SortPublicTheme {
+ background:string;border:string;text:string;muted:string;primary:string;primaryBackground:string;danger:string;
+ dragHandle:string;dragHandleActive:string;focusRing:string;fieldPreviewBorder:string;dragOverlayShadow:string;error:string;
+}
+type RecordToolColor = 'bg'|'border'|'text'|'muted'|'primary'|'primary-bg'|'danger';
+export interface GroupPublicTheme {
+ className:'makeui-group-theme';
+ style:Record<`--makeui-group-${RecordToolColor}`,string>;
+}
+export interface ActionsPublicTheme {
+ className:'makeui-actions-theme';
+ style:Record<`--makeui-actions-${RecordToolColor|'divider'}`,string>;
+}
+export interface AssistantMobileBrandTheme {
+ primary:string;onPrimary:string;primaryHover?:string;background:string;
+}
+export interface AssistantPublicTheme extends AssistantMobileBrandTheme {
+ surface:string;surfaceStrong:string;text:string;textSecondary:string;border:string;overlay:string;onOverlay:string;
+}
+export interface AssistantThemeOptions {
+ presentation?:'desktop'|'mobile';primaryHover?:string;
+ /** Existing theme inputs used to preserve the mobile panel's effective background. */
+ existingMobileTheme?:{primary?:string;background?:string};
+}
 export type ThemeLogger=(phase:'entry'|'success'|'failure',context:Readonly<Record<string,unknown>>)=>void;
 export interface ControlledPublicThemePorts {
  canvas?:{contract?:string;instance:{updateProps:(patch:{style:CanvasPublicThemeStyle|LegacyCanvasThemeStyle})=>void}};

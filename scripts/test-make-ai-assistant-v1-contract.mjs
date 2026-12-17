@@ -27,7 +27,10 @@ const post = {
   '/session/request': ['GetResource'],
   '/content': ['CreateResource'],
 };
-assert.equal(ops.sourceCommit, '1238c719e70ed80fd26976aedbc174bdff7998b4');
+const fixtureSource = JSON.parse(
+  read('skills/make-ai-assistant/scripts/fixtures/agent-v1/source.json'),
+);
+assert.equal(ops.sourceCommit, fixtureSource.sourceCommit);
 assert.deepEqual(ops.post, post);
 assert.deepEqual(ops.get, ['/session/stream', '/content']);
 assert.equal(Object.values(ops.post).flat().length + ops.get.length, 25);
