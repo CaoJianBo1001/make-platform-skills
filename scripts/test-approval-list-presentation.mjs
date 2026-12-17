@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { assertApprovalListPresentation } from '../skills/make-app-approval/scripts/verify-list-presentation.mjs';
 
 // 几何故障注入只验证工具的判定；真实布局由宿主浏览器传入实际 DOM。
@@ -285,3 +288,126 @@ for (const target of ['searchInput', 'searchButton']) {
     }
   });
 }
+
+const guide = readFileSync(new URL('../skills/make-app-approval/references/list-presentation.md', import.meta.url), 'utf8');
+
+test('标准间距说明在首次接线处区分 PC 与手机，手机只修正偏移的 Tabs', () => {
+  const contract = guide.split('正式合同如下：')[1].split('createMobileApprovalComponents')[0];
+  assert.match(contract, /PC／平板.*12px.*Tabs.*不再叠加/);
+  assert.match(contract, /手机.*Tabs.*公开.*16px.*mobile\.md/);
+});
+
+for (const tab of ['pending', 'approved', 'initiated']) {
+  test(`手机 ${tab} 页签拒绝贴边、桌面间距和双份间距`, () => {
+    const value = tab === 'initiated' ? initiated() : { ...mobile(), tab };
+    assert.doesNotThrow(() => assertApprovalListPresentation(value));
+    for (const padding of ['0px', '12px', '32px']) {
+      value.tabs.style.paddingLeft = padding;
+      assert.throws(() => assertApprovalListPresentation(value), /页签.*16px/);
+    }
+  });
+}
+
+const phoneExample = guide.split('### 手机筛选接线示例')[1]?.split('```js\n')[1]?.split('```')[0];
+
+test('手机筛选示例将三个公开移动控件接到审批工厂，保留宿主依赖', async () => {
+  assert.ok(phoneExample, '缺少手机筛选接线示例');
+  const moduleURL = source => 'data:text/javascript,' + encodeURIComponent(source);
+  const modules = {
+    'make-app-approval/mobile': 'export const createMobileApprovalComponents = options => options;',
+    'make-app-mobile/primitives': 'export const MobileFilterTrigger = "trigger";',
+    'make-app-mobile/pickers': 'export const MobileDateRangeField = "date", MobileSearchPickerSheet = "picker";',
+  };
+  const source = phoneExample.replace(/'@qfei-design\/([^']+)'/g, (_, name) => {
+    assert.ok(Object.hasOwn(modules, name), name);
+    return JSON.stringify(moduleURL(modules[name]));
+  });
+  const { makePhoneComponents } = await import(moduleURL(source));
+  const host = { Tabs: () => {}, Button: () => {}, loadApplicants: async () => [], logger: () => {} };
+  assert.deepEqual(makePhoneComponents(host), {
+    ...host, mobile: { FilterTrigger: 'trigger', DateRangeField: 'date', SearchPickerSheet: 'picker' },
+  });
+  assert.equal(makePhoneComponents({ Tabs: host.Tabs, Button: host.Button }).loadApplicants, undefined);
+});
+
+test('审批验收明确日期与姓名回显、清空和已发起页签的适用范围', () => {
+  assert.match(guide, /起止日期.*清空.*请选择申请时间/);
+  assert.match(guide, /姓名.*清空.*全部申请人.*已发起/);
+  assert.match(guide, /上、下边缘.*仅.*Sheet/);
+});
+
+const [dependencyArg, ...extraArgs] = process.argv.slice(2);
+const browserDependencies = dependencyArg?.match(/^--dependencies=(.+)$/)?.[1];
+if (extraArgs.length || (dependencyArg !== undefined && !browserDependencies)) {
+  throw new Error('Use no arguments or --dependencies=<node_modules>');
+}
+if (browserDependencies) test('正式审批与移动包实点筛选上下边缘，取消不提交，选择和清空各回调一次', async t => {
+  const require = createRequire(resolve(browserDependencies, 'fixture.cjs'));
+  const bundle = await require('esbuild').build({
+    stdin: { loader: 'jsx', resolveDir: resolve(browserDependencies), contents: phoneExample + `
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      const { DateRangePicker, Select } = makePhoneComponents({ Tabs: () => null, Button: () => null });
+      window.changes = [];
+      function Filters() {
+        const [dates, setDates] = useState(['', '']);
+        const [person, setPerson] = useState('');
+        return <>
+          <DateRangePicker ariaLabel="申请时间" value={dates}
+            onChange={value => { window.changes.push(value); setDates(value); }} />
+          <Select ariaLabel="申请人" value={person} options={[{ value: '7', label: '测试申请人' }]}
+            onChange={value => { window.changes.push(value); setPerson(value); }} />
+        </>;
+      }
+      createRoot(document.querySelector('main')).render(<Filters />);
+    ` },
+    jsx: 'automatic', bundle: true, write: false, define: { 'process.env.NODE_ENV': '"production"' },
+  });
+  const browser = await require('playwright').chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(4000);
+  await page.clock.setFixedTime(new Date('2026-12-15T12:00:00Z'));
+  await page.setContent('<main style="display:flex;gap:12px;margin:50px 10px"></main>');
+  for (const pkg of ['mobile', 'approval']) {
+    await page.addStyleTag({ path: require.resolve('@qfei-design/make-app-' + pkg + '/styles.css') });
+  }
+  await page.addScriptTag({ content: bundle.outputFiles[0].text });
+  const triggers = page.locator('main').getByRole('button');
+  const date = triggers.first(), person = triggers.last();
+  const dialog = page.getByRole('dialog');
+  const button = name => dialog.getByRole('button', { name, exact: true });
+  const labels = () => triggers.allTextContents();
+  const defaults = ['请选择申请时间', '全部申请人'];
+  await date.waitFor();
+  assert.deepEqual(await labels(), defaults);
+  for (const [trigger, name] of [[date, '选择申请时间'], [person, '选择申请人']]) {
+    const box = await trigger.boundingBox();
+    assert.ok(box.height >= 44);
+    for (const y of [box.y + 1, box.y + box.height - 1]) {
+      await page.mouse.click(box.x + box.width / 2, y);
+      await page.getByRole('dialog', { name, exact: true }).waitFor();
+      assert.equal(await dialog.count(), 1);
+      await page.getByRole('button', { name: '关闭弹层' }).click({ position: { x: 5, y: 5 } });
+      await dialog.waitFor({ state: 'hidden' });
+    }
+  }
+  assert.deepEqual(await page.evaluate(() => window.changes), []);
+  await date.click();
+  await button('2026年12月1日').click();
+  await button('2026年12月2日').click();
+  await button('确定').click();
+  await person.click();
+  await button('测试申请人').click();
+  assert.equal(await date.innerText(), '2026-12-01 至 2026-12-02');
+  assert.equal(await person.innerText(), '测试申请人');
+  await date.click();
+  await button('清除').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await labels(), [defaults[0], '测试申请人']);
+  await person.click();
+  await button('清除').click();
+  await dialog.waitFor({ state: 'hidden' });
+  assert.deepEqual(await labels(), defaults);
+  assert.deepEqual(await page.evaluate(() => window.changes), [['2026-12-01', '2026-12-02'], '7', ['', ''], '']);
+});

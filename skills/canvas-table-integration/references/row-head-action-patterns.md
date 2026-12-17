@@ -256,6 +256,8 @@ Keep the canvas icon hidden or visually quiet until row hover where the installe
 - Open the detail Drawer or the host project's established detail surface from the icon click.
 - Keep hover styling subtle and cheap; every row may create this shape.
 
+For a linked summary, a plain read-only cell can update the host's current record ID without opening detail or changing batch selection. See [makeui's linked-summary example](../../makeui/references/record-detail-acceptance.md#列表与联动摘要) for the interaction test.
+
 ## 5. Pitfalls
 
 Avoid:

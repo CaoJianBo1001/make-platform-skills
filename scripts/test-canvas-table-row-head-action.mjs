@@ -348,3 +348,8 @@ test('the same chooser clears selection on query changes without a keyed remount
   assert.match(hostExample, /<ScopedRecordDetailAccess\s+recordScopeKey=\{recordScopeKey\}/);
   assert.match(hostExample, /<ScopedRecordDetailAccess[\s\S]*<CanvasTable/);
 });
+
+test('a linked summary keeps ordinary cell activation separate from detail and batch actions', () => {
+  assert.match(guide, /linked summary.*read-only cell.*record ID.*without opening/i);
+  assert.match(guide, /record-detail-acceptance\.md#列表与联动摘要/);
+});
