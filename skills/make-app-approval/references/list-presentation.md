@@ -10,7 +10,8 @@
 
 新接入或本次列表改造显式使用 `spacing="standard"`；包的默认 `spacing="host"` 保留原宿主间距行为，不会仅因升级版本就自动切换。依赖门禁按实际交付端区分：仅交付 PC（用户已明确不支持手机）时，核验审批包与兼容的 Canvas peer，不要求安装或核验移动包。默认新 App 的双端交付仍遵循 makeui，本段不改变该默认。正式合同如下：
 
-- `MyApprovalsPage spacing="standard"`：标准模式的左右 12px 由包的列表 section 持有，活动面板持有上下 12px；组合后形成下表的有效四边留白。宿主标准 Tabs 不再叠加左右 padding。`host` 默认仍由宿主处理，避免给既有应用重复留白。
+- `MyApprovalsPage spacing="standard"`：仅 PC／平板由包的列表 section 提供左右 12px，活动面板提供上下 12px，宿主 Tabs 不再叠加左右 padding。
+- 手机标准模式下，宿主 Tabs 通过公开布局参数与筛选区、卡片对齐，相对列表根容器左右各 16px。只有页签贴边时只调页签，已有足够留白时不再加，避免给整页重复加边距。见[手机列表与筛选](mobile.md#列表与筛选)。
 - 审批包公开 `/mobile` 入口的 `createMobileApprovalComponents({ Tabs, Button, mobile, loadApplicants?, logger? })` 返回 `ApprovalUIComponents`：`mobile` 接收移动包公开 `MobileFilterTrigger`、`MobileDateRangeField`、`MobileSearchPickerSheet` 对应的 `FilterTrigger`、`DateRangeField`、`SearchPickerSheet`。工厂提供原生小号搜索输入、日期／人员入口和候选生命周期；标准列表模式自己渲染透明无边框的搜索提交按钮，与输入共用搜索表面，不让宿主 Button 的默认边框进入搜索入口。宿主保留原 users I/O、Tabs 和 Button。
 - 移动包 `/primitives` 的 `MobileFilterTrigger`，以及 `/pickers` 中 `MobileDateRangeField variant="filter"`；普通表单默认仍为 `variant="field"`。审批工厂消费该筛选变体，不改普通字段默认外观。
 
@@ -53,6 +54,28 @@ PC／平板以审批列表根容器为测量边界，采用既有包的 12px 内
 
 公共包提供的列表骨架、空态和专用筛选外观应由包及公开适配层复用；宿主保留真实人员候选、Service provider、响应式模式和导航。普通表单字段外观与筛选入口用途不同，不直接把表单的整行 label/value 触发器作为紧凑筛选入口。新公共适配 API 的名称、导入路径及参数须在实际产物核验后登记，不从此页推断存在某个尚未发布的导出。
 
+### 手机筛选接线示例
+
+在宿主现有的手机适配层组装一次，依赖或身份范围变化时才重建。将返回值交给手机端 `MyApprovalsPage` 的 `components`，桌面继续用原适配。沿用上文的申请人来源与诊断约束。
+
+```js
+import { createMobileApprovalComponents } from '@qfei-design/make-app-approval/mobile';
+import { MobileFilterTrigger } from '@qfei-design/make-app-mobile/primitives';
+import { MobileDateRangeField, MobileSearchPickerSheet } from '@qfei-design/make-app-mobile/pickers';
+
+/** @param {Omit<import("@qfei-design/make-app-approval/mobile").CreateMobileApprovalComponentsOptions, "mobile">} host */
+export function makePhoneComponents(host) {
+  return createMobileApprovalComponents({
+    ...host,
+    mobile: {
+      FilterTrigger: MobileFilterTrigger,
+      DateRangeField: MobileDateRangeField,
+      SearchPickerSheet: MobileSearchPickerSheet,
+    },
+  });
+}
+```
+
 ## 真实页面验收
 
 在宿主已有浏览器测试中导入随 Skill 分发的 `scripts/verify-list-presentation.mjs`，调用 `assertApprovalListPresentation`。它是验收工具接口，**不是审批 npm API**；必传当前真实页签 `tab: "pending" | "approved" | "initiated"`，不能从缺少控件猜测页签或为验收补造控件。使用测试 ref、宿主公开插槽或当前包明确公开的 DOM 标识取得实际元素，不查询包私有 class。传入引用：
@@ -74,6 +97,6 @@ PC／平板以审批列表根容器为测量边界，采用既有包的 12px 内
 
 所有页签的日期胶囊，以及任务页的申请人胶囊，按四个角各自的水平／垂直圆角和实际视觉尺寸判断；兼容 CSS 对超大圆角的物理收敛，不能用 `borderRadius` 简写的首值代表四角。仅一个角圆润、其他角为直角不符合统一胶囊要求。当前工具支持计算后的 px／百分比圆角值；若浏览器仍返回无法解释的函数值，核查应失败并单列验证，不能按通过处理。
 
-`wrappedTriggers: true` 仅用于已验证的长内容换行样例；默认短文案仍须通过 28px 视觉检查。成功空态、非空数据、三个页签往返、窄／宽桌面以及 320／390／767px 手机分别覆盖；每次传入当前 `tab` 及当前页签实际存在的引用，不复用已卸载面板。入口点击应在中心和边缘打开正确底部 Sheet；取消不查询，完整日期／申请人确认只发一次查询，清空恢复完整候选与筛选，搜索图标／回车语义一致。已发起只验证日期选择及其原有实例查询，不添加任务专属条件。记录实际包版本、浏览器尺寸、几何检查与交互结果；真实后端、iOS／飞书和 Android 验收分别报告。
+`wrappedTriggers: true` 仅用于已验证的长内容换行样例；默认短文案仍须通过 28px 视觉检查。成功空态、非空数据、三个页签往返、窄／宽桌面以及 320／390／767px 手机分别覆盖；每次传入当前 `tab` 及当前页签实际存在的引用，不复用已卸载面板。分别实点按钮中心和上、下边缘，每次仅打开目标 Sheet，取消后再测下一点。取消不查询，完整日期／申请人确认只发一次查询，清空恢复完整候选与筛选，搜索图标／回车语义一致。三个页签均核对起止日期完整可读，清空恢复「请选择申请时间」。待处理和已完成核对姓名回显，清空恢复「全部申请人」；已发起只验证日期选择及其原有实例查询，不添加任务专属条件。记录实际包版本、浏览器尺寸、几何检查与交互结果；真实后端、iOS／飞书和 Android 验收分别报告。
 
-仓库 `scripts/test-approval-list-presentation.mjs` 用几何故障注入验证工具：合法已发起只传日期引用可通过、任务页缺少搜索／申请人会失败、已发起传入任务专属引用会失败；覆盖 PC 边框与 padding 的有效留白、透明背景色与独立背景图、非对称边框、单角圆润、额外包装层缩进及原有贴边、重复筛选间距、画布缺失、表格外空态和不足点击区域，保留合法包装层分担留白及长日期／短姓名不同高度居中正例。CI 自动运行这些脚本，但它不渲染宿主，不能写成任意新 App 已符合本合同。
+仓库 `scripts/test-approval-list-presentation.mjs` 用几何故障注入验证工具：合法已发起只传日期引用可通过、任务页缺少搜索／申请人会失败、已发起传入任务专属引用会失败；覆盖 PC 边框与 padding 的有效留白、透明背景色与独立背景图、非对称边框、单角圆润、额外包装层缩进及原有贴边、重复筛选间距、画布缺失、表格外空态和不足点击区域，保留合法包装层分担留白及长日期／短姓名不同高度居中正例。CI 另用 Chromium 和正式审批、移动包运行上面的手机筛选示例，实点上下边缘并检查取消、选择、清空后的回调与文案。示例未连接宿主和真实查询，不能写成任意新 App 已符合本合同。仍须在生成的 App 验收各页签。

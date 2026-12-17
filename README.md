@@ -64,9 +64,9 @@ Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用
 
 | Skill | 当前源码版本 |
 | --- | --- |
-| makeui | `0.4.128` |
+| makeui | `0.4.129` |
 | makedsl | `0.2.18` |
-| canvas-table-integration | `0.1.33` |
+| canvas-table-integration | `0.1.34` |
 
 先核对当前通道、角色及安装范围。配套三份应来自同一仓库和通道。修复尚未发布到目标通道时，升级命令不能获取该版本。
 

@@ -463,3 +463,75 @@ test('copied patterns typecheck and exercise real React, AntD and published mobi
     fs.rmSync(temporary, { recursive: true, force: true });
   }
 });
+
+const guidance = name => fs.readFileSync(path.join(skillRoot, 'references', name + '.md'), 'utf8');
+const patterns = guidance('record-page-patterns');
+
+test('普通编辑退出覆盖宿主按钮和同应用历史导航，保留或放弃均不能误写', () => {
+  const route = guidance('page-route-layout').split('## 手机任务路由生命周期')[0];
+  assert.match(route, /桌面.*平板.*关闭.*取消.*页面返回.*浏览器后退/);
+  assert.match(route, /继续编辑.*原地址.*记录.*输入.*不提交/);
+  assert.match(route, /放弃修改.*原导航.*一次/);
+  assert.match(route, /保存中.*退出.*失败.*保留/);
+  assert.match(patterns, /page-route-layout\.md#普通编辑退出保护/);
+  assert.match(patterns, /浏览器后退.*继续编辑.*放弃修改.*未修改.*改回原值.*零写入/);
+});
+
+test('联动摘要验收区分同名记录、刷新和直达，不能用结果首行冒充原记录', () => {
+  const detail = guidance('record-detail-acceptance').split('### 列表与联动摘要')[1]?.split('\n### ')[0] ?? '';
+  assert.match(detail, /仅.*联动摘要.*不.*新增/);
+  assert.match(detail, /路由.*记录 ID/);
+  assert.match(detail, /同名.*编号.*金额/);
+  assert.match(detail, /直接关闭.*刷新.*详情链接/);
+  assert.match(detail, /选中行.*摘要.*重新打开.*编号.*金额/);
+  assert.match(detail, /删除.*无权.*筛选.*清空.*首行/);
+  assert.match(patterns, /record-detail-acceptance\.md#列表与联动摘要/);
+});
+
+test('生成项目须对照独立手机基线验证普通文字，并另验品牌色', () => {
+  assert.match(patterns, /无方案.*浅色.*深色.*白卡/);
+  assert.match(patterns, /标题.*金额.*freezeTextColor: true/);
+  assert.match(patterns, /品牌.*assertThemeColorsMatch/);
+});
+
+test('双栏示例分别验单击摘要、行首、键盘和摘要入口，保留表格原有交互', () => {
+  const section = guidance('record-detail-acceptance').split('### 列表与联动摘要')[1]?.split('\n### ')[0] ?? '';
+  assert.match(section, /单击.*只读.*摘要.*不打开/);
+  assert.match(section, /行首.*键盘.*摘要.*同一.*ID/);
+  assert.match(section, /勾选.*编辑.*手机/);
+});
+
+test('手机普通编辑在保存未决时覆盖重复点击、真实返回、失败重试及同一记录回读', () => {
+  const row = patterns.split('\n').find(line => line.startsWith('| 手机慢速保存')) ?? '';
+  assert.match(row, /延迟.*两次.*浏览器后退.*仍在.*一次/);
+  assert.match(row, /失败.*输入.*重试.*列表.*摘要.*详情/);
+});
+
+test('手机普通新建和编辑各自验收成功后的列表状态和历史栈', () => {
+  const row = patterns.split('\n').find(line => line.startsWith('| 手机保存返回')) ?? '';
+  assert.match(row, /新建.*编辑.*分别.*搜索.*筛选.*滚动.*后退.*表单/);
+  assert.match(row, /page-route-layout\.md#手机任务路由生命周期/);
+});
+
+test('手机保存示例拦截重复写入、错误返回和旧值，允许失败后一次重试', async () => {
+  const code = patterns.split('### 手机保存结果断言')[1]?.split('```js\n')[1]?.split('```')[0];
+  assert.ok(code, '缺少手机保存结果断言');
+  const { checkPhoneSave } = await import('data:text/javascript,' + encodeURIComponent(code));
+  const list = { query: '合同', filters: ['执行中'], loaded: 2, scrollTop: 365 };
+  const target = { id: 'B', amount: '9200.50' };
+  const success = {
+    formUrl: '/edit/B', pendingUrl: '/edit/B', pendingWrites: 1, writes: 1,
+    listUrl: '/records', savedUrl: '/records', backUrl: '/records', before: list, after: { ...list },
+    expected: target, readback: target, row: target, detail: target,
+  };
+  checkPhoneSave(success);
+  checkPhoneSave({ ...success, formUrl: '/new', pendingUrl: '/new' });
+  checkPhoneSave({ ...success, writes: 2, failedDraft: success.expected.amount, summary: target });
+  for (const diff of [
+    { before: {}, after: {} }, { before: list, after: list }, { backUrl: '/edit/B' },
+    { pendingUrl: '/records' }, { pendingWrites: 2 }, { writes: 2 }, { failedDraft: '', writes: 2 },
+    { savedUrl: '/detail/B' }, { after: { ...list, scrollTop: 0 } },
+    { row: { ...target, amount: '8800.00' } }, { summary: { ...target, id: 'A' } },
+    { readback: undefined }, { detail: { ...target, id: 'A' } },
+  ]) assert.throws(() => checkPhoneSave({ ...success, ...diff }), assert.AssertionError);
+});

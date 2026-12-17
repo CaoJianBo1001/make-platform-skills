@@ -9,6 +9,21 @@
 - **布局与状态。** 覆盖项目的宽桌面和窄内容容器。在双栏、抽屉或工作台中，定位独立于页面根的实际承载区，按其可见边界验收。数据区按设计在自身区域滚动，并用实际滚动确认入口仍可达。仅在设计明确允许文档横向滚动时启用文档级例外。等待长内容、空结果和加载态稳定后再量测。
 - **操作与复核。** 先确认实际命中，再实点并等待本次操作的结果就绪，然后校验目标记录身份或业务状态变化。需要先滚动打开的操作按实际路径验收。嵌入场景从宿主测试驱动点击，使用浏览器驱动换算坐标或定位 iframe 内真实控件。保留截图和计算样式作视觉复核，记录密度、层级、意外留白等判断。
 
+### 同一区域的方案间距对照
+
+在两份固定方案中选择同一区域、相邻且上下排列的区块，如搜索区与概览。分别从 `designPlan.layout.framework.regions` 按区域 ID 读取 `spacing`，按已确认的基座映射独立配置期望间距。先确认两组期望不同，再对每份方案各测两种窗口高度。区域缺失、间距未指定或改为左右排列时另选有效样例，不把两份相同默认值记作对照通过。不要从被测页面的 CSS 反推期望。
+
+```js
+export async function checkRegionGap(upper, lower, expected) {
+  const [a, b] = await Promise.all([upper.boundingBox(), lower.boundingBox()]);
+  if (!a?.height || !b?.height || !a.width || !b.width || !Number.isFinite(expected) || expected < 0) throw new Error('缺少区块或方案间距');
+  const actual = b.y - (a.y + a.height);
+  if (Math.abs(actual - expected) > 1) throw new Error(`区块间距应为 ${expected}px，实测 ${actual}px`);
+}
+```
+
+在每次布局稳定、两条测量边都可见后，传入真实区块外框的 Playwright Locator 和该方案的期望 CSS 像素值。故意把紧凑版固定为普通版间距，检查必须失败。
+
 ## 接到宿主浏览器测试
 
 按 [配套文件清单](#验收模块配套升级) 将共享 DOM 工具和代表页验收复制到宿主同一个测试目录。让现有测试服务器在测试环境提供模块。模块读取实际 DOM，无组件库或浏览器测试框架依赖。沿用宿主测试入口、真实组件和授权条件。服务尚未接通时，可在隔离测试环境使用既有的服务边界替身。

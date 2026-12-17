@@ -466,6 +466,97 @@ if (serve) {
       assert.equal(results[1].error, null);
     });
 
+    // Exercise the exact host examples, including failure paths, without patching the shared fixture.
+    async function example(guide, name) {
+      const text = await readFile(new URL('references/' + guide + '.md', skill), 'utf8');
+      const source = [...text.matchAll(/```js\n([\s\S]*?)```/g)].find(([, body]) => body.includes('export async function ' + name + '('))?.[1];
+      assert.ok(source, name);
+      return (await import('data:text/javascript,' + encodeURIComponent(source)))[name];
+    }
+
+    await context.test('region spacing comes from each selected case, not the applied CSS', async () => {
+      const check = await example('representative-page-acceptance', 'checkRegionGap');
+      const view = await browser.newPage();
+      try {
+        for (const height of [720, 900]) {
+          await view.setViewportSize({ width: 1280, height });
+          for (const gap of [16, 6]) {
+            await view.setContent('<main style="display:grid;gap:' + gap + 'px"><div>搜索</div><section>概览</section></main>');
+            const pair = [view.locator('div'), view.locator('section')];
+            await check(...pair, gap);
+            await assert.rejects(check(...pair, gap === 6 ? 16 : 6), /间距/);
+            await assert.rejects(check(...pair, undefined), /间距/);
+          }
+        }
+      } finally { await view.close(); }
+    });
+
+    await context.test('page title checks actual pixels independently of pointer hit testing', async () => {
+      const check = await example('record-detail-acceptance', 'checkPageTitle');
+      const view = await browser.newPage();
+      try {
+        for (const width of [1280, 1650]) {
+          await view.setViewportSize({ width, height: 760 });
+          await view.setContent('<h1 style="display:inline-block;margin:0;font:32px monospace">ABC-12345 Contract Overview</h1>');
+          const title = view.locator('h1');
+          const clean = await view.screenshot({ clip: await title.boundingBox() });
+          await check(title, clean);
+          await assert.rejects(check(title), /基准/);
+          await view.evaluate(() => document.body.append(document.createElement('input')));
+          const cover = style => view.locator('input').evaluate((node, css) => {
+            node.style.cssText = 'position:fixed;top:0;height:64px;background:white;' + css;
+          }, style);
+          for (const style of ['left:0;width:48px', 'left:60px;width:68px', 'left:0;width:600px;pointer-events:none']) {
+            await cover(style);
+            await assert.rejects(check(title, clean), /遮挡/);
+          }
+          await cover('left:0;width:600px;opacity:0');
+          await check(title, clean);
+          await title.evaluate(node => { node.style.transform = 'translateY(-24px)'; });
+          await assert.rejects(check(title, clean), /出屏/);
+        }
+      } finally { await view.close(); }
+    });
+
+    await context.test('mobile ordinary text rejects inherited white and transparent fills even with unchanged color', async () => {
+      const view = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      try {
+        await view.setContent('<style>article{background:white;color:#15171a}</style><article><h3>QA-002</h3></article><article><h3>QA-002</h3></article>');
+        const source = await readFile(new URL('scripts/mobile-form-acceptance.mjs', skill), 'utf8');
+        const results = await view.evaluate(async code => {
+          const { assertMobileCardBaseline } = await import('data:text/javascript,' + encodeURIComponent(code));
+          const [card, reference] = document.querySelectorAll('article');
+          const element = card.firstElementChild;
+          function check(inherited, direct, freezeTextColor = true) {
+            card.style.webkitTextFillColor = inherited;
+            element.style.webkitTextFillColor = direct;
+            const parts = [{ element, reference: reference.firstElementChild, freezeTextColor }];
+            try { assertMobileCardBaseline({ card, reference, actions: [], parts }); }
+            catch (error) { return error.message; }
+            return 'ok';
+          }
+          return [check('', 'currentColor'), check('', '#15171a'), check('', 'blue', false),
+            check('white', ''), check('', 'transparent')];
+        }, source);
+        assert.deepEqual(results.slice(0, 3), ['ok', 'ok', 'ok']);
+        for (const result of results.slice(3)) assert.match(result, /填充色/);
+      } finally { await view.close(); }
+    });
+
+    await context.test('mobile search edges must both focus the input independently', async () => {
+      const check = await example('record-page-patterns', 'checkSearchEdges');
+      const view = await browser.newPage({ viewport: { width: 390, height: 844 } });
+      try {
+        await view.setContent('<label style="display:grid;padding:4px"><input type="search" style="height:36px;font-size:16px"></label>');
+        const args = [view, view.locator('label'), view.locator('input')];
+        await check(...args);
+        for (const edge of ['top', 'bottom']) {
+          await view.setContent('<label style="display:grid;position:relative;padding:4px"><input type="search" style="height:36px;font-size:16px"></label><div style="position:absolute;left:8px;right:8px;height:4px;top:' + (edge === 'top' ? 8 : 48) + 'px"></div>');
+          await assert.rejects(check(...args), /聚焦/);
+        }
+      } finally { await view.close(); }
+    });
+
     await context.test('test assets load under an explicit deployment prefix from a nested route', async () => {
       const { server: prefixed, url: baseURL } = await startFixture('/console/app/');
       try {

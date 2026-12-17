@@ -47,7 +47,7 @@ Flex对齐的`flow-start/end`与`flex-start/end`按[CSS对齐规范](https://dra
 | --- | --- |
 | `assertMobileCreateEntry({state,creatable,entry,navigation})` | 正常／空／搜索空列表分别调用；授权入口真实触控尺寸、视口裁剪、中心及内侧命中和导航避让，无资格不保留可交互旧入口。宿主另查入口唯一性、真实路由、资格撤销及请求次数 |
 | `assertListSearch({region,input,presentation,control,reference,hitTarget})` | 真实搜索输入及其公开控件；PC／平板参照同主题主库实际控件。手机触控目标为input本身或原生关联label，至少44px、输入至少16px；不能用不负责聚焦的div冒充触控外围。自定义回调外围另做实际点击聚焦测试；本断言不推断库来源或替代搜索请求测试 |
-| `assertMobileCardBaseline({card,reference,actions,parts})` | 参照实际冻结卡片的非颜色属性、透明度、滤镜和背景；显式传入宿主完整的授权单条操作集合。启用动作验证至少44px与真实命中；合法native禁用动作仍查可见、尺寸与裁剪，不要求可点击。不把正文URL猜成编辑／删除动作 |
+| `assertMobileCardBaseline({card,reference,actions,parts})` | 参照实际冻结卡片的非颜色属性、透明度、滤镜和背景。普通文字传 `{ element, reference, freezeTextColor: true }`，另比对实际文字节点所在元素的计算 `color` 和生效的 `-webkit-text-fill-color`（含继承，未支持或为 `currentColor` 时沿用 `color`）。品牌链接和状态标记不按普通文字冻结，按各自语义另验。显式传入宿主完整的授权单条操作集合。启用动作验证至少44px与真实命中；合法native禁用动作仍查可见、尺寸与裁剪，不要求可点击。不把正文URL猜成编辑／删除动作 |
 | `assertMobileListBaseline({list,reference,cards,referenceCards,page,pageReference})` | 同宽度、同状态的冻结页面／列表与至少两张相邻卡片；列表比较非颜色样式、背景与真实间距，所属页面另外比较背景、透明度和滤镜。仅一张卡片的场景补多卡代表数据，不以此证明间距 |
 | `assertThemeColorsMatch({element,reference,properties})` | 宿主自绘元素与独立公开主题参照的已解析颜色，支持属性见相邻类型；默认／两方案逐项对照，手机非颜色属性另由冻结基线检查 |
 | `assertMobileNativeValueSurface({owner,control,kind,phase,hitTarget,disabledReference})` | 仅检查显式标记 `data-makeui-native-value="input"`／`"trigger"` 且属于自有 owner 的宿主原生值区，不用于包控件。真实计算样式与矩形需满足无盒框、右对齐、至少44px触控及输入至少16px；按常态／指针聚焦／键盘聚焦分别检查，聚焦状态须匹配实际activeElement，键盘提示必须可见。合法native禁用保留可见与44px，不要求命中，另传同主题独立禁用参照；输入放大触控范围只接受真实关联label。没有DOM-only几何放行路径 |
