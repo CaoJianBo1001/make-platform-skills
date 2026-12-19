@@ -6,9 +6,99 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { correctAdapterSource } from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
 import { isRegisteredPermission } from '../skills/make-app-permission/scripts/permission-registry.mjs';
+import { normalizeBpmFormMetadata } from '../skills/make-app-approval/assets/bpm-form-metadata.mjs';
+import { assertReadStep } from '../skills/make-app-service/scripts/assert-read-step.mjs';
 
 const read = name => readFileSync(new URL('../skills/' + name, import.meta.url), 'utf8');
 const guide = (skill, name) => read('make-app-' + skill + '/references/' + name + '.md');
+
+test('预设和排序共享普通 Schema，审批定义与本次授权独立核对', async () => {
+  const example = guide('service', 'make-data-adapter').match(/<!-- ordinary-schema-views -->\s*```js\n([\s\S]*?)```/)?.[1];
+  assert.ok(example, '缺少可执行的普通 Schema 读取示例');
+  const { ordinarySchemaViews } = await import('data:text/javascript,' + encodeURIComponent(example));
+  const { expected, response, taskResponse, instanceResponse } =
+    JSON.parse(read('make-app-approval/scripts/fixtures/form-metadata.json'));
+  const calls = [];
+  const visible = [{ key: 'ordinaryOnly' }, { key: 'amount', name: '普通金额' }];
+  const load = async () => {
+    calls.push('meta');
+    return { entities: [{ key: expected.entityKey, properties: { fields: structuredClone(visible), createFields: [] } }] };
+  };
+  // 夹具只有一次已授权的普通请求，预设和排序并行共享其快照。
+  let pending;
+  const ordinary = ordinarySchemaViews(() => pending ??= load());
+  const check = () => assertReadStep({ stage: 'read', browser: ['list'], reads: ['list'],
+    downstream: calls, expectedDownstream: ['meta'] });
+  const fields = () => ordinary.getEntityFields(expected.entityKey);
+  const [schema, preset, sort] = await Promise.all([ordinary.getAppSchema(), fields(), fields()]);
+  assert.deepEqual(preset, visible);
+  assert.deepEqual(sort, visible);
+  await assert.rejects(ordinary.getEntityFields('absent'));
+  await assert.rejects(ordinarySchemaViews(async () => { throw Error('revoked'); })
+    .getEntityFields(expected.entityKey), /revoked/);
+  // These are the exact grants of the three samples, not a general IAM evaluator.
+  const startKeys = ['title', 'amount', 'category', 'requestNo', 'relatedName'];
+  const view = ['amount', 'relatedName'];
+  const grant = fields => ({ scope: 'field', fields });
+  const task = taskResponse.data;
+  const instance = instanceResponse.data;
+  const checkForm = (kind, data) => {
+    const start = kind === 'START';
+    const node = normalizeBpmFormMetadata(data.formMetadata, expected);
+    assert.equal(start ? data.processKey : data.bpmKey, expected.processKey);
+    assert.deepEqual(node.fields.map(field => field.key), start ? startKeys : view);
+    assert.equal(node.fields.find(field => field.key === 'amount').name, '申请金额');
+    if (start) {
+      assert.deepEqual(data.fields, startKeys.map(field => ({ field, readable: true, editable: true })));
+    } else {
+      assert.equal(data.processInstanceId, 'sample_instance');
+      assert.equal(data.taskId, kind === 'TASK' ? 'sample_task' : undefined);
+      assert.deepEqual(data.actions?.map(action => action.actionType) ?? [], kind === 'TASK' ? ['SUBMIT'] : []);
+      assert.deepEqual(data.fieldPermission, kind === 'TASK'
+        ? { viewPermission: grant(view), editPermission: grant(['amount']) }
+        : { viewPermission: grant(view) });
+    }
+  };
+  for (const [kind, data] of [['START', response.data], ['TASK', task], ['INSTANCE', instance]]) {
+    checkForm(kind, data);
+    assert.throws(() => normalizeBpmFormMetadata(data.formMetadata, { ...expected, nodeKey: 'other' }),
+      { code: 'BPM_FORM_METADATA_INVALID' });
+    assert.deepEqual(await fields(), visible);
+    assert.deepEqual(schema.entities[0].properties.createFields, []);
+  }
+  // A resubmission may legitimately use start_. Check its own envelope, not just the node key.
+  const empty = grant([]);
+  for (const changed of [
+    { ...task, formMetadata: response.data.formMetadata },
+    { ...task, fieldPermission: { viewPermission: empty, editPermission: empty } },
+    { ...task, fieldPermission: instance.fieldPermission },
+    { ...task, fieldPermission: { viewPermission: grant(view), editPermission: grant(view) } },
+    { ...task, actions: [] },
+    { ...task, taskId: 'other' },
+    { ...task, processInstanceId: 'other' },
+  ]) assert.throws(() => checkForm('TASK', changed), { code: 'ERR_ASSERTION' });
+  assert.throws(() => checkForm('INSTANCE', { ...instance, fieldPermission: task.fieldPermission }),
+    { code: 'ERR_ASSERTION' });
+  for (const missingOrWrong of [undefined, schema]) {
+    assert.throws(() => normalizeBpmFormMetadata(missingOrWrong, expected), { code: 'BPM_FORM_METADATA_INVALID' });
+  }
+  check();
+  await ordinarySchemaViews(load).getEntityFields(expected.entityKey);
+  assert.throws(check, /unexpected downstream/);
+});
+
+test('明确普通与审批隔离、独立预算来源以及多请求与单会话的交接', () => {
+  const boundary = guide('service', 'request-reuse').split('## Service 边界')[1].split('## 验收矩阵')[0];
+  assert.match(boundary, /START.*TASK.*实例.*workflow-api\.md.*formMetadata.*Lookup/);
+  assert.match(boundary, /绑定.*必须.*可访问对象/);
+  assert.match(boundary, /新建.*IAM.*START/);
+  assert.match(boundary, /已有记录.*不.*START/);
+  assert.match(boundary, /不得.*普通.*补齐.*审批/);
+  assert.match(guide('service', 'request-reuse'), /实测.*基线.*不得.*预期/);
+  assert.match(guide('service', 'testing-and-safety'), /同名字段权限相反.*两种打开顺序.*提交白名单.*拒绝/);
+  assert.match(guide('service', 'aggregate-query-planning'), /独立请求.*目录.*分页.*复核/);
+  assert.match(guide('analytics', 'query-performance'), /独立请求.*aggregate-query-planning.md#元数据复用与授权复核/);
+});
 
 test('入口直接交接应用级复用，覆盖普通 CRUD、分析和 Preset', () => {
   for (const skill of ['make-app-service', 'makeui', 'make-app-analytics', 'make-app-filter', 'make-app-sort', 'make-app-group', 'make-app-actions', 'canvas-table-integration']) {
