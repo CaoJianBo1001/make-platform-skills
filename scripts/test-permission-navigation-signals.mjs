@@ -1,3 +1,4 @@
+import { mixed } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { navigationGate } from '../skills/make-app-permission/scripts/permission-navigation-signals.mjs';
@@ -112,4 +113,61 @@ test('existing direct navigation in an arrow component remains recognized', () =
   const source = `const Page = () => { const filtered = objects.filter(item => ${gate});
     return <ObjectNavigation items={filtered} />; };`;
   assert.equal(navigationGate([entry(source)]), true);
+});
+
+test('固定入口和对象混排，要求对象标识、Schema、元数据授权及两端渲染用同一来源', () => {
+  assert.ok(navigationGate([entry(mixed)]));
+  for (const [before,after] of [
+    ['meta.entity.read','data.record.read'],['item.entity,','other.entity,'],
+    ['x.key === item.entity','x.key === other.entity'],['!item.entity','true'],
+    ['item.entity ||','item.entity || bypass ||'],['&& canUse','|| canUse'],
+    [",entity:'job'",''],["/objects/job","/objects/other"],["key:'/'","key:'/objects/other'"],
+    ['...(manager','...unsafe, ...(manager'],['entries.map','raw.map'],['row.key','raw.key'],
+    ['items={entries}','items={raw}'],['return <>','entries.push(raw);return <>'],
+  ]) {
+    assert.ok(mixed.includes(before));
+    assert.equal(navigationGate([entry(mixed.replace(before,after))]),false,before);
+  }
+});
+
+test('计数、隐藏菜单或可见布尔值不能为未验证的实际菜单列表作证', () => {
+  for (const props of ['entities={filtered} menuItems={raw}', 'visible={allowed} items={raw}']) {
+    const code = 'function Shell(){ const filtered=items.filter(item=>' + gate + '); const allowed='
+      + gate + '; return <ObjectNavigation ' + props + '/>; }';
+    assert.equal(navigationGate([entry(code)]), false, props);
+  }
+});
+
+test('核对最终链接，使用不同的路径前缀仍须同一对象', () => {
+  const other = mixed.replace('/objects/job','/catalog/job');
+  assert.ok(navigationGate([entry(other)]));
+  for (const source of [
+    other.replace('/catalog/job','/catalog/other'),
+    other.replace('to={row.key}', 'to={row.key} to="/catalog/other"'),
+    other.replace('to={row.key}', 'to={row.key} {...props}'),
+    other.replace('to={row.key}', 'to={row.key} to={other}'),
+  ]) assert.equal(navigationGate([entry(source)]), false, source);
+});
+
+test('跨文件转发时检查每一个消费的集合和解构别名', () => {
+  const forward = wrapper.replace('{ objects }','{ objects: rows, links: options }')
+    .replace('items={objects}', 'entities={rows} items={options}');
+  const input = page().replace('objects={filtered}', 'objects={filtered} links={filtered}');
+  const pass = (source, impl = forward) => navigationGate([entry(source),entry(impl,wrapperFile)]);
+  assert.equal(pass(input), true);
+  assert.equal(pass(input.replace('links={filtered}', 'links={raw}')), false);
+  assert.equal(pass(input.replace('objects={filtered}', 'objects={raw}')), false);
+  assert.equal(pass(input,forward.replace('items={options}', 'items={options} {...rest}')), false);
+  assert.equal(pass(input,forward.replace('items={options}', 'items={unknown}')), false);
+});
+
+test('独立页面和多个调用方不能互相借用菜单授权', () => {
+  const good = page();
+  const second = good.slice(good.indexOf('function Page')).replace('Page','AnotherPage');
+  const raw = second.replace('objects={filtered}', 'objects={unfiltered}');
+  const navigation = source => navigationGate([entry(source), entry(wrapper, wrapperFile)]);
+  assert.ok(navigation(good + second));
+  assert.equal(navigation(good + raw), false);
+  assert.equal(navigation(good + 'function Other(){ return <ObjectNavigation items={raw} />; }'), false);
+  assert.equal(navigation(good + 'function Other(){ return <ObjectNavigation items={raw} {...props}/>; }'), false);
 });

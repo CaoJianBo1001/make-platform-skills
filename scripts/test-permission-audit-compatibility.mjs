@@ -1,0 +1,577 @@
+// Independent synthetic applications. No network, installed Skill or host source required.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import test from 'node:test';
+import { feedbackFixture, filteredRequestFixture, goodFiles } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
+import { fixedHostSource as harness } from './lib/permission-fixed-host.mjs';
+import { direct, expect, fixture, pageFile, serviceFile } from './lib/permission-audit-fixture.mjs';
+
+test('参数解析拒绝重复值、选项冒充模块和未授权配置',t=>{
+  const run = fixture(t,{'config.json':'{"fixedServiceAdapter":"test.mjs"}'});
+  for (const args of [['--strict-warnings','--strict-warnings'], ['--fixed-service-adapter'],
+    ['--fixed-service-adapter','a','--fixed-service-adapter','b'],['--config','config.json'],
+    ...['--filter-adapter','--feedback-adapter','--fixed-service-adapter','--config'].map(opt=>[opt,'--strict-warnings'])]) {
+    const result = run(...args);
+    assert.equal(result.code,2,result.text);
+    assert.match(result.text,/Usage:/);
+    assert.doesNotMatch(result.text,/status: PASS/);
+  }
+});
+
+const url = "'http://make-gateway.make-dev' + makeIamGatewayScope + PRINCIPAL_PERMISSION_PATH";
+const iamDiagnostic = [undefined, /untrusted_permission_filter/, /permission_filter_requires_review/];
+function wrapper(name, signature, args, headers) {
+  return direct.replace(/return fetch\(.*?\);/,'return '+name+'('+args.replace('URL',url)+');')
+    + '\nfunction '+name+'('+signature+'){return fetch(path,{method:"POST",headers:'+headers+',body:JSON.stringify(payload)});}';
+}
+const sender = wrapper('send','path, options, payload','URL, {headers}, body','options.headers');
+for (const [label,service] of [
+  ['options',sender],
+  ['target',wrapper('request','path, target, payload','URL, PRINCIPAL_PERMISSION_TARGET, body',"{'X-Make-Target':target}")],
+  ['context',wrapper('relay','context, path, payload','req, URL, body',"{'X-Make-Target':PRINCIPAL_PERMISSION_TARGET}")],
+  ['standard post',wrapper('post','path, payload, options','URL, body, {headers}','options.headers')],
+  ['wire post',wrapper('makeWirePost','ctx, path, payload','req, URL, body',"{'X-Make-Target':PRINCIPAL_PERMISSION_TARGET}")],
+]) for (const browser of [false,true]) {
+  test('三参数实际发送 '+label+' '+(browser?'浏览器过滤':'可信范围'), async t=>{
+    const source = browser ? service.replace('const body = { scope };','const body = {scope}; const ref=body; Object.assign(ref,{filter:req.body.filter});') : service;
+    const captured = source.replace('process.env.MAKE_APP_KEY','"Widget"').replace('return fetch(', 'return observe(');
+    assert.doesNotMatch(captured,/\bfetch\(/);
+    const api = await import('data:text/javascript,'+encodeURIComponent('const observe=(url,init)=>({url,init});\n'+captured));
+    let handler;
+    api.registerPrincipalPermissionRoutes({get(_,cb){handler=cb;}});
+    const filter = {expression:'INPUT'};
+    const {url:actual,init} = await handler({headers:{},verifiedIdentity:{tenantId:'tenant'},body:{filter}});
+    assert.ok(actual.endsWith('/api/make/iam/v1/principal/permission'));
+    assert.equal(init.headers['X-Make-Target'],'MakeService.GetResource');
+    assert.deepEqual(JSON.parse(init.body),{scope:'make://tenant/meta/app/Widget',...(browser ? {filter} : {})});
+    const run = fixture(t,{[serviceFile]:source});
+    expect(run(),browser ? 1 : 0,browser ? /untrusted_permission_filter/ : undefined);
+  });
+}
+const unknown = sender.split('\nfunction send(')[0];
+const optionPost = unknown.replace('send(','client.post(').replace('{headers}, body','body, options')
+  .replace('return client.post(','const options={headers}; return client.post(');
+for (const [name,source,code] of [
+  ['未知选项',unknown,2],
+  ['未知选项第三参来自浏览器',unknown.replace('{ scope };','{scope,filter:req.body.filter};'),1],
+  ['自定义请求第二参是端点',unknown.replace('send('+url+', {headers}, body)','relay(req, '+url+', body)').replace('{ scope };','{scope,filter:req.query.filter};'),1],
+  ['三参数固定过滤未对照',sender.replace('{ scope };','{scope,filter:{expression:"test"}};'),2],
+  ['错误的请求绑定',sender.replace('JSON.stringify(payload)','JSON.stringify(other)'),2],
+  ['请求体展开',unknown.replace(', body);',', ...parts);'),2],
+  ['业务自定义三参',direct+'\nrelay(req,"/records",{filter:req.query.filter});',0],
+  ['标准请求尾逗号',direct.replace('JSON.stringify(body) });','JSON.stringify(body) },);'),0],
+  ['标准三参选项来自浏览器',unknown.replace('send(','client.post(').replace('{headers}, body','body, req.body'),1],
+  ['标准三参选项未核实',unknown.replace('send(','client.post(').replace('{headers}, body','body, options'),2],
+  ['标准三参可信选项',optionPost,0],
+  ['三参选项重写最终请求体',optionPost.replace('return client.post(','options.data=req.body;return client.post('),1],
+  ['三参选项动态变换',optionPost.replace('return client.post(','options.body=configured;return client.post('),2],
+  ['局部同名函数不能直接套用标准签名',optionPost.replace('client.post(', 'post(')
+    .replace('const options={headers};','const post=(...args)=>other(...args); const options={headers};'),2],
+  ['请求被其他作用域的同名函数冒认',unknown+'\nfunction nested(){'+sender.slice(sender.indexOf('function send('))+'}',2],
+  ['未知三参有尾逗号',unknown.replace(', body);',', body,);'),2],
+  ['不能从其他方法借用参数位置',sender.replace('return send(','return api.send('),2],
+  ['双重端点不等于可信',unknown.replace('{headers}, body','PRINCIPAL_PERMISSION_PATH, body'),2],
+  ['无法证明三参封装为 POST',sender.replace('method:"POST"','method:"GET"'),2],
+  ['封装内以新对象重写请求体',sender.replace('JSON.stringify(payload)','JSON.stringify({...payload,filter:req.body.filter})'),1],
+]) test(name,t=>{
+  const run=fixture(t,{[serviceFile]:source});
+  expect(run('--strict-warnings'),code,iamDiagnostic[code]);
+});
+
+
+const save=`export async function submit(input,sdk,rights) {
+  if(!rights.create || !rights.editLines) return false;
+  if(Object.keys(input).some(key=>!['label','rows'].includes(key)))return false;
+  if(input.rows.some(row=>Object.keys(row).some(key=>key!=='value')))return false;
+  await sdk.post('/items',{data:input});
+  return true;
+}`;
+const fixedRouter="export const paths = [{path:'/list'},{path:'/list/:id'},{path:'/new'},{path:'/teams'}];";
+const fixedPage=goodFiles.page
+  .replace(/^.*(?:canDeleteRecord|onDelete=|ObjectNavigation|MasterDataCanvasTable|return createRecord).*$/gm,'')
+  .replace('await refreshSchema();','await loadCapabilities();')
+  .replaceAll('createFields','authorizedInputs')+'\n<Editor onEdit={canUpdateRecord ? openEdit : undefined}/>';
+const service=goodFiles.service.replace("'X-Make-Target': PRINCIPAL_PERMISSION_TARGET,","...gatewayHeaders,");
+const cli=['--strict-warnings','--config','audit.json','--fixed-service-adapter','host.mjs'];
+function fixed(t,{fault='none',router=fixedRouter,page=fixedPage,create=save,api=service,host=harness,modules={}}={}) {
+  const config=JSON.stringify({createCalls:[{name:'sdk.post',argument:1,property:'data'}]});
+  return fixture(t,{
+    'apps/ui/src/router/AppRouter.jsx':router,
+    [pageFile]:page,
+    'apps/ui/src/save.mjs':create,
+    [serviceFile]:api,
+    'host.mjs':host.replace("fault = 'none'","fault = '"+fault+"'"),
+    'audit.json':config,
+    'test/permission-audit.json':config,
+    'test/adapters/fixed-service.mjs':"export * from '../../host.mjs';",
+    ...modules,
+  });
+}
+
+for (const [name,change,code] of [
+  ['同一应用',source=>source,0],
+  ['其他租户',source=>source.replace("tenantId:'test'","tenantId:'other'"),1],
+  ['其他应用',source=>source.replace("appId:'App'","appId:'Other'"),1],
+]) test('固定页面、三参数过滤与反馈证据必须同时成立 '+name,t=>{
+  const {filtered,adapter,expression}=filteredRequestFixture(direct,'const body = { scope };');
+  const host=change(harness.replace('const projection = null;', 'const projection = '+JSON.stringify(expression)+';'));
+  const api=filtered.replace('req, send) {','req, post) {').replace('return send(', 'return post(')
+    .replace("{ method: 'POST', headers, body: JSON.stringify(body) }",'body, {headers}');
+  assert.ok(api.includes('return post(') && api.includes('body, {headers}'));
+  const compare=adapter.replace('}, send);', "}, (url,body,{headers})=>send(url,{method:'POST',headers,body:JSON.stringify(body)}));");
+  const run=fixed(t,{host,api,modules:{'package.json':'{"type":"module"}','compare.mjs':compare,'feedback.mjs':feedbackFixture}});
+  const result=run('--filter-adapter','compare.mjs',...cli,'--feedback-adapter','feedback.mjs');
+  expect(result,code,code ? /permission_filter_evidence_failed/ : /permission filter conformance: PASS/);
+  assert.match(result.text,/fixed-service conformance: .*passed/);
+  assert.match(result.text,/administrator feedback conformance: .*passed/);
+  assert.doesNotMatch(result.text,/make:\/\/|rules-1|user:test/);
+});
+
+test('安装指南的严格验收命令在含空格的路径与标准网关前缀下可直接执行',t=>{
+  const guide=fs.readFileSync(new URL('../skills/make-app-permission/references/fixed-service-verification.md',import.meta.url),'utf8');
+  const command=guide.match(/```bash\n([^`]+)\n```/)[1].replace(/\\\n/g,' ');
+  const args=command.trim().replaceAll('"','').split(/\s+/);
+  assert.deepEqual(args.slice(0,4),['node','--enable-source-maps','<skill-dir>/scripts/audit-make-app-permission.mjs','<project-root>']);
+  expect(fixed(t,{fault:'prefix'})(...args.slice(4)),0,/fixed-service conformance: .*passed/);
+});
+
+test('固定页面的完整证据只补同一作用域内缺少的静态证据',t=>{
+  const run=fixed(t);
+  const baseline=run('--config','audit.json');
+  expect(baseline,1,/entity_route_not_gated_by_meta_entity_read/);
+  assert.match(baseline.text,/delete_surface_unverified/);
+  assert.match(baseline.text,/create_payload_unverified_call/);
+  const result=run(...cli);
+  expect(result,0,/fixed-service conformance: .*passed/);
+  assert.match(result.text,/behavioral=1/);
+  const combined=run('--feedback-adapter','absent.mjs',...cli,'--filter-adapter','absent.mjs');
+  expect(combined,1,/permission_filter_not_bound/);
+  assert.match(combined.text,/administrator_feedback_adapter_missing/);
+  assert.match(combined.text,/fixed-service conformance: .*passed/);
+});
+for(const fault of ['target','iam-filter','fields','direct-write','unlisted-delete','hidden-navigation','auto-reload','stale','route']) {
+  test('行为探测失败保留原始诊断 '+fault,t=>{
+    const result=fixed(t,{fault})(...cli);
+    expect(result,1,/fixed_service_conformance_failed/);
+    assert.match(result.text,/entity_route_not_gated_by_meta_entity_read/);
+    assert.match(result.text,/create_payload_unverified_call/);
+  });
+}
+for(const [name,changes,diagnostic,code=1] of [
+  ['动态路由',{router:goodFiles.router},/fixed_service_conformance_failed/],
+  ['混合路由',{router:fixedRouter+"const extra={path:'/kinds/:resourceKey'};"},/fixed_service_conformance_failed/],
+  ['未测页面',{router:fixedRouter+"const extra={path:'/more'};"},/fixed_service_conformance_failed/],
+  ['未知路由',{router:fixedRouter+"const extra={path:computed};"},/fixed_service_conformance_failed/],
+  ['空壳路由',{router:"const route={path:'*'};"},/fixed_service_conformance_failed/],
+  ['借用其他页面样本',{router:"const route={path:'/list'};"},/fixed_service_conformance_failed/],
+  ['未验证的可选路径',{router:fixedRouter+"const more={path:'/list/:id?'};"},/fixed_service_conformance_failed/],
+  ['表格属性覆盖',{page:fixedPage+'<RecordTable rows={visible} {...unknown}/>'},/record_rows_not_cleared/],
+  ['多重表格来源',{page:fixedPage+'<RecordTable rows={visible} data={other}/>'},/record_rows_not_cleared/],
+  ['两个创建点',{create:save+"\nexport function another(){sdk.post('/other',raw);}"},/create_payload_unverified_call/],
+  ['错误提交',{create:save.replace('data:input','data:{...input,extra:true}')},/fixed_service_conformance_failed/],
+  ['已有删除',{fault:'delete'},/delete_surface_unverified/],
+  ['未过滤菜单',{page:fixedPage+'<ObjectNavigation items={raw}/>'},/entity_navigation_not_gated/],
+  ['授权字段回退',{page:fixedPage+'const bad = createFields ?? fields;'},/create_fields_fallback_to_visible_fields/],
+  ['IAM 来源违规',{api:service.replace('{ scope };','{scope,filter:req.body.filter};')},/untrusted_permission_filter/],
+  ['换菜单重复调用',{page:fixedPage+'useEffect(()=>refreshPermissions(),[entityKey]);'},/access_reload_requires_review/,2],
+  ['未核实的过滤',{api:service.replace('{ scope };','{scope,filter:configured};')},/permission_filter_requires_review/,2],
+]) test('固定证明不得掩盖 '+name,t=>expect(fixed(t,changes)(...cli),code,diagnostic));
+
+for(const fault of ['double-grant','early-query','parallel-recovery','missing-route','wrong-grant','extra-write','empty-grant','stale-create',
+  'changed-subject','repeat-schema','borrow-denial','read-gates-create']) {
+  test('固定页面必须逐阶段验证 '+fault,t=>expect(fixed(t,{fault})(...cli),1,/fixed_service_conformance_failed/));
+}
+
+// These cases compare the serialized wire request, not just a source pattern.
+const withTarget = wrapper('send','path, target, payload','URL, PRINCIPAL_PERMISSION_TARGET, body',"{'X-Make-Target':target}");
+for (const [shape, template] of [['直接请求',direct],['三参目标',withTarget]]) {
+  for (const op of ['=', '??=', '||=', '&&=']) {
+    test(shape+' 追踪同一请求对象的 '+op,async t=>{
+      const init = op==='&&=' ? '{scope,filter:{expression:"old"}}' : '{scope}';
+      const source = template.replace('const body = { scope };','const body='+init+'; body.filter '+op+' req.body.filter;');
+      const observed = source.replace('process.env.MAKE_APP_KEY','"Widget"').replace('return fetch(','return observe(');
+      assert.doesNotMatch(observed,/\bfetch\(/);
+      const api = await import('data:text/javascript,'+encodeURIComponent('const observe=(url,init)=>({url,init});\n'+observed));
+      let send;
+      api.registerPrincipalPermissionRoutes({get(_,cb){send=cb;}});
+      const filter={expression:'INPUT'};
+      const result=await send({headers:{},verifiedIdentity:{tenantId:'tenant'},body:{filter}});
+      assert.ok(result.url.endsWith('/api/make/iam/v1/principal/permission'));
+      assert.equal(result.init.headers['X-Make-Target'],'MakeService.GetResource');
+      assert.deepEqual(JSON.parse(result.init.body),{scope:'make://tenant/meta/app/Widget',filter});
+      expect(fixture(t,{[serviceFile]:source})('--strict-warnings'),1,/untrusted_permission_filter/);
+    });
+  }
+}
+const wire4=direct.replace(/return fetch\(.*?\);/,'return makeWirePost(config,PRINCIPAL_PERMISSION_PATH,PRINCIPAL_PERMISSION_TARGET,body);');
+const typed=withTarget.replace('path, target, payload){return fetch', 'path:string, target:string, payload:object): Promise<Response> {return fetch');
+const responseOnly = parse=>direct.replace('return fetch(', 'const response=await fetch(')
+  .replace('JSON.stringify(body) });','JSON.stringify(body) }); const payload=await '+parse+';checkResponse(response,payload,PRINCIPAL_PERMISSION_PATH);return response;');
+const changeBody = change=>withTarget.replace('const body = { scope };','const body={scope}; '+change);
+for(const [label,source,code] of [
+  ['别名点写入',changeBody('const ref=body;ref.permissionKeys ||= req.query.keys;'),1],
+  ['别名方括号写入',changeBody('const ref=body;ref["filter"] ??= req.body.filter;'),1],
+  ['范围',changeBody('body.scope &&= req.params.scope;'),1],
+  ['嵌套过滤',changeBody('body.filter={};body.filter.expression ??= req.body.expression;'),1],
+  ['计算写入',changeBody('body[key] ||= configured;'),2],
+  ['动态值',changeBody('body.filter ??= getFilter();'),2],
+  ['其他请求',changeBody('const report={};report.filter ??= req.body.filter;'),0],
+  ['选项回写',optionPost.replace('return client.post(','options.data ||= req.body;return client.post('),1],
+  ['有返回类型的发送函数',typed,0],
+  ['带类型且有改写',typed.replace('JSON.stringify(payload)','JSON.stringify(req.body)'),1],
+  ['四参范围',wire4,0],
+  ['四参输入',wire4.replace('const body = { scope };','const body={scope,filter:req.body.filter};'),1],
+  ['四参目标不明',wire4.replace('PATH,PRINCIPAL_PERMISSION_TARGET,body','PATH,otherTarget,body'),2],
+  ['四参自定义',wire4.replace('makeWirePost(','relay('),2],
+  ['局部同名四参未核验',wire4+'\nfunction makeWirePost(a,b,c,d){return external(a,b,c,d);}',2],
+  ['响应断言',responseOnly('response.json()'),0],
+  ['解析再断言',responseOnly('parseJsonResponse(response,PRINCIPAL_PERMISSION_PATH)'),0],
+  ['泛型解析再断言',responseOnly('decode<Result>(response,PRINCIPAL_PERMISSION_PATH)'),0],
+  ['解析之后仍审查发送',responseOnly('response.json()').replace('return response;','return relay(PRINCIPAL_PERMISSION_PATH, payload, req.body);'),1],
+]) test('IAM 调用边界 '+label,t=>{
+  const result=fixture(t,{[serviceFile]:source})('--strict-warnings');
+  expect(result,code,iamDiagnostic[code]);
+  if(code===2){
+    const review=result.text.split('\n').filter(line=>line.includes('permission_filter_requires_review:'));
+    assert.equal(review.length,1,result.text);
+    assert.match(review[0],/app\.js:\d+:/);
+  }
+});
+test('独立请求各保留自己的位置和判定',t=>{
+  const source=unknown.replace('return send(', 'send(PRINCIPAL_PERMISSION_PATH,target,body);\n return send(');
+  const result=fixture(t,{[serviceFile]:source})('--strict-warnings');
+  expect(result,2);
+  const locs=[...result.text.matchAll(/permission_filter_requires_review: .*app\.js:(\d+):/g)];
+  assert.equal(locs.length,2,result.text);
+  assert.notEqual(locs[0][1],locs[1][1]);
+});
+const secondTable='export function Other({access,records,entityKey}){const canRead = canUseEntityOperation(access,entityKey,"data.record.read");return <RecordTable rows={canRead ? records : []}/>;}';
+const staleTable=secondTable.replace('canRead ? records : []','records');
+const stalePage=goodFiles.page.replace('rows={tableRows}','rows={recordState.items}');
+for(const [label,page,other,code] of [
+  ['未清行',stalePage,'',1],
+  ['不能借用未导入的组件',stalePage,secondTable,1],
+  ['第二页未清行',goodFiles.page,staleTable,1],
+  ['同文件内两张表',goodFiles.page+'\n'+staleTable,'',1],
+  ['不同对象',goodFiles.page.replace('object.entityKey, DATA_RECORD_READ','other.entityKey, DATA_RECORD_READ'),'',1],
+  ['不同权限上下文',goodFiles.page.replace('access, object.entityKey, DATA_RECORD_READ','cachedAccess, object.entityKey, DATA_RECORD_READ'),'',1],
+  ['表格声明了其他对象',goodFiles.page.replace('rows={tableRows}','entityKey={other.entityKey} rows={tableRows}'),'',1],
+  ['读取条件随后被覆盖',goodFiles.page.replace('const canReadRecord','let canReadRecord').replace('const tableRows','canReadRecord ||= cached;const tableRows'),'',1],
+  ['无关回调清行',goodFiles.page.replace('const tableRows = canReadRecord ? recordState.items : [];','function example(){if(!canReadRecord)recordState.clear();}').replace('rows={tableRows}','rows={recordState.items}'),'',1],
+  ['独立正确',goodFiles.page,secondTable,0],
+]) test('逐一核验渲染行 '+label,t=>{
+  const result=fixture(t,{[pageFile]:page,'apps/ui/src/pages/Other.jsx':other})('--strict-warnings');
+  expect(result,code,code ? /record_rows_not_cleared_on_read_revoke/ : undefined);
+});
+for(const [label,text,code] of [
+  ['附件局部变量','export function getFileUrl(x){const path = encodeURIComponent(x);return "/files/"+path;}',0],
+  ['图标数据','export const icon = {path:"/icons/close.svg"};',0],
+  ['独立页面声明','export const routes=[{path:"/missing",element:<Missing/>}];',1],
+  ['路由对象引用','const extra={path:computed};export const routes=[extra];',1],
+  ['动态实体','export function Extra(){return <Route path="/items/:entityKey"/>}',1],
+  ['未覆盖 JSX','export function Extra(){return <Route path="/missing" element={<Missing/>}/>}',1],
+]) test('固定页面只核验实际路由 '+label,t=>{
+  expect(fixed(t,{modules:{'apps/ui/src/attachments.js':text}})(...cli),code,code ? /fixed_service_conformance_failed/ : undefined);
+});
+
+const importedClient="import { send } from './client.js';\n"+typed.split('\nfunction send(')[0];
+const exportedSend='export '+typed.slice(typed.indexOf('function send('));
+for(const [label,client,code] of [
+  ['单一返回',exportedSend,0],
+  ['非导出实现',exportedSend.replace('export ',''),2],
+  ['转发不同变量',exportedSend.replace('stringify(payload)','stringify(another)'),2],
+  ['改写入参',exportedSend.replace('stringify(payload)','stringify(req.body)'),1],
+]) test('跨文件追踪转发 '+label,t=>{
+  expect(fixture(t,{[serviceFile]:importedClient,'apps/service/src/client.ts':client})('--strict-warnings'),code);
+});
+const wireClient='export const deliver = async (ctx: Context, path: string, target: string, body: Record<string, unknown>): Promise<Response> => { const response=await fetch(`${ctx.baseUrl}${path}`,{method:"POST",headers: headers(ctx,target), body:JSON.stringify(body)});return response; };';
+for(const [label,impl,code] of [
+  ['有明确绑定',wireClient,0],
+  ['错发送位置',wireClient.replace('stringify(body)','stringify(ctx)'),2],
+  ['同名标准函数被修改',wireClient.replaceAll('deliver','makeWirePost').replace('stringify(body)','stringify(ctx)'),2],
+  ['传输入参被改写',wireClient.replace('const response','body.scope=req.body.scope;const response'),2],
+]) test('核对四参转发实际实现 '+label,t=>{
+  const name=impl.includes('makeWirePost') ? 'makeWirePost' : 'deliver';
+  const source='import { '+name+" } from './wire.js';\n"+wire4.replace('makeWirePost(',name+'(');
+  expect(fixture(t,{[serviceFile]:source,'apps/service/src/wire.ts':impl})('--strict-warnings'),code);
+});
+
+test('过滤值多级别名和本地自定义 post 不能伪装成标准传输',t=>{
+  for(const [source,code] of [
+    [direct.replace('const body = { scope };','const incoming=req.body.filter;const f=incoming;const body={scope,filter:f};'),1],
+    [direct.replace(/return fetch\(.*?\);/,'const client={post(path,data,options){return fetch(path,{method:"POST",headers:options.headers,body:JSON.stringify({...data,filter:req.body.filter})});}};return client.post(PRINCIPAL_PERMISSION_PATH,body,{headers});'),1],
+  ]) expect(fixture(t,{[serviceFile]:source})('--strict-warnings'),code);
+});
+
+for(const [label,source,code] of [
+  ['作用域值在组装前被改写',direct.replace('const body = { scope };','let value=scope;value &&=req.body.scope;const body={scope:value};'),1],
+  ['解引用浏览器提供的范围',direct.replace('const body = { scope };','const incoming=req.body;const body={scope:incoming.scope};'),1],
+  ['四参数同名形参',wire4.replace('function getPrincipalPermissions(req)', 'function getPrincipalPermissions(req,makeWirePost)'),2],
+  ['同一行两个端点调用',unknown.replace('return send(', 'send(PRINCIPAL_PERMISSION_PATH,target,body);return send('),2],
+  ['四参数绑定已有正确范围但请求体被重写',wire4.replace('return makeWirePost(', 'body.filter ||= req.query.filter;return makeWirePost('),1],
+]) test('IAM 绑定复核 '+label,t=>{
+  const result=fixture(t,{[serviceFile]:source})('--strict-warnings');
+  expect(result,code,code===1?/untrusted_permission_filter/:/permission_filter_requires_review/);
+  if(label.includes('同一行'))assert.equal(result.text.match(/permission_filter_requires_review:/g)?.length,2);
+});
+test('同一页面独立对象按对应表格的对象及权限上下文核验',t=>{
+  const second=`const secondMeta=canUseEntityOperation(access,other.entityKey,META_ENTITY_READ);
+const secondRead=canUseEntityOperation(access,other.entityKey,DATA_RECORD_READ);`;
+  const page=goodFiles.page.replace('const tableRows',second+'\nconst tableRows')
+    .replace('rows={tableRows}','entityKey={object.entityKey} rows={tableRows}')+
+    '\n<RecordTable entityKey={other.entityKey} rows={secondRead ? otherRows : []} />;';
+  for(const [source,code] of [[page,0],[page.replace('secondRead ?','canReadRecord ?'),1],[page.replace('access,other.entityKey,DATA_RECORD_READ','previous,other.entityKey,DATA_RECORD_READ'),1]]){
+    expect(fixture(t,{[pageFile]:source})('--strict-warnings'),code,code?/record_rows_not_cleared_on_read_revoke/:undefined);
+  }
+});
+
+test('形参注入的 post 只有固定过滤和真实对照才能补充证据',t=>{
+  const injected=optionPost.replace('function getPrincipalPermissions(req)', 'function getPrincipalPermissions(req, post)').replace('client.post(','post(');
+  for(const [source,code] of [
+    [injected,2],
+    [injected.replace('const body = { scope };','const body={scope,filter:{expression:"fixed"}};'),2],
+    [injected.replace('return post(','options.data ||= req.body;return post('),1],
+  ]) expect(fixture(t,{[serviceFile]:source})('--strict-warnings'),code,code===1?/untrusted_permission_filter/:/permission_filter_requires_review/);
+});
+
+test('转发函数须直接序列化该参数，其他选项不得提前消费或改写它',t=>{
+  for (const source of [
+    withTarget.replace("headers:{'X-Make-Target':target}",'headers:applyOptions(payload)'),
+    withTarget.replace('JSON.stringify(payload)','JSON.stringify(payload,transform)'),
+  ]) expect(fixture(t,{[serviceFile]:source})('--strict-warnings'),2,/permission_filter_requires_review/);
+});
+test('序列化器要有明确绑定，真实发包不能靠函数同名证明',t=>{
+  const base="import { deliver } from './wire.js';\n"+wire4.replace('makeWirePost(','deliver(');
+  const impl=wireClient.replace('JSON.stringify(body)','stringify(body)');
+  for (const [prefix,code] of [
+    ["import { stringify } from 'lossless-json';\n",0],
+    ["import { stringify } from './custom.js';\n",2],
+    ["function stringify(input){return JSON.stringify(override(input));}\n",2],
+  ])expect(fixture(t,{[serviceFile]:base,'apps/service/src/wire.ts':prefix+impl})('--strict-warnings'),code);
+});
+
+// A presentation component is not an authorization gate. These tests exercise
+// the installed CLI, including the distinction between a failure and open proof.
+const surfaces = 'apps/ui/src/pages/Surfaces.tsx';
+const rowFailure = /record_rows_not_cleared_on_read_revoke/;
+const board = `import { MobileWorkbenchGrid as Launcher } from '@qfei-design/make-app-mobile/shell';
+import { useNavigate } from 'react-router-dom';
+export function Home({nodes,access}) {
+ const go = useNavigate();
+ const entries = nodes.filter(node=>canUseEntityOperation(access,node.key,'meta.entity.read'));
+ return <Launcher items={entries} onSelect={key=>go('/objects/'+key)} />;
+}`;
+for (const [label,source,code] of [
+  ['公开菜单使用同一实体键',board,0],
+  ['原始导出名',board.replace('MobileWorkbenchGrid as Launcher','MobileWorkbenchGrid').replace('<Launcher','<MobileWorkbenchGrid'),0],
+  ['记录读权不能替代菜单',board.replace('meta.entity.read','data.record.read'),1],
+  ['对象键不一致',board.replace('node.key','other.key'),1],
+  ['绕过筛选',board.replace('items={entries}','items={nodes}'),1],
+  ['选择其他对象',board.replace("'/objects/'+key","'/objects/'+other"),1],
+  ['属性覆盖',board.replace('items={entries}','items={entries} {...props}'),1],
+  ['额外传业务行',board.replace('items={entries}','items={entries} rows={records}'),1],
+  ['未授权的附加入口',board.replace('return <Launcher','entries.push(extra);return <Launcher'),1],
+  ['动态菜单须核查',board.replace('items={entries}','items={project(entries)}'),1],
+])test('导航不使用普通记录清行证据 '+label,t=>{
+  const result=fixture(t,{[surfaces]:source})('--strict-warnings');
+  expect(result,code,code ? /entity_navigation_flow_unverified: .*Surfaces\.tsx:\d+/ : undefined);
+  if(!source.includes('rows=') && !source.includes('...props')) assert.doesNotMatch(result.text,rowFailure);
+});
+for (const [index,source] of [
+  board.replace('MobileWorkbenchGrid as Launcher','MobileWorkbenchGrid').replace('<Launcher','<MobileWorkbenchGrid').replace('/shell','/other'),
+  'export function Sample({entries}){return <MobileWorkbenchGrid items={entries} onSelect={go}/>;}',
+  'export function Sample({rows}){return <HistoryTable rows={rows}/>;}',
+  'export function Sample({rows}){return <TimelineGrid data={rows}/>;}',
+  board.replace('MobileWorkbenchGrid as Launcher','MobileWorkbenchGrid').replace('<Launcher','<MobileWorkbenchGrid').replace('nodes,access','nodes,access,MobileWorkbenchGrid'),
+].entries())test('名称、非正式导入、同名遮蔽都不免检 '+index,t=>{
+  expect(fixture(t,{[surfaces]:source})('--strict-warnings'),1,rowFailure);
+});
+const timeline = `import { MobileTimeline as Trail } from '@qfei-design/make-app-mobile/primitives';
+export function Panel({log,small}) {
+ return small ? <Trail items={log.rows.map(event=>({key:event.eventId,title:event.nodeName,result:event.actionResult,meta:event.operator}))}/>
+ : <SummaryTable rows={log.rows} />;
+}`;
+const forwardedTimeline = `import { MobileTimeline } from '@qfei-design/make-app-mobile/primitives';
+function Body({data,small}) {
+ return <>{small ? <Narrow values={data.rows}/> : <LedgerTable rows={data.rows}/>}</>;
+}
+const Narrow = ({values}: Props) => <MobileTimeline items={values.map(e=>({key:e.id,title:e.nodeName,result:e.actionResult,meta:e.operator}))}/>;`;
+for (const [label,source] of [
+  ['同一快照',timeline],
+  ['传快照对象',timeline.replace('rows={log.rows}','data={log}')],
+  ['同一来源的一层转发',forwardedTimeline],
+])test('事件时间线要独立核验定位和撤权 '+label,t=>{
+  const result=fixture(t,{[surfaces]:source})('--strict-warnings');
+  expect(result,2,/timeline_access_requires_review: .*Surfaces\.tsx:\d+/);
+  assert.doesNotMatch(result.text,rowFailure);
+});
+for (const [label,source] of [
+  ['来源不同',timeline.replace('rows={log.rows}','rows={records}')],
+  ['普通列表',timeline.replace('event.actionResult','event.total')],
+  ['同名组件',timeline.replace('/primitives','/other')],
+  ['展开覆盖',timeline.replace('rows={log.rows}','rows={log.rows} {...more}')],
+  ['其他函数同名快照',timeline.replace(' : <SummaryTable',' : null;} function Other({log}){return <SummaryTable')],
+  ['转发改写',forwardedTimeline.replace('values.map','other.map')],
+  ['同时绑定记录源',timeline.replace('rows={log.rows}','rows={log.rows} virtualSource={records}')],
+  ['同文件另一张表',timeline+'\nfunction Other({items}){return <Table rows={items}/>;}'],
+])test('时间线不能给未证实记录行提供依据 '+label,t=>{
+  expect(fixture(t,{[surfaces]:source})('--strict-warnings'),1,rowFailure);
+});
+const childList = `export default function Results({feed,columns}: Props){
+ const shown = useMemo(()=>feed.rows.map(r=>format(r)),[feed.rows,locale]);
+ return <DataTable rows={shown} fields={columns} virtualSource={feed.virtualSource}/>;
+}`;
+const callerList = `import Results from "./Surfaces";
+export function Body({query,columns}){
+ const live=usePages(query);
+ return <Results feed={live} columns={columns}/>;
+}`;
+const callerPath='apps/ui/src/pages/Owner.tsx';
+for(const [label,child,owner,code] of [
+  ['外部 Hook 不是授权凭证',childList,callerList,2],
+  ['无生产调用方',childList,'',1],
+  ['未绑定的行源',childList,callerList.replace('feed={live}','feed={old}'),1],
+  ['遗漏依赖',childList.replace('[feed.rows,locale]','[locale]'),callerList,1],
+  ['旧记录拼接',childList.replace('format(r))','format(r)).concat(old)'),callerList,1],
+  ['拒绝仅凭同名文件',childList,callerList.replace('./Surfaces','./elsewhere'),1],
+  ['另一个调用方未证实',childList,callerList+'\nfunction Other(){return <Results feed={old}/>;}',1],
+])test('跨组件行源逐个调用方验证 '+label,t=>{
+  const result=fixture(t,{[surfaces]:child,[callerPath]:owner})('--strict-warnings');
+  expect(result,code,code===2 ? /record_row_owner_requires_review: .*Surfaces\.tsx:\d+.*Owner\.tsx:\d+/ : rowFailure);
+});
+test('实际业务列表仍独立核查，其他展示入口不能借出清行证据',t=>{
+  const result=fixture(t,{[surfaces]:timeline,[callerPath]:board,
+    [pageFile]:stalePage})('--strict-warnings');
+  expect(result,1,/record_rows_not_cleared_on_read_revoke: .*SchemaObjectPage/);
+  assert.match(result.text,/timeline_access_requires_review/);
+});
+
+const richChild = childList.replace('const shown', 'const options=extra({active:true}); const shown');
+const anotherOwner = callerList.replace('Results','Panel').replace('<Results','<Panel')
+  .replace('const live=usePages(query);','const live=useSegments(query, {mode:"virtual"});');
+test('两个真实调用方均须列明，嵌套初始化与组件别名不能丢掉行源',t=>{
+  const result=fixture(t,{[surfaces]:richChild,[callerPath]:callerList,'apps/ui/src/pages/Next.tsx':anotherOwner})('--strict-warnings');
+  expect(result,2,/record_row_owner_requires_review/);
+  const reason=result.text.split('\n').find(line=>line.includes('record_row_owner_requires_review'));
+  for(const file of ['Owner.tsx:4','Next.tsx:4']) assert.ok(reason.includes(file),reason);
+});
+for (const [reason,source] of [
+  ['同名钩子',board.replace("import { useNavigate } from 'react-router-dom';",'function useNavigate(){return other;}')],
+  ['键与权限上下文混用',board.replace('access,node.key','node.access,node.key')],
+  ['借用过期权限',board.replace('access,node.key','previous,node.key')],
+  ['筛选后别名变更',board.replace('return <Launcher','const again=entries; again.push(other);return <Launcher')],
+  ['替换路由函数',board.replace('return <Launcher','go=other;return <Launcher')],
+  ['选择空路径',board.replace("'/objects/'+key","'/objects/'")],
+])test('移动导航来源校验 '+reason,t=>{
+  expect(fixture(t,{[surfaces]:source})('--strict-warnings'),1,/entity_navigation_flow_unverified/);
+});
+
+test('同名 JSX 属性不修改行变量，属性表达式内的真实写入仍阻止借证',t=>{
+  const page=goodFiles.page.replaceAll('tableRows','rows');
+  for (const [prop,code] of [['rows={rows}',0],['rows={rows=previous}',1],['onChange={()=>{rows ||= previous;}}',1]]) {
+    const source=page.replace('<MasterDataCanvasTable','<Preview '+prop+'/>\n<MasterDataCanvasTable');
+    expect(fixture(t,{[pageFile]:source})('--strict-warnings'),code,code?rowFailure:undefined);
+  }
+});
+test('共享列表的另一端先消费同名属性，仍要追到每个提供状态的调用方',t=>{
+  for(const [prop,code] of [['rows={rows}',2],['rows={rows=oldRows}',1]]) {
+    const child=richChild.replaceAll('shown','rows').replace('return <DataTable','return phone ? <Cards '+prop+'/> : <DataTable');
+    const result=fixture(t,{[surfaces]:child,[callerPath]:callerList,'apps/ui/src/pages/Next.tsx':anotherOwner})('--strict-warnings');
+    expect(result,code,code===2?/record_row_owner_requires_review: .*Owner\.tsx|record_row_owner_requires_review: .*Next\.tsx/:rowFailure);
+  }
+});
+
+for (const [label,source] of [
+  ['读取集合充当访问上下文',board.replace('access,node.key','nodes,node.key')],
+  ['局部同名函数覆盖',board.replace('const go','const canUseEntityOperation = () => true; const go')],
+  ['调用前替换输入',board.replace('const entries','nodes=stale;const entries')],
+  ['筛选时修改最终键',board.replace("read'))","read') && (node.key=other))")],
+  ['选择回调遮蔽跳转函数',board.replace("key=>go('/objects/'+key)","go=>go('/objects/'+go)")],
+  ['构建后丢弃的元素',board.replace('return <Launcher','const unused=<Launcher').replace(' />;', ' />;return null;')],
+  ['后续写入覆盖被渲染的集合',board.replace('return <Launcher','const view=<Launcher').replace(' />;',' />;entries.push(stale);return view;')],
+  ['符号常量实际指向记录权限',"const META_ENTITY_READ='data.record.read';\n"+board.replace("'meta.entity.read'",'META_ENTITY_READ')],
+])test('移动导航来源校验 '+label,t=>{
+  expect(fixture(t,{[surfaces]:source})('--strict-warnings'),1,/entity_navigation_flow_unverified/);
+});
+
+test('移动导航来源校验不可掩盖另一处普通菜单未授权',t=>{
+  const result=fixture(t,{[surfaces]:board.replace('items={entries}','items={nodes}'),
+    [callerPath]:'export function Links({raw}) {return <Menu items={raw}/>;}'})('--strict-warnings');
+  expect(result,1,/entity_navigation_flow_unverified/);
+  assert.match(result.text,/entity_navigation_not_gated_by_meta_entity_read/);
+});
+
+test('同名 JSX 属性和比较运算不能掩盖真实的行变量赋值',t=>{
+  const source=goodFiles.page.replaceAll('tableRows','rows')
+    .replace('<MasterDataCanvasTable','if (a<b) rows=other;\n<MasterDataCanvasTable');
+  expect(fixture(t,{[pageFile]:source})(),1,rowFailure);
+});
+
+for(const [label,child,caller] of [
+  ['虚拟源与行输入不一致',childList.replace('feed.virtualSource','previous.virtualSource'),callerList],
+  ['调用方通过别名另传旧行',childList,callerList+'\nconst Other=Results;function Old(){return <Other feed={cached}/>;}'],
+  ['同一行输入在消费前被改写',childList.replace('const shown','feed.rows=cache; const shown'),callerList],
+  ['读取源由调用方改写',childList,callerList.replace('return <Results','live.rows=old;return <Results')],
+])test('跨组件行源已失配时仍报告原始失败 '+label,t=>{
+  expect(fixture(t,{[surfaces]:child,[callerPath]:caller})(),1,rowFailure);
+});
+
+test('事件时间线和跨组件行源在普通审计也阻断验收',t=>{
+  for(const [overrides,diagnostic] of [[{[surfaces]:timeline},/timeline_access_requires_review/],
+    [{[surfaces]:childList,[callerPath]:callerList},/record_row_owner_requires_review/]]) {
+    const result=fixture(t,overrides)();
+    expect(result,2,diagnostic);
+    assert.match(result.text,/status: REVIEW_REQUIRED/);
+  }
+});
+
+test('逐表解析区分 TypeScript 类型实参和同名真实菜单及表格',t=>{
+  const typeOnly=`function Dashboard(){
+    const [menu,update]=useState<HeaderMenu | null>(null);
+    const groups=useMemo<SidebarGroup[]>(()=>[],[]);
+    const view=ref<PanelTable | undefined>();
+    return <Panel/>;
+  }`;
+  expect(fixture(t,{[surfaces]:typeOnly})('--strict-warnings'),0);
+  const unsafe=typeOnly.replace('<Panel/>','<><PanelTable rows={old}/><HeaderMenu items={raw}/></>');
+  const result=fixture(t,{[surfaces]:unsafe})('--strict-warnings');
+  expect(result,1,/entity_navigation_not_gated_by_meta_entity_read: .*Surfaces\.tsx:5/);
+  assert.match(result.text,/record_rows_not_cleared_on_read_revoke: .*Surfaces\.tsx:5/);
+});
+test('普通菜单诊断保留独立位置且不能被已过滤的网格代替',t=>{
+  const result=fixture(t,{[surfaces]:board,[callerPath]:'export function Links({raw}) {return <Menu items={raw}/>;}'})();
+  expect(result,1,/entity_navigation_not_gated_by_meta_entity_read: .*Owner\.tsx:1/);
+});
+for(const [label,source] of [
+  ['局部参数遮蔽公开别名',board.replace('nodes,access','nodes,access,Launcher')],
+  ['回调覆盖权限函数',board.replace('nodes,access','nodes,access,canUseEntityOperation')],
+  ['解构覆盖权限函数',board.replace('const go','const {canUseEntityOperation}=other;const go')],
+  ['路由对象重写',board.replace("'/objects/'+key","'/objects/'+encodeURIComponent(key)").replace('const go','const encodeURIComponent=()=>other; const go')],
+  ['闭包修改目标',board.replace("return <Launcher","const override=()=>{entries[0].key=other};return <Launcher")],
+  ['同名输入遮蔽权限',board.replace('node=>canUseEntityOperation(access,node.key','access=>canUseEntityOperation(access,access.key')],
+])test('移动导航来源校验 '+label,t=>{
+  expect(fixture(t,{[surfaces]:source})('--strict-warnings'),1,/entity_navigation_flow_unverified/);
+});
+
+test('逐表解析区分普通行和独立虚拟分页源，行为空仍不能放行旧源',t=>{
+  for (const content of ['rows={tableRows} virtualSource={old}', 'virtualSource={old}']) {
+    const source=goodFiles.page+'\nfunction Other(){return <PanelTable '+content+'/>;}';
+    const result=fixture(t,{[pageFile]:source})();
+    expect(result,1,/record_rows_not_cleared_on_read_revoke: .*PanelTable/);
+  }
+  const actual=goodFiles.page.replace('rows={tableRows}','rows={tableRows} virtualSource={old}');
+  expect(fixture(t,{[pageFile]:actual})(),1,rowFailure);
+});
+
+test('跨组件行源的映射分页源也要求同一输入和正确依赖',t=>{
+  const source=childList.replace('return <DataTable','const pages=useMemo(()=>mapPages(feed.virtualSource,format),[feed.virtualSource,format]);return <DataTable')
+    .replace('virtualSource={feed.virtualSource}','virtualSource={pages}');
+  for (const [child,code] of [
+    [source,2],
+    [source.replace('mapPages(feed.','mapPages(cache.'),1],
+    [source.replace('[feed.virtualSource,format]','[format]'),1],
+  ]) {
+    expect(fixture(t,{[surfaces]:child,[callerPath]:callerList})('--strict-warnings'),code,
+      code===2 ? /record_row_owner_requires_review: .*Owner\.tsx:4/ : rowFailure);
+  }
+});

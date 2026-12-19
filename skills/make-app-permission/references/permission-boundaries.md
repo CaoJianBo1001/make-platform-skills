@@ -33,7 +33,7 @@ Validate the response envelope and derive the current App from `scope` first. Th
 
 Supported decisions are `data.record.read`, `data.record.create`, `data.record.update`, `data.record.bulkUpdate`, `data.record.delete`, `meta.entity.read`, and `meta.field.read`. A valid wildcard is supported only when it matches at least one item in that list; `*.*.*` is therefore supported. Unknown decisions are not future-proof grants: when a new business decision is introduced, update this list, its matching helper, and the conformance cases together.
 
-This local response tolerance does not alter the upstream query: Service still requests only the exact App scope and no platform permission filter. IAM should correct surplus response rows separately.
+This local response tolerance does not alter the upstream query: Service still requests only the exact App scope and no platform permission filter. Only consider a narrower business key set after [equivalence checks](service-principal-permission.md#权限点精简). Keep this selection and validation logic even after filtering.
 
 ## Single-App operations and resources
 

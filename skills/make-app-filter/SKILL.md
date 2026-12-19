@@ -2,7 +2,7 @@
 name: make-app-filter
 description: "Use when generating, integrating, reviewing, or debugging Make App record-list keyword search through Service filter.expression or advanced/conditional/table/header filtering with @qfei-design/make-app-filter. Triggered by 列表搜索, 关键词搜索, 筛选, 高级筛选, 条件筛选, 表格/表头/列头/按字段筛选, CEL/DNF, field-type operators, candidate values, and filter Preset save/echo. In search-only mode, use the package compiler without a filter panel or Preset lifecycle. In advanced-filter mode, use the package panel, permission-aware Entity Preset, and desktop/tablet CanvasTable header linkage; phone uses the mobile panel layout. Consume make-app-permission list access. When make-app-actions is present, a successfully applied filter must clear its selection and invalidate pending work; drafts and failures preserve selection. Does not own page layout, CanvasTable internals, Service route implementation, sorting, grouping, auth, runtime, DSL, Make CLI, or table cell editing."
 metadata:
-  version: 0.1.25
+  version: 0.1.26
 ---
 
 # make-app-filter
@@ -37,6 +37,8 @@ Choose the mode before following the workflow. Panel, controller, filter Preset 
 `search-only` does not load or apply a saved advanced-filter expression behind an absent filter UI. If sorting or grouping independently requires a shared Entity Preset, its own coordinator may still load that Preset; this Skill does not consume its `filter` dimension until advanced filtering is enabled. Both modes still obey the list-access gate and send the package compiler result unchanged to Service.
 
 ## Quick start
+
+高级筛选与排序、分组按 [请求复用与验收](../make-app-service/references/request-reuse.md) 共享已授权 Schema 和同一份 Entity Preset。只搜索不读取筛选维度。
 
 1. Treat any Make record-list request containing "筛选", "高级筛选", "条件筛选", "表格筛选", "表头筛选", "列头筛选", or "按字段筛选" as the same filtering requirement. Desktop/tablet implement both the package-backed toolbar advanced filter and CanvasTable header linkage. Phone uses the package-backed top filter entry without CanvasTable/header linkage.
 2. Locate the host UI package, usually `apps/ui/package.json`. If no UI package exists, stop and report the missing host package.
@@ -124,7 +126,7 @@ Required read procedure for installed `1.0.0+` packages:
 - User and department filter values are identities, not display names. Candidate sources come from the host contract owned by `makeui`/`make-app-service`; do not define transport routes in this Skill.
 - Do not source user/department options from field schema `options`, current table rows, local arrays, or display labels. Current applied values may be merged only to keep labels visible while remote candidates load.
 - Backend Record filters support DateRange, File, and Lookup semantics, but the UI may expose a field only when `@qfei-design/make-app-filter` public APIs support that field/operator combination. If backend docs and package capabilities differ, stop to upgrade/fix the package or report the mismatch; do not hand-write CEL or guess package internals.
-- In advanced-filter mode, on every entity or permission-enabled context change, increment a monotonic request generation and reset the host panel state. Comparing only `entityKey` when a save settles is unsafe because an old `A -> B -> A` result or a result from before access revocation can look current. Search-only still invalidates stale record-query responses without creating panel state.
+- In advanced-filter mode, on every entity, identity, access-generation or permission-enabled context change, increment a monotonic request generation and reset the host panel state. Comparing only `entityKey` when a save settles is unsafe because an old `A -> B -> A` result or a result from before access revocation can look current. Search-only still invalidates stale record-query responses without creating panel state.
 - In advanced-filter mode, use a committed-context reset such as a keyed wrapper plus layout-effect cleanup. Do not mutate request-generation, saving, or context refs during React render.
 - In advanced-filter mode, if saved CEL is unsupported by the current package, keep its raw expression active in backend requests, keep the trigger visibly active, and show a compatibility warning until an explicit replacement or clear saves successfully.
 - In advanced-filter mode, unsupported package fields must be hidden from desktop/tablet and phone field selectors and from desktop/tablet header "按该字段筛选"; do not call `openWithField` for unknown fields, invalid field keys, or package-unsupported field/operator combinations.
@@ -149,7 +151,7 @@ Required read procedure for installed `1.0.0+` packages:
 - The host keeps search text separate from advanced filter state. Search-only compiles `compileListFilter({ fields, searchText })`; advanced-filter mode combines applied filter and search through `compileListFilter({ fields, searchText, advancedFilter })`.
 - Closing the owning desktop/tablet Popover or phone Sheet without confirmation discards unconfirmed draft changes through the package controller reset flow.
 - The clear action changes only the draft; it affects the applied filter only after the active mode's confirm action (`确认` on desktop/tablet, `完成` on phone) succeeds.
-- Object/entity or permission-enabled context changes clear transient search state and invalidate old requests. In advanced-filter mode, also clear filter/panel state and reload the Entity Preset only when access is enabled; clear header state and reset desktop/tablet table object-level transient state when mounted. Phone has no header filter UI. Search-only does not reload the filter Preset.
+- Object/entity or permission-enabled context changes clear transient search state and invalidate old requests. In advanced-filter mode, also clear filter/panel state and resolve the shared Entity Preset only when access is enabled; clear header state and reset desktop/tablet table object-level transient state when mounted. Phone has no header filter UI. Search-only does not reload the filter Preset.
 
 ## Collaboration rules
 

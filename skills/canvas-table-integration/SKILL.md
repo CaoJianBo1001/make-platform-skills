@@ -2,7 +2,7 @@
 name: canvas-table-integration
 description: "Use when integrating `@qfei-design/canvas-table` into an app or page. Covers consumer-side local, virtual, large-data fast-scroll, and grouped tables; public props/methods/events; row-head and header menus; selection, Shift 200 条上限, row colors, drag, fixed columns, summaries, empty states, async row sync, canvas interactions, cell editing, and Make schema field display. Make record lists use make-app-actions for the default selectable record-action workflow. Use make-app-sort for record sorting and header sort controllers. Route Make record-list grouping behavior, Preset, groupFilter, and leaf pagination to make-app-group. Route Service-side AbortSignal propagation to make-app-service. Only supports `@qfei-design/canvas-table`, not UI-library tables. Does not own Make DSL (use makedsl), page layout (use makeui), or table-library maintenance. Read package AI docs, choose Track A or C, layer Track B for editing, and use public APIs only."
 metadata:
-  version: 0.1.34
+  version: 0.1.35
 ---
 
 # canvas-table-integration
@@ -36,7 +36,7 @@ Hard Track B rule: every CanvasTable cell edit / 单元格编辑 implementation 
 1. Confirm this is a consumer-side table integration, not table-library maintenance.
 2. Check the installed `@qfei-design/canvas-table` version and read its package AI docs in the required order below. Use the [verified installation baseline](#pre-flight-check) for new integrations or requested CanvasTable upgrades. Integrations that combine business row colors with selection or hover require the published `@qfei-design/canvas-table@^1.3.1` contract.
 3. Choose base Track A or Track C. Add Track B as an editing enhancement when required; for editable Make schema tables use Track C plus Track B.
-4. For Make schema tables, load and normalize schema fields before initializing the table; build `IColumn[]` plus renderers from the normalized field types, schema `field.properties`, and the shared field type registry. Desktop/tablet field headers also get the default Lucide type icon through the public `prefixRender` API; use [makeui's field-type icon contract](../makeui/references/field-type-icons.md) for the exact mapping.
+4. For Make schema tables, select normalized fields from the current authorized App Schema before table initialization. Follow [请求复用与验收](../make-app-service/references/request-reuse.md) for Make page changes. Build `IColumn[]` plus renderers from the normalized field types, schema `field.properties`, and the shared field type registry. Desktop/tablet field headers also get the default Lucide type icon through the public `prefixRender` API; use [makeui's field-type icon contract](../makeui/references/field-type-icons.md) for the exact mapping.
 5. Read only the base-track references and, when editing is in scope, the Track B references from the topic map.
 6. Start from the package recipe/example when available, then adapt with the smallest project-local diff.
 7. Enable table row defaults unless the user explicitly opts out: `showSN` sequence numbers and the [row-head detail action](references/row-head-action-patterns.md) through `bodyRowHeadSuffixOptions`, with the corresponding keyboard entry.

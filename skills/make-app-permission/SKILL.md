@@ -1,8 +1,8 @@
 ---
 name: make-app-permission
-description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
+description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.11
+  version: 0.4.14
 ---
 
 # make-app-permission
@@ -39,6 +39,8 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 
 本 Skill 随包提供权限点清单、principal 响应、Schema 集合及字段规则，使用者无需访问内部设计文档。实际接口与本地合同不一致或语义未定义时，先提出具体疑问，不自行增加权限点或规则。Console 配置方式、配置合法性与权限后端聚合实现不属于本 Skill。
 
+服务端默认只发 App 范围，保留每个授权关口。收窄 IAM 权限点须通过[决策等价验证](references/service-principal-permission.md#权限点精简)和[固定过滤验收](references/principal-filter-verification.md)，核实真实请求和授权结果。
+
 ## Required contract
 
 本节的 `createFields ∩ data.record.create 字段状态` 规则适用于普通新建。对象有有效 `bpmDefinitionKey` 时，先按 [make-app-approval](../make-app-approval/SKILL.md) 选择审批新建分支：UI 和 Service 均以启动配置授权字段为准，不再与普通 IAM 字段集合求交；应用、对象及新建操作权限仍保留。此例外不扩展到普通已有记录编辑，也不把“我的审批”固定导航作为业务对象菜单权限项。详细合同见 [审批新建字段](../make-app-approval/references/initiation-contract.md)。我的审批节点办理另按 [任务详情授权](../make-app-approval/references/task-detail.md) 使用当前任务 fieldPermission/actions，字段定义来自 bpm-task 响应的 data.formMetadata，不从普通 entity/Schema 补字段、不套普通 update 字段或启动节点权限；Workflow 执行最终授权。节点元数据不写回普通 Schema/权限缓存。节点附件预上传重查任务授权，发起人撤回依据最新流程 starter；这些能力不放宽普通 CRUD。
@@ -61,7 +63,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 - Exclude ID and system audit fields from create capability. Keep existing audit-field edit capability when the field is visible, update-authorized, and supported by the host editor.
 - Keep create-only invisible fields available only in create mode. `creatable` alone does not grant read or edit; evaluate any coexisting members independently.
 - Add App/object/fixed-route guards; hiding menus or buttons is not authorization. Recheck handlers before reads and mutations.
-- Refresh permission and permission-trimmed Schema in one access generation before data refresh. Invalidate stale permission, Schema, form, and record work. Record-read denial does not revoke an independent create route's permission; descendants of the replaced business content still unmount. Operation-only refusal preserves allowed inputs.
+- 浏览器直接读取普通完整 Schema 时，每次通过认证进入 App（含重载）先取权限再取裁剪后的 Schema，各一次。固定页面通过独立能力接口初始化时按[固定页面验收](references/fixed-service-verification.md#验收顺序)计数。两种路径都按[请求次数验收](../make-app-service/references/request-reuse.md#验收矩阵)验证菜单往返和普通业务刷新复用访问结果。[显式恢复](references/ui-permission-runtime.md#refresh-generation)先停用旧授权、Schema、表单与记录请求，新权限和 Schema 同时生效后再按授权读取。记录拒读卸载被替换内容及子组件，保留独立创建资格。单次操作被拒保留已授权输入。
 - Fail closed on permission or Schema failure. Leave row-level `dataCondition` enforcement to backend APIs.
 - Permission and Schema request failures must retain the safe structured `kind/status/title/description/traceId` from the shared request adapter through Provider state to the error outlet. Use `make-app-observability` for request-error classification and card presentation; do not reduce these failures to a plain string or expose raw upstream errors. A denied permission result is still a forbidden state, not a fabricated request failure.
 - Add Service/schema, permission-model, route/page, payload, special-field, refresh, and negative audit tests.
@@ -75,6 +77,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 | Providers, helpers, routes, create/edit flow, payload, refresh, Lookup | `references/ui-permission-runtime.md` |
 | Exact ID/audit create exclusions and edit compatibility | `references/system-field-contract.md` |
 | Required tests, audit signals, completion blockers | `references/testing-and-audit.md` |
+| 固定业务路由、首存和访问恢复的行为验证 | [固定页面验收](references/fixed-service-verification.md) |
 | Auth/session | Use `make-app-auth` |
 | Schema/API transport and cache | Use `make-app-service` |
 | Form/empty-state presentation | Use `makeui` |
@@ -83,6 +86,8 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 | Runtime gateway and packaging | Use `make-app-runtime` |
 
 ## Audit
+
+普通项目保留原静态审计。只有已核对完整路由清单和唯一创建入口的固定页面，才可按[固定页面验收](references/fixed-service-verification.md)提供 `--fixed-service-adapter`。`--strict-warnings` 将所有警告列为失败。各适配器分别验证自己的范围，不能覆盖其他失败、待复核项或宿主测试。
 
 本地运行先定位当前安装的 Skill 目录，将 `<skill-dir>` 替换为其绝对路径；项目根目录和宿主适配器参数也使用绝对路径，并保留引号。命令可从宿主工作目录执行，详见 [验证命令与安装路径](references/testing-and-audit.md#验证命令与安装路径)。
 
@@ -97,9 +102,11 @@ node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" \
   --feedback-adapter "<project-root>/test/adapters/administrator-feedback.mjs"
 ```
 
-The command above is for local verification through the installed Skill. For the host's default test/CI/publish gate, follow [Host gate integration](references/testing-and-audit.md#host-gate-integration) and invoke the project-local runner with `--feedback-adapter`; existing `--config <json-file>` can be used with it. Copy the complete sibling scripts directory, including `administrator-feedback-audit.mjs` and `administrator-feedback-conformance-suite.mjs`, when making it project-local. No adapter or failing host behavior exits nonzero; optional SDK/backend absence is tested by the contract, not used to skip it. This remains a project gate, not an automatic makecli hook.
+The command above is for local verification through the installed Skill. For the host's default test/CI/publish gate, follow [Host gate integration](references/testing-and-audit.md#host-gate-integration) and invoke the project-local runner with `--feedback-adapter`; existing `--config <json-file>` can be used with it. Use the complete versioned scripts directory for every local gate. No adapter or failing host behavior exits nonzero; optional SDK/backend absence is tested by the contract, not used to skip it. This remains a project gate, not an automatic makecli hook.
 
-Treat failures as blockers and warnings as review items. Exit codes are 0 for PASS, 1 for failure and 2 for REVIEW_REQUIRED or invalid usage; distinguish the latter by the diagnostic. Do not mask nonzero exits or describe REVIEW_REQUIRED as an automated pass. The audit is heuristic and never replaces runtime tests.
+按[平台审计回归](references/testing-and-audit.md#平台审计回归)逐表核实实际请求对象、最终行源、权限上下文和刷新来源。分别确认审批历史、导航目标和业务记录的授权依据，追到每个调用方并验证字段单独收窄。按[出站核验](references/principal-filter-verification.md#先核实出站请求)检查 IAM 最终报文，区分请求和响应处理。按[验收规则](references/testing-and-audit.md#completion-rule)分别记录原始审计、宿主行为和发布结果。项目补测不能覆盖审计失败。
+
+仅 `PASS`（0）通过。`FAIL`（1）和 `REVIEW_REQUIRED`（2）均阻断，参数错误（2）按诊断区分。逐项复核警告，保留运行时测试。
 It rejects obvious `fieldAccess` state-array coercion through `String(...)`, text helpers, template interpolation, `.toString()`, or `.join()` when the coerced value affects normalization output or permission evaluation, including direct control-flow conditions. Diagnostic-only logging, comments, and string literals inside a named normalization helper must not fail the audit, regardless of whether the parameter uses a generic or `fieldAccess`-specific name. The executable behavior contract remains authoritative.
 
 Also expose a thin host adapter and run the executable behavior contract:

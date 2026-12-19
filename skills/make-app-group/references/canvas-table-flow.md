@@ -21,8 +21,7 @@ virtual pages, or row caches into grouped mode.
 
 ## Initial grouped render
 
-Before creating a grouped table, request root groups page 1 through the host data
-lifecycle.
+桌面和平板创建分组表前，按 [请求复用与验收](../../make-app-service/references/request-reuse.md) 由宿主提供根分组第一页和同一版本的总组数。重建表格时清空旧实例状态，对独立保存、已完成的结果重新验证授权、查询和时效。未命中或失效时才请求，不能从旧实例接收迟到回调。手机保持普通记录模式。
 
 For grouped mode only, ensure there is at least one left-fixed visible data
 column before passing columns to `GroupTableComponent`. If no visible data column

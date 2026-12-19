@@ -2,7 +2,7 @@
 name: make-app-analytics
 description: "Use when a Make App PRD or iteration requests business reports, analytical charts, KPI cards, trends, composition, rankings, 数据分析/可视化, or fixes to existing analytics layout/request/performance behavior. Includes intent such as 看每月金额如何变化. Select the smallest useful surface from verified business metrics and data, then guide host–analytics-package integration. Does not own temporary CLI lookups, existing list totals, record-list grouping, print/export reports, IAM policy, or runtime conversational BI; ordinary App creation alone does not trigger analytics."
 metadata:
-  version: 0.1.21
+  version: 0.1.22
 ---
 
 # make-app-analytics
@@ -17,6 +17,8 @@ metadata:
 - “想了解每月变化”“哪些类别贡献最高”等业务意图也能触发，不要求用户说出包名。手机工作台的业务入口网格、待办入口或一个日期／金额字段不表示分析需求；“工作台”含义不明时先查 PRD，仅在确实影响范围时澄清。
 
 ## 已触发后的工作流
+
+先按 [通用请求验收](../make-app-service/references/request-reuse.md) 区分页面复用和重新执行。对照独立基准答案验证合并前后口径、数值和完整性，再比较请求次数。不能证明等价的统计保留原查询。
 
 1. 复用 PRD、已确认口径和宿主调用链。明确要回答的问题、记录粒度、时间字段与范围、状态、去重、空值和单位。关键语义无法确定且会改变结果时才集中询问；不要让用户选择图表类型或完成技术问卷。多指标、专题页或驾驶舱先读 [分析规划与渐进建设](references/analysis-planning.md)，单卡单图只记录必要决策。
 2. 选最小交付：一个指标嵌入卡片，一个趋势／构成问题嵌入一张图，多项相关问题才组合专题页或页签。需要复用宿主适配器不意味着必须增加分析中心。嵌入列表并要求随列表筛选时，先读 [列表筛选联动](references/list-filter-integration.md)，核对全部已应用条件能否等价进入统计；不能静默忽略关键词、多选或条件组。

@@ -1,0 +1,312 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { correctAdapterSource } from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
+import { isRegisteredPermission } from '../skills/make-app-permission/scripts/permission-registry.mjs';
+
+const read = name => readFileSync(new URL('../skills/' + name, import.meta.url), 'utf8');
+const guide = (skill, name) => read('make-app-' + skill + '/references/' + name + '.md');
+
+test('入口直接交接应用级复用，覆盖普通 CRUD、分析和 Preset', () => {
+  for (const skill of ['make-app-service', 'makeui', 'make-app-analytics', 'make-app-filter', 'make-app-sort', 'make-app-group', 'make-app-actions', 'canvas-table-integration']) {
+    const entry = read(skill + '/SKILL.md');
+    assert.ok(entry.includes('references/request-reuse.md'), skill);
+  }
+  assert.ok(read('makeui/references/list-page-layout.md').includes('request-reuse.md'));
+  assert.doesNotMatch(read('canvas-table-integration/references/make-field-display-patterns.md'),
+    /load the runtime schema fields from the host API/);
+  assert.ok(guide('analytics', 'acceptance').includes('request-reuse.md'));
+});
+
+test('按浏览器实际请求选择进入阶段的计数验收，固定路由也可直接读取普通 Schema', () => {
+  const matrix = guide('service', 'request-reuse').split('## 验收矩阵')[1].split('### 接入宿主测试')[0];
+  assert.match(matrix, /浏览器直接读取普通完整 Schema.*固定路由.*`enter`/);
+  assert.match(matrix, /独立能力接口.*fixed-service-verification\.md#验收顺序.*不套用 `enter`/);
+  assert.match(matrix, /不得.*`capabilities`.*`schema`.*补发/);
+  const fixed = guide('permission', 'fixed-service-verification').split('## 验收顺序')[1];
+  assert.match(fixed, /权限.*1 次.*能力.*1 次.*权限代理.*IAM.*能力计算.*IAM.*Schema/);
+  assert.match(fixed, /成功.*空授权.*权限.*1 次.*能力.*业务.*0 次.*permission-failed/);
+  for (const source of [read('make-app-service/SKILL.md'), guide('service', 'testing-and-safety')]) {
+    const instruction = source.split('\n').find(line => line.includes('assert-read-step.mjs'));
+    assert.match(instruction, /request-reuse\.md#验收矩阵.*Schema.*`enter`.*fixed-service-verification\.md/);
+  }
+});
+
+test('禁止把普通刷新当成访问恢复，禁止从 Schema 推导授权', () => {
+  const ui = guide('permission', 'ui-permission-runtime');
+  const rules = guide('permission', 'testing-and-audit');
+  assert.doesNotMatch(rules, /page refresh without browser reload/);
+  assert.doesNotMatch(read('make-app-permission/SKILL.md'), /one access generation before data refresh/);
+  for (const term of ['pathname', 'StrictMode', '浏览器刷新', '拒绝', '下拉', 'createFields', 'editableFields', 'meta.entity.read']) {
+    assert.ok(ui.includes(term), term);
+  }
+  assert.ok(rules.includes('request-reuse.md') && rules.includes('access_reload_requires_review'));
+  const refresh = ui.match(/```text\n([^`]*refreshPermissions\(\)[^`]*)```/)?.[1];
+  assert.ok(refresh);
+  assert.match(refresh, /blockPreviousAccess[\s\S]+refreshPermissions\(\)[\s\S]+assertCurrent[\s\S]+refreshSchema\(\)[\s\S]+assertCurrent[\s\S]+advanceAccessGeneration/);
+  assert.doesNotMatch(guide('permission', 'service-principal-permission'), /Only add a safe .*diagnostic/);
+});
+
+test('恢复先阻断并失效，不能让 IAM 等待期间继续使用旧 Schema', () => {
+  const tests = guide('permission', 'testing-and-audit');
+  const section = tests.split('## Refresh tests')[1].split('\n## ')[0];
+  assert.doesNotMatch(section, /permission, Schema invalidation|断言 IAM 和 Schema 各新增 0 次/);
+  assert.match(section, /普通业务刷新.*浏览器.*权限.*Schema.*0 次.*Service.*复核/);
+  assert.match(guide('service', 'request-reuse'), /权限列只计浏览器.*Schema 列只计.*下游.*复核/);
+  assert.match(section, /停用旧授权.*失效.*权限请求.*Schema 请求.*原子/);
+  assert.match(guide('permission', 'ui-permission-runtime'),
+    /blockPreviousAccessAndStartRecovery\(\)\s+invalidateSchemaCache\(\)\s+nextAccess = await refreshPermissions\(\)/);
+});
+
+test('筛选、排序、分组共用 Preset 读取、失效与失败处理规则', () => {
+  const reuse = guide('service', 'request-reuse');
+  const shared = reuse.split('## 共享 Entity Preset\n')[1]?.split('\n## ')[0];
+  assert.ok(shared, '筛选、排序、分组需要共同的读取与保存规则');
+  assert.match(shared, /GET \/api\/make\/app\/entities\/:entityKey\/preset/);
+  assert.match(shared, /同一授权.*页面代次.*对象.*配置版本.*一次/);
+  assert.match(shared, /保存失败.*保留.*重试.*仍有权/);
+  assert.match(shared, /结果未知.*不得重发/);
+  assert.match(reuse, /## Preset 读取失败/);
+  for (const term of ['401', '403', '业务码', '零次', '未确认', '最后一次', '旧账号']) assert.ok(reuse.includes(term), term);
+  for (const name of ['filter', 'sort', 'group']) {
+    const flow = guide(name, name === 'filter' ? 'preset-integration' : 'preset-and-data-flow');
+    assert.doesNotMatch(flow, /load normalized schema \+ GET|Schema and Preset may load concurrently/);
+    assert.match(flow, /授权代次[^。\n]*(重建|重置|变更|变化)/);
+    assert.match(flow, /旧[^。\n]*在途/);
+    assert.doesNotMatch(flow, /On (?:the first Preset load|first-load Preset) failure,/);
+    assert.ok(flow.includes('request-reuse.md#preset-读取失败'), name);
+    assert.match(flow, /身份失效.*拒绝.*不得.*降级/);
+    assert.ok(flow.includes('request-reuse.md#共享-entity-preset'), name);
+    assert.match(flow, /空(筛选|排序|分组).*仍有效/);
+    assert.ok(guide(name, 'testing-and-pitfalls').includes('request-reuse.md#preset-读取失败'), name);
+  }
+});
+
+test('权限点精简的可执行对照是附加条件，不能代替授权或跳过独立门禁', () => {
+  for (const source of [read('make-app-permission/SKILL.md'), guide('permission', 'testing-and-audit'),
+    guide('permission', 'service-principal-permission')]) {
+    assert.ok(source.includes('principal-filter-verification.md'));
+  }
+  const proof = guide('permission', 'principal-filter-verification');
+  for (const term of ['--filter-adapter', 'currentTarget', 'comparisons', 'exerciseRoute', 'iamRevision',
+    'policyRevision', '仅含 `scope`', '通配', '独立', '消费点', 'REVIEW_REQUIRED', '不能替代', '脱敏']) {
+    assert.ok(proof.includes(term), term);
+  }
+});
+
+test('普通排序仅影响记录和分组叶子，根组及子组按 group.order', () => {
+  assert.match(guide('service', 'request-reuse'), /根组.*子组.*order.*不含.*sort/);
+  const flow = guide('sort', 'preset-and-data-flow');
+  assert.doesNotMatch(flow, /pass the same applied filter and sort to the group|filter\/sort \(plain records or desktop/);
+  for (const name of ['sort', 'group']) {
+    const text = guide(name, 'preset-and-data-flow');
+    assert.match(text, /根组.*子组.*group.*order.*不传.*sort/);
+    assert.match(text, /普通记录.*叶子.*sort/);
+    assert.match(text, /仅.*排序.*根组.*重查/);
+    const acceptance = guide(name, 'testing-and-pitfalls');
+    assert.match(acceptance, /根组.*子组.*fieldKey.*order.*groupFilter.*分页/);
+    assert.doesNotMatch(acceptance, /分组只传剩余层级/);
+  }
+  assert.match(guide('group', 'service-contract'), /sort` applies to ordinary records and grouped leaf records only/);
+});
+
+test('复用要有失效边界，统计合并须先核对独立基准结果', () => {
+  const reuse = guide('service', 'request-reuse');
+  for (const term of ['A → B → A', 'StrictMode', '显式刷新', '失效', '在途', '旧请求', '取消', '预检', '仅搜索', 'Trace', 'P95', 'assert-read-step.mjs']) {
+    assert.ok(reuse.includes(term), term);
+  }
+  const plan = guide('service', 'aggregate-query-planning');
+  for (const term of ['HAVING', 'NULL', '分母', '去重计数', '独立查询', '草稿', '最终复核', 'assertActive']) {
+    assert.ok(plan.includes(term), term);
+  }
+  const ui = guide('analytics', 'query-performance');
+  assert.ok(ui.includes('request-reuse.md') && ui.includes('execute'));
+  assert.doesNotMatch(ui, /按需求重新查询该页业务结果/);
+});
+
+test('先授权和处理失效，再命中。业务时效与文档内的权限代次相互独立', () => {
+  const guideText = guide('service', 'request-reuse');
+  const rows = guideText.split('## 验收矩阵')[1].split('\n### ')[0].split('\n');
+  for (const [action, access, business] of [
+    ['首次进入', '1', /每个唯一请求一次/],
+    ['切换到新对象', '0', /按需.*列表或根分组/],
+    ['返回 A，条件一致', '0', /^0/],
+    ['聚焦或重连，结果仍有效', '0', /^0/],
+    ['返回或重连时缺少时效依据', '0', /校验或取新/],
+    ['刷新列表', '0', /必须读到变更/],
+    ['保存、删除或审批成功', '0', /受影响的可见查询/],
+    ['浏览器刷新', '1', /新授权和新值/],
+  ]) {
+    const row = rows.find(line => line.startsWith('| ' + action));
+    assert.ok(row, action);
+    const [, , permission, schema, data] = row.split('|').map(cell => cell.trim());
+    assert.deepEqual([permission, schema], [access, access], action);
+    assert.match(data, business, action);
+  }
+  const steps = ['当前能读且确有消费者吗', '是同一查询吗', '必须取新值吗', '能证明有效吗', '已在请求或已有结果吗'];
+  let index = -1;
+  for (const step of steps) {
+    const next = guideText.indexOf('| ' + step);
+    assert.ok(next > index, '顺序错误或缺少 ' + step);
+    index = next;
+  }
+  for (const term of ['其他用户', '其他标签页', '写入结果未知', '刷新失败', '过期', '跨页', '数据版本']) {
+    assert.ok(guideText.includes(term), term);
+  }
+  assert.ok(guide('analytics', 'query-performance').includes('时效依据'));
+  assert.ok(guide('permission', 'ui-permission-runtime').includes('业务结果'));
+  const layout = read('makeui/references/list-page-layout.md');
+  assert.match(layout, /关闭只读详情[^。]*仍有效/);
+  assert.doesNotMatch(read('makeui/SKILL.md'), /refresh permission reload/);
+  assert.match(guideText, /Preset[^。]*降级[^。]*拒绝/);
+});
+
+test('切对象必须清理表格实例状态，返回有效结果可复用，手机不执行分组查询', () => {
+  const service = guide('service', 'request-reuse');
+  assert.match(service, /手机[^。\n]*普通[^。\n]*分组/);
+  assert.match(service, /在途 PATCH[^。\n]+旧版/);
+  assert.match(service, /旧页面[^。\n]+失效/);
+  for (const name of ['preset-and-data-flow', 'canvas-table-flow']) {
+    const doc = guide('group', name);
+    assert.doesNotMatch(doc, /request root groups? page 1/i);
+    assert.ok(doc.includes('request-reuse.md') && doc.includes('已完成'), name);
+  }
+  assert.doesNotMatch(read('make-app-group/SKILL.md'), /first request the root group page/);
+  assert.doesNotMatch(guide('sort', 'preset-and-data-flow'), /-> request records\s*\n/);
+  assert.doesNotMatch(guide('filter', 'preset-integration'), /save success updates applied state and reloads records/);
+});
+
+// Exercise the documented IAM body against the existing conformance model.
+// Exact membership here simulates the filter only, never the IAM policy engine.
+test('IAM 示例仅覆盖已登记的七类消费点，精确筛选不能静默丢掉通配拒绝或非法行', async () => {
+  const doc = guide('permission', 'service-principal-permission');
+  const json = doc.match(/<!-- app-permission-filter -->\s*```json\n([\s\S]*?)```/)?.[1];
+  assert.ok(json, '缺少可执行的受约束请求示例');
+  const { scope, filter } = JSON.parse(json);
+  assert.equal(scope, 'make://<tenantId>/meta/app/<appKey>');
+  const keys = ['meta.entity.read', 'meta.field.read', 'data.record.read', 'data.record.create',
+    'data.record.update', 'data.record.delete', 'data.record.bulkUpdate'];
+  assert.ok(keys.every(isRegisteredPermission));
+  assert.deepEqual(JSON.parse(json), { scope, filter: { expression: "permissionKey in ['" + keys.join("', '") + "']" } });
+  for (const term of ['等价', '通配', '未证明', '拒绝', '不可分类']) assert.ok(doc.includes(term), term);
+  const model = await import('data:text/javascript,' + encodeURIComponent(correctAdapterSource));
+  const app = 'make://tenant-1/meta/app/TestApp';
+  const row = (permissionKey, overrides) => ({ resource: app, effect: 'allow', permissionKey, fieldAccess: {}, ...overrides });
+  const decisions = permissions => {
+    const access = model.normalizeAccess({ principal: 'fixture', scope: app, permissions });
+    return ['orders', 'private'].map(entity => ({
+      operations: keys.map(key => model.canUseEntityOperation(access, entity, key)),
+      fields: ['title', 'cost'].map(field => [
+        model.canReadEntityField(access, entity, field),
+        model.canCreateEntityField(access, entity, field),
+        model.canUpdateEntityField(access, entity, field),
+        model.canUpdateEntityField(access, entity, field, 'data.record.bulkUpdate'),
+      ]),
+      states: access.permissions.map(p => p.fieldAccess),
+    }));
+  };
+  const select = rows => rows.filter(row => keys.includes(row.permissionKey));
+  const full = [
+    ...keys.map(key => row(key, key === 'data.record.update' ? { fieldAccess: { title: ['readonly', 'editable'], '*': ['hidden'] } } : {})),
+    row('data.record.delete', { resource: app + '/entity/private', effect: 'deny' }),
+    row('iam.role.read'), row('meta.app.update'),
+  ];
+  const baseline = decisions(full);
+  assert.deepEqual(baseline[0].fields, [[true, true, true, true], [true, true, false, true]]);
+  assert.equal(baseline[1].operations[keys.indexOf('data.record.delete')], false);
+  assert.deepEqual(decisions(select(full)), baseline);
+  const noDeny = select(full).filter(row => row.effect !== 'deny');
+  assert.notDeepEqual(decisions(noDeny), baseline);
+  const missingState = select(full).map(p => p.permissionKey !== 'data.record.update' ? p :
+    { ...p, fieldAccess: { title: ['readonly'], '*': ['hidden'] } });
+  assert.notDeepEqual(decisions(missingState), baseline);
+  for (const extra of [
+    row('data.record.*', { effect: 'deny' }),
+    row('*.record.update', { effect: 'deny', resource: app + '/entity/*' }),
+    row('meta.field'), row('iam.role.read', { resource: '?' }),
+  ]) {
+    const raw = full.concat(extra);
+    assert.notDeepEqual(decisions(select(raw)), decisions(raw), extra.permissionKey);
+  }
+  const createOnly = [row('data.record.create', { fieldAccess: { '*': ['hidden'] } })];
+  assert.deepEqual(decisions(createOnly)[0].operations, keys.map(key => key === 'data.record.create'));
+  assert.deepEqual(decisions(createOnly)[0].fields[0], [false, false, false, false]);
+  const updateDenied = full.concat(row('data.record.update', { effect: 'deny' }));
+  assert.deepEqual(decisions(select(updateDenied))[0].fields[0], [true, true, false, true]);
+  assert.equal(decisions(select(updateDenied))[0].operations[keys.indexOf('data.record.update')], false);
+  const wildcardAllow = [row('*.*.*')];
+  assert.notDeepEqual(decisions(select(wildcardAllow)), decisions(wildcardAllow));
+});
+
+test('隔离复制的计数断言校验实际发起次数、先后、命中与下游读放大', async t => {
+  const temp = mkdtempSync(join(tmpdir(), 'request steps '));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const file = join(temp, 'assert-read-step.mjs');
+  copyFileSync(new URL('../skills/make-app-service/scripts/assert-read-step.mjs', import.meta.url), file);
+  const { assertReadStep } = await import(pathToFileURL(file));
+  const zero = { stage: 'reuse', browser: [], reads: [], downstream: [], expectedDownstream: [] };
+  const first = { stage: 'enter', browser: ['permission', 'schema', 'preset:A', 'records:A'], reads: ['preset:A', 'records:A'],
+    downstream: ['iam', 'meta', 'preset:A', 'data:A'], expectedDownstream: ['iam', 'meta', 'preset:A', 'data:A'] };
+  const report = { stage: 'read', browser: ['query:A'], reads: ['query:A'],
+    downstream: ['iam:start', 'meta', 'aggregate:A', 'iam:finish'],
+    expectedDownstream: ['iam:start', 'meta', 'aggregate:A', 'iam:finish'] };
+  const failed = { ...zero, stage: 'permission-failed', browser: ['permission'], downstream: ['iam'], expectedDownstream: ['iam'] };
+  const schemaFailed = { ...failed, stage: 'schema-failed', browser: ['permission', 'schema'],
+    downstream: ['iam', 'meta'], expectedDownstream: ['iam', 'meta'] };
+  const schemaEntry = { ...schemaFailed, stage: 'enter' };
+  const parallel = { ...first, reads: ['preset:A', ['records:A', 'summary:A']],
+    browser: ['permission', 'schema', 'preset:A', 'summary:A', 'records:A'],
+    downstream: [...first.downstream, 'aggregate:A'],
+    expectedDownstream: ['iam', 'meta', 'preset:A', ['aggregate:A', 'data:A']] };
+  const deniedPreset = { ...zero, stage: 'read', reads: ['preset:A'], browser: ['preset:A'],
+    downstream: ['preset:A'], expectedDownstream: ['preset:A'] };
+  const reorderedLeaf = { ...zero, stage: 'read', reads: ['leaf:A'], browser: ['leaf:A'],
+    downstream: ['records:A'], expectedDownstream: ['records:A'] };
+  for (const valid of [first, schemaEntry, zero, report, failed, schemaFailed, deniedPreset, reorderedLeaf, { ...zero, stage: 'blocked' },
+    parallel,
+    { ...report, downstream: ['iam', 'meta', 'aggregate:A', 'iam'], expectedDownstream: ['iam', 'meta', 'aggregate:A', 'iam'] },
+    { ...report, reads: ['records:B'], browser: ['records:B'], downstream: ['data:B'], expectedDownstream: ['data:B'] }]) {
+    assertReadStep(valid);
+  }
+  for (const wrong of [
+    // 固定页面的独立能力请求和成功空授权均不能当作普通 Schema 进入。
+    { ...zero, stage: 'enter', browser: ['permission', 'capabilities'],
+      downstream: ['iam', 'iam', 'meta'], expectedDownstream: ['iam', 'iam', 'meta'] },
+    { ...zero, stage: 'enter', browser: ['permission'], downstream: ['iam'], expectedDownstream: ['iam'] },
+    { ...deniedPreset, browser: ['preset:A', 'records:A'] },
+    { ...deniedPreset, downstream: ['preset:A', 'groups:A'] },
+    { ...reorderedLeaf, browser: ['root:A', 'child:A', 'leaf:A'] },
+    { ...first, browser: ['schema', 'permission', ...first.reads] },
+    { ...first, browser: ['permission', 'records:A', 'schema', 'preset:A'] },
+    { ...first, browser: ['permission', 'schema', 'records:A', 'preset:A'] },
+    { ...parallel, browser: ['permission', 'schema', 'summary:A', 'preset:A', 'records:A'] },
+    { ...parallel, reads: ['preset:A', ['summary:A', 'preset:A']] },
+    { ...zero, stage: 'read', reads: [[]] },
+    { ...zero, stage: 'read', reads: [['permission']], browser: ['permission'] },
+    { ...first, browser: [...first.browser, 'preset:A'] },
+    { ...first, browser: [...first.browser, 'permission', 'schema'] },
+    { ...first, reads: ['preset:A', 'records:A', 'records:A'], browser: [...first.browser, 'records:A'] },
+    { ...failed, browser: ['permission', 'schema'] },
+    { ...schemaFailed, browser: [...schemaFailed.browser, 'records:A'] },
+    { ...zero, browser: ['permission'] }, { ...zero, browser: ['records:A'] },
+    { ...zero, stage: 'blocked', browser: ['query:A'], reads: ['query:A'] },
+    { ...zero, downstream: ['iam'], expectedDownstream: ['iam'] },
+    { ...zero, stage: 'read' }, { ...zero, stage: 'unknown' },
+    { ...report, browser: ['permission', ...report.browser] }, { ...report, browser: ['schema', ...report.browser] },
+    { ...report, downstream: report.downstream.slice(1, -1) },
+    { ...report, browser: [] }, { ...report, browser: ['query:A', 'query:A'] },
+    { ...report, browser: ['query:B'] }, { ...report, reads: ['schema'], browser: ['schema'] },
+    { ...report, downstream: [...report.downstream, 'iam'] },
+    { ...report, downstream: ['iam:start', 'meta', 'aggregate:A'] },
+    { ...report, downstream: ['iam:start', 'meta', 'aggregate:B', 'iam:finish'] },
+    { ...report, downstream: ['aggregate:A', 'iam:start', 'meta', 'iam:finish'] },
+    { ...report, downstream: ['iam:start', 'meta', 'iam:finish', 'aggregate:A'] },
+    { ...parallel, downstream: ['iam', 'meta', 'aggregate:A', 'preset:A', 'data:A'] },
+    { ...report, expectedDownstream: [...report.expectedDownstream, []] },
+    { ...report, expectedDownstream: [[report.expectedDownstream]] },
+    { ...report, expectedDownstream: undefined }, { ...report, browser: [null] },
+  ]) assert.throws(() => assertReadStep(wrong), { name: 'AssertionError' });
+});
