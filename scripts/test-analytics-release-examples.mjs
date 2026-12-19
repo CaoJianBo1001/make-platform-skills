@@ -83,6 +83,57 @@ if (!root) {
     import(pathToFileURL(resolve(root, manifest.exports[entry].import)).href);
   const server = await load('./server');
   await verifyAggregatePlan(server);
+  await assert.rejects(verifyAggregatePlan({
+    ...server,
+    createAnalysisService(options) {
+      const real = server.createAnalysisService(options);
+      let first;
+      return { execute: (...args) => first ??= real.execute(...args) };
+    },
+  }), { code: 'ERR_ASSERTION', message: /independent source/ });
+  // Alter only the test port. The real executors still produce the same headline answers.
+  const rejectSession = (factory, change, message) => assert.rejects(verifyAggregatePlan({
+    ...server,
+    [factory](options) {
+      return server[factory]({ ...options, host: {
+        async openSession(signal) {
+          return change(await options.host.openSession(signal), signal);
+        },
+      } });
+    },
+  }), { code: 'ERR_ASSERTION', message }, factory);
+  for (const factory of ['createAnalysisService', 'createDashboardService']) {
+    for (const alter of [
+      body => ({ ...body, appKey: 'other' }),
+      body => ({ ...body, entityKey: 'other' }),
+      body => ({ ...body, aggregates: body.aggregates.map(m => m.aggregate === 'sum' ? { ...m, aggregate: 'max' } : m) }),
+      body => ({ ...body, aggregateFilter: { expression: 'records > 2' } }),
+      body => ({ ...body, sort: [{ alias: 'records', order: 'desc' }] }),
+    ]) {
+      await rejectSession(factory, session => ({
+        ...session, aggregate: (body, signal) => session.aggregate(alter(body), signal),
+      }), /aggregate request/);
+    }
+    // Move each source's last check before its query without changing the count.
+    await rejectSession(factory, session => {
+      const checks = new Map();
+      return { ...session, async assertActive(signal) {
+        const n = (checks.get(signal) ?? 0) + 1;
+        checks.set(signal, n);
+        if (n === 2) await session.assertActive(signal);
+        return n === 4 || session.assertActive(signal);
+      } };
+    }, /source verification/);
+  }
+  for (const delta of ['duplicate', 'omit-final', 'move-final']) {
+    await rejectSession('createDashboardService', async (session, signal) => {
+      if (delta !== 'omit-final') await session.assertActive(signal);
+      return { ...session, async assertActive(current) {
+        if (delta !== 'duplicate' && current === signal) return true;
+        return session.assertActive(current);
+      } };
+    }, /delivery verification/);
+  }
   // A correct request count and plausible headline values are insufficient.
   for (const [name, corrupt] of [
     ['partial source', result => { result.sources.valid_b.coverage.kind = 'partial'; }],
@@ -96,6 +147,7 @@ if (!root) {
     }],
   ]) {
     await assert.rejects(verifyAggregatePlan({
+      ...server,
       createDashboardService(options) {
         const real = server.createDashboardService(options);
         let previous;

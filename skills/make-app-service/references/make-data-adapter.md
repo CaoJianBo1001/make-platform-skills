@@ -164,6 +164,27 @@ Missing `createFields` means an empty create collection; do not fall back to `fi
 
 Because Make Meta Schema can be principal-permission-trimmed, cached results must be isolated by tenant, principal/session identity, App, and access generation, or remain request-local. A cache keyed only by `appKey` can leak one user's field set to another. Permission refresh must invalidate or reload the Schema cache before dependent data/form refresh.
 
+预设清理、排序、筛选和分组校验都要追到实际 Meta 出站口。只替换客户端的 `getAppSchema` 属性时，原 `getEntityFields` 的闭包仍可能调用未包装的读取器。若宿主已提供本次请求内的授权读取器，在创建普通适配器时让两个方法使用同一入口。保留每次字段能力、操作权限及记录范围校验。
+
+下例仅展示普通字段接线。`readAuthorizedSchema` 已绑定当前可信上下文、取消信号和失效规则，返回已校验、对象键唯一的完整规范化 Schema。沿用宿主原有错误映射，字段只读使用。不要向此入口注入客户端快照或[审批节点元数据](request-reuse.md#service-边界)。
+
+<!-- ordinary-schema-views -->
+```js
+export function ordinarySchemaViews(readAuthorizedSchema) {
+  return {
+    getAppSchema: readAuthorizedSchema,
+    async getEntityFields(entityKey) {
+      const { entities } = await readAuthorizedSchema();
+      const fields = entities.find(entity => entity.key === entityKey)?.properties?.fields;
+      if (!Array.isArray(fields)) throw new Error('普通对象字段不可用');
+      return fields;
+    },
+  };
+}
+```
+
+一个请求内已取得有效完整快照，随后提取普通字段应新增零次 Meta 读取。预设和列表若是两个 HTTP 请求，分别按[跨请求复用条件](service-api-contracts.md#分析元数据的复用与失效)判断，不能把浏览器的零新增直接套给 Service。
+
 ## Record adapter
 
 Record adapter should expose stable operations:
