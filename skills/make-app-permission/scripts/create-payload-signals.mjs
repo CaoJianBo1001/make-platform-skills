@@ -1,20 +1,11 @@
 import { calls, closingIndex, codeMask, declarations, escapePattern, identifier, parseCall, requiresGate, splitTopLevel, stripComments, unwrap } from './permission-source-expressions.mjs';
+import { bareName as singleIdentifier, containsScope, scopeAt } from './permission-source-bindings.mjs';
 
 export const defaultCreateCalls = [
   {name:'createRecord',argument:0},
   {name:'createMakeEntityRecord',argument:0,property:'data'},
 ];
 
-function scopeAt(source,index) {
-  const stack = [];
-  for (let i=0;i<index;i++) {
-    if (source[i] === '{') stack.push(i);
-    if (source[i] === '}') stack.pop();
-  }
-  return stack;
-}
-const containsScope = (parent,child) => parent.every((value,index)=>child[index] === value);
-const singleIdentifier = value => new RegExp(`^${identifier}$`).test(value);
 const propertyValue = (expression,property) => {
   const value = unwrap(expression);
   if (!value.startsWith('{') || closingIndex(value,0) !== value.length - 1) return null;
@@ -282,18 +273,35 @@ function payloadProof(source, expression, at, property, trail = new Set(), useAt
   return 'unknown';
 }
 
+function literalRead(source, args, {methodArgument, argument}) {
+  if (methodArgument === undefined || !/^(["'])(?:GET|HEAD)\1$/.test(args[methodArgument] ?? '')
+    || args.some(arg => arg.startsWith('...'))) return false;
+  if (args.length <= argument) return true;
+  if (args[argument] !== 'undefined') return false;
+  // A locally bound undefined can carry data. Keep ambiguous bindings in scope.
+  const code = codeMask(source);
+  const assignment = /\bundefined\s*=(?:>|(?!=))|\b(?:let|var|import)\s+undefined\b/;
+  const parameter = /\([^()]*\bundefined\b[^()]*\)\s*(?::[^;{]+)?\s*(?:\{|=>)/;
+  const destructuring = /\b(?:const|let|var|import)\s*[[{][^}\]]*\bundefined\b/;
+  return ![assignment, parameter, destructuring].some(pattern => pattern.test(code));
+}
+
 export function auditCreatePayloads(rawSources, boundaries = defaultCreateCalls) {
   const results = rawSources.flatMap((rawSource,fileIndex)=>{
     const source = stripComments(rawSource);
     return boundaries.flatMap(boundary=>calls(source,escapePattern(boundary.name)).flatMap(call=>{
       if (/\bfunction\s*$/.test(source.slice(0,call.index))) return [];
       const argument = call.args[boundary.argument] ?? '';
+      // Only a configured, literal read without a payload may be excluded.
+      // A ternary method, mixed transport or unknown body still requires proof.
+      if (literalRead(source,call.args,boundary)) return [];
       const origin = singleIdentifier(unwrap(argument)) ? `identifier ${unwrap(argument)}` : argument ? 'expression' : 'missing argument';
       return [{fileIndex, name:boundary.name, index:call.index, argument:boundary.argument, property:boundary.property, origin, proof:payloadProof(source,argument,call.index,boundary.property)}];
     }));
   });
   return {
     checked:results.length,
+    sites:results,
     recognizedNames:[...new Set(results.map(result=>result.name))],
     failures:results.filter(result=>result.proof === 'unknown'),
     reviews:results.filter(result=>result.proof === 'review'),

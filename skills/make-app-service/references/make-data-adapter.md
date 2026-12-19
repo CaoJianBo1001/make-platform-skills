@@ -147,7 +147,7 @@ Schema adapter should:
 - preserve field-level top-level `defaultValue` independently of `properties`, including explicit 0, empty string/array and null; never materialize defaults into existing record reads or metrics. Apply the same preservation to authorized START/TASK metadata normalization when supplied, without ordinary-Schema fallback
 - support known backend variants such as `entity.properties.fields` and `entity.fields` for the visible collection without using that visible collection as a fallback for `createFields`
 - expose `getAppSchema()` and `getEntityFields(entityKey)` or host-equivalent methods
-- cache or reuse in-flight schema requests when the host project needs it, but provide a clear invalidation path for permission refresh
+- share the validated complete Schema and in-flight work within the same authorized browser entry. Select fields locally from it. Respect [Service isolation and invalidation](request-reuse.md#service-边界) separately. Reuse the same trusted snapshot within one Service request where its authorization contract allows.
 
 Do not use local DSL/YAML as the only schema source for published runtime.
 

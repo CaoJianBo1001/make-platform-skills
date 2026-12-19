@@ -6,6 +6,7 @@ Use this reference for the current principal permission Service route and IAM re
 
 - UI-Service endpoint
 - IAM request
+- [权限点精简](#权限点精简)
 - Identity and forwarding
 - Response and field access
 - Failure behavior
@@ -41,7 +42,31 @@ Default body:
 }
 ```
 
-Do not add a tenant-root scope or platform permission filter. Only add a safe `permissionKey in [...]` expression for an explicitly requested diagnostic/constrained query.
+Do not add a tenant-root scope or platform permission filter. Keep the scope-only request unless the following equivalence checks pass.
+
+## 权限点精简
+
+先按 App 逐项盘点菜单、动态路由、字段、操作、提交白名单、Service、分析、独立页面等实际消费者。对照 [决策清单与行分类](permission-boundaries.md#permission-row-selection) 和随包 `permission-registry.mjs`。启用导出、附件或自定义功能时核对其真实授权来源，不从功能名称猜权限点。平台管理能力不属于本查询。
+
+**仅在下列条件全部成立后**，由 Service 在可信配置中固定所需业务权限点的并集。浏览器进入时一次查询，不按菜单或按钮拆请求，不跳过其他 Service 请求合同要求的独立授权。UI 入口保持不变，不接受浏览器指定的范围、权限点或表达式。例中七项只覆盖当前标准普通对象决策，不是所有 App 的固定清单。`permissionKeys` 可以是宿主适配器内部选项，IAM 的实际请求字段是 `filter.expression`。
+
+<!-- app-permission-filter -->
+```json
+{
+  "scope": "make://<tenantId>/meta/app/<appKey>",
+  "filter": {
+    "expression": "permissionKey in ['meta.entity.read', 'meta.field.read', 'data.record.read', 'data.record.create', 'data.record.update', 'data.record.delete', 'data.record.bulkUpdate']"
+  }
+}
+```
+
+1. 确认目标 IAM 版本、存量数据及实际网关都支持该查询，过滤前后授权语义相同。`in` 是精确匹配。若存在字面 `data.record.*`、`*.record.update` 或 `*.*.*` 等通配允许或拒绝，单列精确键会漏行。例如更新允许与通配拒绝并存时，丢失拒绝会错误放行。不能只凭新写策略会展开通配符就认定历史结果也已展开。
+2. 核实过滤不会隐藏必须失败的异常输入，包括非法键、不可分类资源、缺失字段映射。用同一可信上下文与固定数据，分别通过真实适配器处理全量和候选响应，比较主体、scope、所有消费点的允许与拒绝、字段状态集合、脱敏、提交白名单和错误处理。覆盖多角色、不同对象、App／实体及通配资源、显式拒绝、具名与通配字段、多值、空授权和撤权。验证失败仍关闭受保护内容，不能用字段集合或授权行数代替决策对照。
+3. 以目标服务保证和全量对照共同证明等价，单个账号或样例一致不够。未证明等价、版本不明、策略格式或消费范围改变时，保留原 App 范围查询并记录原因。显式拒绝、畸形行导致的失败与合法空授权分别比较，不能只看两次按钮是否都隐藏。对照在测试中进行，线上不双查，不在过滤请求失败后自动放宽或重试。保留原始返回及安全错误链。冷、热路径分别测传输字节和延迟，响应行数减少不保证耗时下降。
+
+启用前按 [固定过滤验收](principal-filter-verification.md) 留存部署保证和宿主对照证据。自动对照仅覆盖其中的固定写法。不得通过精简权限判断、替换消费者或忽略审计退出码来获得通过。
+
+核验依据为 IAM `apps/decision/impl/service.go` 的精确键提取、`repository.go` 的策略条件下推及 `apps/policy/impl/service.go` 的写入展开逻辑（核验版本 `6fcb7d1`）。它们能说明参数能力，不能证明目标部署和全部存量策略的等价性。
 
 Published IAM uses `/api/make/iam/**`; do not rewrite it to `/make/iam/**`. Other published Service-to-gateway Meta/Data/Auth paths may use `/make/**`, while local preview uses the host public `/api/make/**` contract.
 

@@ -22,6 +22,8 @@ The filter `1.1.0` stylesheet also changes the desktop/tablet relation selector 
 
 ## Required tests or deterministic checks
 
+按 [Preset 读取失败](../../make-app-service/references/request-reuse.md#preset-读取失败) 分别注入会话失效、资源拒绝、普通读取失败与旧代次迟到。前两种不得触发依赖查询或恢复旧配置，普通失败只在允许时降级。
+
 Package source:
 
 - `apps/ui/package.json` depends on `@qfei-design/make-app-filter@^1.0.0` or newer; phone advanced filtering resolves `@qfei-design/make-app-filter@^1.1.0` and `@qfei-design/make-app-mobile@^0.1.11`

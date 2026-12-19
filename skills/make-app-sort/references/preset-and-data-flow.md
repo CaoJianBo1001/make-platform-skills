@@ -25,6 +25,7 @@ const presetContext = { enabled, entityKey, generation };
 ```
 
 Increment `generation` whenever `entityKey` or permission-enabled state changes.
+身份、租户、App 或授权代次变化时，即使对象和 `enabled` 不变也要推进 `generation` 并重置状态。旧页面的在途读取不得写回，迟到保存按共享规则处理失效。
 Use that stable monotonic number as `useRecordSortController.resetKey`; never pass a
 new object on every render.
 
@@ -35,21 +36,11 @@ reload Preset after access is enabled instead of applying its stale response.
 
 ## Hydration
 
-The first-load sequence is:
+按[共享 Entity Preset](../../make-app-service/references/request-reuse.md#共享-entity-preset)合并读取，复核已完成的配置，恢复前不抢发默认查询。在访问已启用、当前 Schema 可用后恢复筛选，清洗已保存排序。普通记录按筛选和排序读取，桌面分组按筛选和分组读取。
 
-```text
-resolve enabled entity context
-  -> load normalized schema + GET /api/make/app/entities/:entityKey/preset
-  -> hydrate filter and sanitize sort against schema
-  -> GET /api/make/app/entities/:entityKey/records with applied filter/sort
-```
+按[Preset 读取失败](../../make-app-service/references/request-reuse.md#preset-读取失败)分类。身份失效或拒绝时不得降级。仅允许降级的普通错误可在请求结束并提示后，首次用空排序，重读保留仍有效的已应用排序。
 
-Schema and Preset may load concurrently only when access is enabled. Records wait
-for both and never issue an unhydrated default request first.
-
-On first-load Preset failure, show a non-blocking error and use the documented empty
-fallback after the request settles. On same-entity reload failure, preserve the
-last-known-good applied Preset. Sanitize saved sort so missing, duplicate, malformed,
+Sanitize saved sort so missing, duplicate, malformed,
 non-sortable, and sixth-or-later entries never reach records.
 
 ## Confirm and sparse persistence
@@ -62,15 +53,15 @@ validate draft
   -> save success in the active context
   -> replace applied sort
   -> reset table/query context
-  -> request records
+  -> resolve the active plain list or grouped root, reusing data only while verified fresh
 ```
 
 Save failure keeps previous applied sort and records, preserves the open draft, and
 shows a local error. Do not optimistically apply and roll back.
 
-Preset save success is the commit point. If the following records request fails,
-keep the new applied sort, do not roll back Preset, close the confirmed panel, and
-retry records with the new query.
+Preset save success is the commit point. A subsequent records or root-group
+query failure must keep the new applied sort. Do not roll back Preset.
+Close the confirmed panel and retry only that read with the new query.
 
 Writes are sparse:
 
@@ -121,7 +112,7 @@ errors, hydrate only enabled contexts, and reset CanvasTable virtual-page state.
 
 ## Records query
 
-Records use applied state only:
+普通记录和分组叶子按已生效的 `sort` 排序。根组和子组按剩余层级的 `group[].order` 排序，不传普通 `sort` 或 `fields`。仅普通排序变化时，仍有效的根组和子组无需重查，清理旧记录页、叶子页和对应在途结果，保留原选择失效与表格重置规则。 分组载荷由 [分组合同](../../make-app-group/references/service-contract.md#record-groups-contract) 定义。下例只适用于普通记录和叶子记录中的筛选、排序部分。
 
 ```ts
 const query = {
@@ -132,7 +123,7 @@ const query = {
 
 Encode query-string JSON once in the UI adapter and parse once in Service. Any
 applied filter/sort change creates a new query context: cancel or ignore old
-responses, clear cached virtual pages, and return to the first row/page. Search may
+record responses, clear affected virtual record pages, and return to the first row/page. Search may
 reload records without Preset persistence; refresh retains current applied state
 and does not overwrite drafts.
 

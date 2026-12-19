@@ -11,6 +11,8 @@
 
 ## Default list page
 
+PC、平板和手机共用 [请求复用与验收](../../make-app-service/references/request-reuse.md)。父级控制器持有当前生效查询，避免隐藏布局、子表、工具栏和详情各启动一次相同读取。字段来自当前授权快照，先恢复所需的共享 Preset 再查列表或根分组。保留 Canvas 虚拟分页的排队、页键和失效规则。打开普通详情先核对记录权限、投影和时效，缺失或失效时按合同取值。关闭只读详情时，列表仍有效才免刷新，已失效或必须实时读取时按原规则更新。手机下拉与桌面列表刷新只启动当次业务更新。
+
 Default desktop/tablet Make list pages are simple object lists. Phone uses the override below.
 
 They must live inside the Make App shell. Do not generate a list page that owns the app title, user identity, and object navigation in the page body. Those belong to `app-shell-layout.md`.

@@ -7,13 +7,13 @@ for single-record resolution and toast feedback without selection or row colors.
 
 ## Principal lifecycle
 
-Load and cache principal permissions at application initialization. Reload them
-only when identity changes, tenant changes, or the user performs an explicit
-permission refresh. Use the current cached principal snapshot for action clicks
+Cache principal permissions in memory at App initialization. Follow the [App access lifecycle](../../make-app-permission/references/ui-permission-runtime.md#provider-and-data-sources) for identity, tenant, session or App changes and explicit access recovery. Use the current cached principal snapshot for action clicks
 and submissions; never refetch principal permissions for every click or submit.
 
 Use `make-app-permission` to normalize IAM resources, wildcard rules, deny
 precedence, and field access. This Skill consumes that result.
+
+Keep independent prechecks, current selection and write-time authorization. After a confirmed mutation, have one owner invalidate all affected results and perform required visible reads once. Keep partial failures and unknown outcomes on their existing recovery paths. Do not chain a permission reload or let each callback refresh the entire workspace.
 
 ## Independent operation keys
 

@@ -9,6 +9,23 @@ const audit = body => auditCreatePayloads([source(body)],calls);
 const pass = result => {assert.equal(result.checked,1);assert.deepEqual(result.failures,[]);assert.deepEqual(result.reviews,[]);};
 const fail = result => {assert.equal(result.checked,1);assert.equal(result.failures.length,1);};
 
+test('共享传输只排除无载荷的明确 GET/HEAD，条件写、未知方法和带载荷的调用继续查', () => {
+ const inspect = body => auditCreatePayloads([source(body)], [{name:'sendRequest', argument:2, methodArgument:1}]);
+ const reads = "sendRequest(url, 'GET', undefined, signal); sendRequest(url, 'HEAD');";
+ assert.equal(inspect(reads).checked, 0);
+ pass(inspect(reads + "sendRequest(url, 'POST', " + filter + ");"));
+ for (const method of ["'POST'", "'PATCH'", "old ? 'PATCH' : 'POST'", "read ? 'GET' : 'POST'", 'verb', "'GET'"]) {
+   fail(inspect(reads + 'sendRequest(url, ' + method + ', raw);'));
+ }
+ fail(inspect("sendRequest(url, method, undefined);"));
+ fail(inspect("const undefined = raw; sendRequest(url, 'GET', undefined);"));
+ fail(inspect("function read(undefined) { sendRequest(url, 'GET', undefined); }"));
+ fail(inspect("const read = (undefined: Body) => sendRequest(url, 'GET', undefined);"));
+ fail(inspect("function read(undefined: Body): Result { return sendRequest(url, 'GET', undefined); }"));
+ fail(inspect("sendRequest(...params, 'GET', undefined);"));
+ fail(auditCreatePayloads(["sendRequest(url, 'GET', undefined);"], [{name:'sendRequest', argument:2}]));
+});
+
 test('the configured argument must consume the allowlisted value',()=>pass(audit(`const payload = ${filter}; return saveBusinessRecord(entity, payload, relations);`)));
 test('parenthesized inline payload and alias chain are accepted',()=>{
  pass(audit(`return saveBusinessRecord(entity, (${filter}), relations);`));

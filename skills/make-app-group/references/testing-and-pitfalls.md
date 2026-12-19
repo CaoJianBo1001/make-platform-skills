@@ -86,6 +86,10 @@ phone list keeps its original behavior and omits the grouping panel.
 
 ## Integration tests
 
+按 [Preset 读取失败](../../make-app-service/references/request-reuse.md#preset-读取失败) 分别注入会话失效、资源拒绝、普通读取失败与旧代次迟到。前两种不得触发依赖查询或恢复旧配置，普通失败只在允许时降级。
+
+分别捕获根组、子组和叶子请求。核对组查询剩余层级的 `fieldKey` 和 `order`、筛选、按路径生成的 `groupFilter` 和分页，不传普通 `sort` 或 `fields`。普通排序只作用于记录及叶子。只改普通排序时核对有效组复用、旧叶子失效和首次可见叶子的排序，确认不会先查一次普通列表。
+
 Verify:
 
 - toolbar order is search, filter when enabled, group, sort, refresh

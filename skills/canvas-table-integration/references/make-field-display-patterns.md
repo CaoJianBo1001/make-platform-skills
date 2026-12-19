@@ -65,7 +65,7 @@ Default visual rules:
 
 Before constructing `CanvasTableComponent` or rendering a project wrapper around it for a Make schema table:
 
-1. load the runtime schema fields from the host API
+1. select this object’s visible fields from the host’s current authorized Schema. Table mounts, column changes, virtual page loads and object switches do not fetch App permission or full Schema again. Preserve the host’s access guards and existing page deduplication.
 2. normalize backend schema variants and de-duplicate schema fields by stable field key
 3. build `IColumn[]` from schema field type, width, alignment, ellipsis, and renderer kind
 4. prepare a render registry by display group

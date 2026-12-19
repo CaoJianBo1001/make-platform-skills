@@ -62,9 +62,9 @@ Date／DateTime 的 format 和 Number／Currency／Percent 的展示交接使用
 
 | Skill | 当前源码版本 |
 | --- | --- |
-| makeui | `0.4.127` |
+| makeui | `0.4.131` |
 | makedsl | `0.2.18` |
-| canvas-table-integration | `0.1.33` |
+| canvas-table-integration | `0.1.35` |
 
 先核对当前通道、角色及安装范围。配套三份应来自同一仓库和通道。修复尚未发布到目标通道时，升级命令不能获取该版本。
 
@@ -119,7 +119,8 @@ Codex 判断优先级：
 
 常见组合：
 
-- 已触发的分析接入或慢页优化：先用 [聚合查询规划](skills/make-app-service/references/aggregate-query-planning.md) 列唯一来源、合并兼容指标并明确授权复核与并发／分页预算；页面按 [请求与大数据验收](skills/make-app-analytics/references/query-performance.md) 按需加载、复用结果和记录真实下游次数。不把元数据缓存等同于业务数据缓存，不因性能诉求改变统计口径或权限生效规则。
+- 排查重复调用先看[请求复用与验收](skills/make-app-service/references/request-reuse.md)。分开统计浏览器与下游，业务读取先合并同轮请求，跨次复用须验证授权、时效和写后失效。精简权限点须证明[决策等价](skills/make-app-permission/references/service-principal-permission.md#权限点精简)。
+- 优化分析页先按[聚合查询规划](skills/make-app-service/references/aggregate-query-planning.md)验证统计口径和独立基准值，再合并兼容指标。按[大数据验收](skills/make-app-analytics/references/query-performance.md)核对下游次数、并发、分页和首屏表现。
 
 - Make App 已提出分析需求：`make-app-analytics` 指导业务口径、选图和范围，`make-app-service` 实现数据链路，`makeui` 组合宿主界面，权限沿用 `make-app-permission`。单图／单卡不默认生成分析中心，普通项目初始化不触发分析探查；PRD 明确要求分析时纳入初始范围。页面级需求先形成宿主分析方案，多来源对照和逐月比例使用包的分组序列，业务目标、分母与群体仍归宿主。列表联动配合 `make-app-filter`，完整条件无法映射时停止对应统计，不扩大范围或改变原列表筛选。
 
@@ -473,17 +474,32 @@ npx skills update make-app-permission
 **使用场景**
 - 增加或审查 `/api/make/app/principal/permission` Service 接口
 - Service 调 Make IAM `/api/make/iam/v1/principal/permission`，使用 App scope，不混用平台权限
-- 前台登录后加载权限，使用 `meta.entity.read` 控制对象导航和路由、`meta.field.read` 控制表头、`data.record.read` 控制数据加载；即使没有数据读取权限，只要对象和字段已授权仍展示左侧对象与表头，并在撤销数据读取权限后清空缓存行数据，结合 Schema 的 `fields` / `createFields` 和独立的 `creatable` / readable / editable 字段权限，控制列表、详情、新建、编辑、删除、单元格编辑和提交白名单
+- 对象须在当前权限过滤后的 Schema 内，并通过 `meta.entity.read` 才能展示导航和进入对象路由。可见字段取 `fields` 与 `meta.field.read` 字段授权的交集。Schema 对象或字段数组非空不能代替操作授权
+- 没有 `data.record.read` 时保留已授权导航，停止记录请求，清空旧行、计数和选中项，以资源拒绝反馈整体替换读记录的业务内容，包含表头、工具栏和弹窗。独立创建入口仍按原有创建资格判断
+- 普通新建校验 `data.record.create`，字段取 `createFields` 与可创建字段授权的交集。普通编辑校验 `data.record.update`，字段还必须同时属于可见字段、`editableFields` 和可编辑字段授权。两者均保留宿主能力限制，UI 和 Service 提交时分别核对白名单
+- 删除、批量、审批发起及任务操作遵循各自的[权限边界](skills/make-app-permission/references/permission-boundaries.md)
 - 防止通过手动修改 URL 进入未授权 App、对象页或固定业务页面
-- 刷新时重新获取权限，再决定是否刷新数据或关闭已打开工作区
-- 使用 `scripts/audit-make-app-permission.mjs` 做权限合同检查
+- 首次进入、浏览器重载、身份或应用范围切换、拒绝后显式恢复按当前身份重新校验权限。按[浏览器实际请求](skills/make-app-service/references/request-reuse.md#验收矩阵)区分直接读取普通 Schema 和固定页面调用独立能力接口的计数。停用旧授权后拒绝迟到结果，新快照可用且仍获授权才读取业务数据
+- 同一有效访问内，菜单往返和普通业务刷新时浏览器 App 权限和普通 Schema 各新增 0 次请求。业务刷新按当前条件重读，Service 保留必要复核
+- 使用 [权限审计](skills/make-app-permission/references/testing-and-audit.md#audit) 核对权限合同。`0.4.14` 兼容固定业务页面行为验证、严格警告和 IAM 过滤对照。固定页面、动态对象和混合应用分别按[适用范围](skills/make-app-permission/references/fixed-service-verification.md)验收
 - 不负责后台权限策略配置、认证机制、通用 Service API、UI 布局、CanvasTable 内部、DSL 建模或部署
 
 #### 权限 Skill 维护验证（仅源仓库）
 
-在仓库根目录运行 `node scripts/test-permission-installed-guidance.mjs`。测试从含空格的独立安装及应用目录执行入口与参考文档中的四类验证命令，检查审计帮助路径，恢复旧相对路径时必须失败；项目工具在移除 Skill 安装目录后仍可运行。该测试验证命令可移植性及原失败结果的保留，不代表生成 App 的权限行为已经验收。
+先对照[调用次数](skills/make-app-service/references/request-reuse.md#验收矩阵)和[权限验收规则](skills/make-app-permission/references/testing-and-audit.md#平台审计回归)。以下命令从仓库根目录运行，均已纳入默认 CI。
 
-本地宿主验证按 [安装路径说明](skills/make-app-permission/references/testing-and-audit.md#验证命令与安装路径) 定位随包脚本；持续门禁按 [项目工具接入](skills/make-app-permission/references/testing-and-audit.md#host-gate-integration) 保留完整工具依赖，不引用维护者本机路径。
+| 验证内容 | 命令 |
+| --- | --- |
+| 请求复用、失效、调用时机和下游计数 | `node scripts/test-request-reuse-contract.mjs` |
+| IAM 最终报文、传输参数和旧版兼容 | `node scripts/test-permission-audit-compatibility.mjs` |
+| 25 组独立样例和 2 组跨页面撤权反例 | `node scripts/test-permission-platform-audit.mjs` |
+| 57 组最终输入及补充对照，普通与严格模式 | `node scripts/test-permission-final-bindings.mjs` |
+| 固定页面、受限枚举和动态路由 | `node --test skills/make-app-permission/scripts/test-fixed-service-conformance.mjs` |
+| 独立安装、命令可移植性和移除安装目录后的项目门禁 | `node scripts/test-permission-installed-guidance.mjs` |
+
+工具回归中预期阻断的样例必须命中对应诊断。真实项目仍须取得原始 `PASS` 和退出码 0，`FAIL` 和 `REVIEW_REQUIRED` 均阻断验收。
+
+本地验证按[安装路径说明](skills/make-app-permission/references/testing-and-audit.md#验证命令与安装路径)定位脚本，持续门禁按[项目工具接入](skills/make-app-permission/references/testing-and-audit.md#host-gate-integration)保留完整依赖，避免使用本机路径。
 
 ### make-app-runtime
 指导 Make App 运行态和打包发布契约，覆盖 `apps/` workspace、`apps/ui/dist`、`apps/service` 构建产物、Service 端口、镜像启动入口和发布前契约检查。

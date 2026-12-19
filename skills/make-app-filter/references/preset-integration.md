@@ -40,6 +40,7 @@ const presetContext = { enabled, entityKey, generation };
 ```
 
 Increment `generation` whenever `entityKey` or permission-enabled state changes.
+身份、租户、App 或授权代次变化时，即使对象和 `enabled` 不变也要推进 `generation` 并重置状态。旧页面的在途读取不得写回，迟到保存按共享规则处理失效。
 Use that stable monotonic generation as the host filter wrapper `resetKey`;
 never allocate a new object token on every render.
 
@@ -51,20 +52,9 @@ instead of applying its stale response.
 
 ## Load and hydration
 
-Only while `presetContext.enabled`, load normalized runtime fields and:
+按[共享 Entity Preset](../../make-app-service/references/request-reuse.md#共享-entity-preset)合并读取，复核已完成的配置，恢复前不抢发默认查询。仅在 `presetContext.enabled` 时恢复高级筛选。每个请求绑定完整权限上下文。用面板相同的规范化字段和包的公开解析、回显 API 恢复非空表达式。
 
-```text
-GET /api/make/app/entities/:entityKey/preset
-```
-
-before the first records query. Capture the complete permission-aware context
-for both requests. Hydrate a non-empty saved expression with the package's
-public parse/echo APIs and the same normalized field metadata used by the panel.
-
-On the first Preset load failure, show a non-blocking error and use the documented
-empty fallback only after the failed request settles. On a same-context reload
-failure, preserve the last-known-good applied filter. Neither case may leave the
-records query waiting indefinitely.
+按[Preset 读取失败](../../make-app-service/references/request-reuse.md#preset-读取失败)分类。身份失效或拒绝时不得降级。仅允许降级的普通错误可在请求结束并提示后，首次用空筛选，重读保留仍有效的已应用筛选。
 
 If the saved expression is not editable by the installed package:
 
@@ -86,10 +76,10 @@ Filter confirmation follows:
 validate package draft
   -> compileAdvancedFilterToCel(draft, fields), then preflight current search with compileListFilter
   -> PATCH Entity Preset with only { filter }
-  -> save success for the active entityKey
+  -> save success for the active entityKey and generation
   -> replace applied filter
   -> compile current records filter with session search
-  -> records query reacts to applied state
+  -> resolve the active plain list or grouped root from applied state
 ```
 
 Save success happens before applied state changes. Save failure keeps the previous
@@ -108,7 +98,7 @@ can otherwise look current again. When the context changes:
 
 - close the panel and table header menu
 - clear transient draft/search state
-- load and hydrate the new entity's Preset
+- resolve and hydrate the new entity's Preset under the new page generation
 - ignore stale load/save responses whenever the captured generation no longer matches
 - do not let an old response update applied state or trigger records
 
@@ -132,13 +122,13 @@ Cover:
 - save payload contains only `filter`
 - `filter: null` clear
 - search is not persisted
-- save success updates applied state and reloads records
+- save success updates applied state and resolves only the active plain list or grouped root, reusing data only while verified fresh
 - save failure preserves old applied state and current draft
 - stale entity load/save results are ignored
 - an old `A -> B -> A` result is ignored by request generation
 - permission disable blocks new schema/Preset/records requests and invalidates old results
 - same-entity permission disable/enable advances generation and reloads Preset
-- first-load failure settles to the documented fallback; same-context reload failure preserves last-known-good state
+- Test the permitted fallback separately from access denial and unknown save outcomes.
 - concurrent sparse filter/sort saves keep saving active until all requests settle
 - each concurrent save removes only its own request ID and preserves sibling errors
 - sort and group dimensions are not overwritten
