@@ -1,8 +1,8 @@
 ---
 name: makecli
-description: "Use when the user asks to manage Make platform resources with makecli — clone or sync Make App code, resolve a rejected push, create/deploy apps, promote beta to production, check build/deploy progress or app URLs, read build/deployment logs, entities, relations, records, query server-side statistics (统计、汇总、分组统计), inspect resources, switch backend context, log in to Make, or run makecli CLI commands. Also triggered by requests like \"拉取已有应用\", \"同步队友代码\", \"部署\", \"发布到 production\", \"promote\", \"部署进度\", \"构建状态\", \"构建日志\", \"部署日志\", \"apply\", \"查看应用\", \"创建记录\", \"登录 Make\", \"切换环境\", or \"/makecli\". Does not own DSL schema design (use makedsl), frontend UI (makeui), auth (make-app-auth), Service/API code (make-app-service), runtime packaging (make-app-runtime), OCR integration (make-integration), or canvas-table behavior."
+description: "Use when the user asks to manage Make platform resources with makecli — manage event subscriptions and Webhooks (事件与回调、投递记录), clone or sync Make App code, resolve a rejected push, create/deploy apps, promote beta to production, check build/deploy progress or app URLs, read build/deployment logs, entities, relations, records, query server-side statistics (统计、汇总、分组统计), inspect resources, switch backend context, log in to Make, or run makecli CLI commands. Also triggered by requests like \"拉取已有应用\", \"同步队友代码\", \"部署\", \"发布到 production\", \"promote\", \"部署进度\", \"构建状态\", \"构建日志\", \"部署日志\", \"apply\", \"查看应用\", \"创建记录\", \"登录 Make\", \"切换环境\", or \"/makecli\". Does not own DSL schema design (use makedsl), frontend UI (makeui), auth (make-app-auth), Service/API code (make-app-service), runtime packaging (make-app-runtime), OCR integration (make-integration), or canvas-table behavior."
 metadata:
-  version: 0.7.15
+  version: 0.7.16
 ---
 
 # makecli — Make Platform CLI
@@ -87,12 +87,17 @@ User request arrives
     |
     +- Counts / sums / averages / grouped statistics? --> record aggregate
     |
+    +- Event subscriptions / Webhooks / delivery logs?
+    |   --> Read-only: makecli event --help. Before setup, changes or retries, read the event guide below.
+    |
     +- Data CRUD? --> record commands
     |
     +- Delete resource / one-off operation? --> Imperative Workflow
     |
     +- Query / inspect? --> list/get/schema commands
 ```
+
+[事件与回调操作规范](references/event-subscriptions.md)｜配置订阅不授权改造接收端。跨应用操作需单独授权，不自行克隆、修改密钥或部署。
 
 ## Workflow: Statistics
 
