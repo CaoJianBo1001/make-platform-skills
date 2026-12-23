@@ -139,8 +139,9 @@ jobs:
 
       - name: Check Agent and auth source-binding audits
         run: |
-          npm exec --yes --ignore-scripts --package=typescript@5.9.3 -- sh -ec '
+          npm exec --yes --ignore-scripts --package=typescript@5.9.3 --package=@qfeius/make-app-auth@0.1.5 -- sh -ec '
             skill_audit_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
+            MAKE_AUTH_TEST_DEPENDENCIES="$skill_audit_dependencies" node scripts/test-startup-denial-contract.mjs
             node skills/make-ai-assistant/scripts/test-load-agent-compiler.mjs "$skill_audit_dependencies"
             node skills/make-ai-assistant/scripts/test-audit-make-ai-assistant-project.mjs "$skill_audit_dependencies"
             node skills/make-app-auth/scripts/test-audit-auth-contract.mjs "$skill_audit_dependencies"

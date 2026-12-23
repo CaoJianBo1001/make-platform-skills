@@ -16,12 +16,21 @@ Use this reference before implementation and before reporting permission work co
 
 接入项目测试／CI／发布门禁时，按 [Host gate integration](#host-gate-integration) 将工具纳入项目或使用版本化依赖，不能把本机安装路径写入可移植门禁。
 
+## 新项目首次验收
+
+1. 固定本次 Skill 来源、SDK 实际锁版和审计脚本版本。复用旧模板也要按当前[认证启动](../../make-app-auth/references/sdk-integration.md#startup-shape)和权限合同验证。未登录、启动拒绝或身份无效时，不请求 IAM、Schema 或业务资源。
+2. 从真实 SDK → 共享请求层 → 权限加载器 → 普通 Schema 或固定页面能力 → 首次业务读取逐层核实。下方响应套件在 SDK 请求边界注入，不要直接替换负责编码、错误分类和解包的共享请求层。另按[认证测试](../../make-app-auth/references/request-adapter.md#tests)在网络边界验证 SDK 自身行为。
+3. 先用最小授权账号或受控响应验证桌面和手机导航、直接地址、字段与列表的授权和撤权。按[请求计数](../../make-app-service/references/request-reuse.md#验收矩阵)验证菜单往返和失败恢复。分开记录原始静态审计、运行结果和未验证项，模拟响应不代表真实租户验收。
+
+明确限定的只读项目仍可能命中通用的写入检查。核实 UI 和 Service 均无对应写入口，用负向测试验证无法写入。禁止为消除诊断补造写操作或授权，保留原始失败和退出码，单独记录适用范围及证据。
+
 ## Service and Schema tests
 
 - Principal permission route, App scope, IAM `/api/make/iam/**`, target header, login forwarding, tenant resolution, errors, and runtime-mode scopes.
 - If tenant resolution already consumes current-context, run the auth Skill's `current-context-conformance-suite.mjs` against a thin adapter to the production Service handler; otherwise keep the established trusted-tenant path without adding an auth request.
 - Test frontend startup auth → actual IAM → Schema by response type, not HTTP 200 alone. Invalid IAM stops Schema; legacy Mock `app_admin` claims with empty IAM rows cannot grant object access.
 - Use a bare successful current-context fixture and a complete IAM `{code:200,data:{principal,scope,permissions}}` fixture. Keep Service passthrough assertions byte-for-byte; at the actual UI request adapter prove code validation and one-time unwrap, valid empty grants, malformed success failure, and retained 401/known403/503 errors with administrator contacts. A DTO-only helper test does not cover this boundary.
+- 在真实授权入口注入另一租户、同租户另一应用的整份 IAM，授权行也改成对应范围。已知错配时 Schema 请求为 0。若应用绑定只能在普通 Schema 返回后完成，错配时不发布候选。两种路径都要求业务请求为 0。保持旧请求在途切换身份，首帧、迟到成功和迟到失败均不得出现旧内容。
 - Principal permission route preserves every completed IAM response's HTTP status, Content-Type, and body unchanged, including 2xx success plus 4xx/5xx errors; only a no-response transport failure may use a documented Service-generated error.
 - Preserve and normalize `fields` and `createFields` independently across Service, shared types, and UI adapters.
 - Missing/null/invalid `createFields` becomes empty and never falls back to `fields`.
@@ -69,7 +78,8 @@ Required field cases:
 
 - An entity with `meta.entity.read` and readable `meta.field.read` fields but without `data.record.read` remains in authorized navigation, but its whole record-reading business content is replaced with resource feedback. Assert that the business title, search/toolbar, statistics, table headers, forms and dialogs are absent, with no records/detail/pagination request. Cover a card/non-table layout as well.
 - A missing `meta.entity.read` hides the navigation item and blocks the dynamic object route even if `data.record.read` or `meta.field.read` is present.
-- A runtime classified read 403 or a `data.record.read` revoke removes the entire current business subtree and cached records/counts/selections. Keep authorized navigation and the global identity header, ignore late responses and verify that page unmount does not reset denial or restart requests. Disabling only the records query or emptying only table rows is insufficient. Unknown 403/401/service errors do not become permission denial.
+- A classified object-wide read 403 or an object-level `data.record.read` revoke removes the entire affected record-reading subtree and cached records/counts/selections. Keep authorized navigation and the global identity header, ignore late responses and verify that page unmount does not reset denial or restart requests. Disabling only the records query or emptying only table rows is insufficient. Unknown 403/401/service errors do not become permission denial.
+- 按[拒读范围](scoped-route-feedback.md#识别拒读范围)分别验证普通 Schema 缺对象、仅对象读权撤销、单条 404 和写入拒绝。单条拒读还要覆盖在途分页、跨页全选与批量提交，确认首次渲染即移除被拒目标，其他合法记录和另一对象的同号记录不受影响。切菜单或刷新列表不能清除拒绝。
 - A create-only invisible field renders and submits in create mode only.
 - A field outside `createFields`, or a non-create-eligible field in the data creation decision, is absent from create.
 - Create operation with zero fields keeps the entry, shows “暂无可新建字段”, and prevents unsupported empty submission.
@@ -221,7 +231,7 @@ Adapt the import/factory names to the host without adding a production test swit
 node tools/make-app-permission/principal-response-conformance-suite.mjs test/adapters/principal-response.mjs
 ```
 
-The loader resolves a validated `{scope,permissions,...}` DTO for successful IAM responses and rejects completed failures/malformed success; adapt a different existing host error-state API through its actual failure signal, not a synthetic successful empty result. The suite injects SDK transport responses, not a fake normalized model: success and empty envelopes, business errors with valid-looking data, invalid data, identity claims, and HTTP 401/403/503 including structured denial contacts. It also rejects missing/invalid `fieldAccess`, empty member arrays, unknown or non-string members in selected rows, even alongside a valid row; neither dropping the bad row nor returning successful empty grants is valid. Clearly unrelated rows remain outside selected-row validation, and valid empty grants/maps remain valid. Keep a host integration test for the subsequent permission-to-Schema ordering and zero protected requests after invalid IAM.
+The loader resolves a validated `{scope,permissions,...}` DTO for successful IAM responses and rejects completed failures/malformed success; adapt a different existing host error-state API through its actual failure signal, not a synthetic successful empty result. The suite injects SDK transport responses, not a fake normalized model: success and empty envelopes, business errors with valid-looking data, invalid data, identity claims, and HTTP 401/403/503 including structured denial contacts. HTTP 200 with business code 403 and a confirmed denial must preserve the same reason, permission key and contacts. It also rejects missing/invalid `fieldAccess`, empty member arrays, unknown or non-string members in selected rows, even alongside a valid row; neither dropping the bad row nor returning successful empty grants is valid. Clearly unrelated rows remain outside selected-row validation, and valid empty grants/maps remain valid. Keep a host integration test for the subsequent permission-to-Schema ordering and zero protected requests after invalid IAM.
 
 ## Host gate integration
 

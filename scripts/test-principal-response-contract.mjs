@@ -11,12 +11,25 @@ const reference = fs.readFileSync(path.join(root, 'skills/make-app-permission/re
 const example = JSON.parse(reference.split('## Response and field access')[1].match(/```json\s*([\s\S]*?)```/)[1]);
 assert.equal(example.code, 200, 'the IAM wire example must retain its code/data envelope, unlike bare current-context');
 assert.ok(Array.isArray(example.data?.permissions), 'IAM rows belong to the data DTO, not the response root');
+
+const binding = reference.match(/function matchesAppScope\([\s\S]*?\n\}/u)?.[0];
+assert.ok(binding, 'teach the consumer to bind IAM scope to an independent tenant and App');
+const matchesAppScope = new Function(`${binding}; return matchesAppScope;`)();
+const scope = 'make://tenant-1/meta/app/Example';
+assert.equal(matchesAppScope(scope, 'tenant-1', 'Example'), true);
+for (const [actual, tenant, key] of [
+  [scope, 'tenant-2', 'Example'], [scope, 'tenant-1', 'Example2'],
+  [scope + '2', 'tenant-1', 'Example'], ['make://tenant-1/*/app/Example', 'tenant-1', 'Example'],
+  ['make://tenant-1/meta/app/undefined', 'tenant-1', undefined], [null, null, null],
+  ['make://*/meta/app/Example', '*', 'Example'], ['make://tenant-1/meta/app/', 'tenant-1', ''],
+]) assert.equal(matchesAppScope(actual, tenant, key), false, 'an unbound or mismatched IAM envelope cannot authorize');
+
 const suite = path.join(root, 'skills/make-app-permission/scripts/principal-response-conformance-suite.mjs');
 assert.ok(fs.existsSync(suite), 'Permission must distribute a production UI-loader response regression');
 assert.ok(fs.readFileSync(path.join(root, 'skills/make-app-permission/references/testing-and-audit.md'), 'utf8').includes('principal-response-conformance-suite.mjs'), 'the UI loader regression must be discoverable');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'make-principal-response-'));
 try {
-  for (const variant of ['correct', 'shared-adapter', 'drop-unrelated-row', 'bare-only', 'double-unwrap', 'ignore-code', 'empty-fallback', 'identity-claims', 'swallow-http', 'drop-denial', 'reject-field-arrays', 'erase-field-arrays', 'swallow-invalid-row', 'discard-invalid-row', 'skip-row-validation', 'reject-unrelated-row']) {
+  for (const variant of ['correct', 'shared-adapter', 'drop-unrelated-row', 'bare-only', 'double-unwrap', 'ignore-code', 'empty-fallback', 'identity-claims', 'swallow-http', 'drop-denial', 'drop-business-denial', 'reject-field-arrays', 'erase-field-arrays', 'swallow-invalid-row', 'discard-invalid-row', 'skip-row-validation', 'reject-unrelated-row']) {
     const adapter = path.join(temporary, `${variant}.mjs`);
     fs.writeFileSync(adapter, `
       const variant = ${JSON.stringify(variant)};
@@ -27,10 +40,14 @@ try {
         const members = Array.isArray(value) ? value : [value];
         return key.trim() && members.length && members.every(member => typeof member === 'string' && known.has(member));
       });
+      function checkCode(payload) {
+        if (payload?.code !== 200) throw Object.assign(new Error('business failure'),
+          variant === 'drop-business-denial' && payload?.code === 403 ? {} : { payload });
+      }
       export function createPermissionLoader(request) {
         const shared = async () => {
           const payload = await request('/app/principal/permission');
-          if (payload?.code !== 200) throw new Error('business failure');
+          checkCode(payload);
           return payload.data;
         };
         return async () => {
@@ -38,11 +55,11 @@ try {
           try { payload = variant === 'shared-adapter' ? await shared() : await request('/app/principal/permission'); }
           catch (error) {
             if (variant === 'swallow-http') return { scope: 'make://tenant-1/meta/app/ContractApp', permissions: [] };
-            if (variant === 'drop-denial') throw new Error('request failed');
+            if (variant === 'drop-denial' && error.status === 403) throw new Error('request failed');
             throw error;
           }
           if (variant === 'identity-claims' && payload?.roles) return { scope: 'make://tenant-1/meta/app/ContractApp', permissions: [] };
-          if (!['shared-adapter', 'ignore-code', 'bare-only'].includes(variant) && payload?.code !== 200) throw new Error('business failure');
+          if (!['shared-adapter', 'ignore-code', 'bare-only'].includes(variant)) checkCode(payload);
           let data = ['shared-adapter', 'bare-only'].includes(variant) ? payload
             : variant === 'double-unwrap' ? payload?.data?.data : payload?.data;
           if (variant === 'empty-fallback' && !validate(data)) data = { scope: 'make://tenant-1/meta/app/ContractApp', permissions: [] };
@@ -67,12 +84,16 @@ try {
     assert.equal(result.status === 0, ['correct', 'shared-adapter', 'drop-unrelated-row'].includes(variant), `${variant}: ${output}`);
     if (variant === 'bare-only' || variant === 'double-unwrap') assert.match(output, /FAIL iam_success_envelope/);
     if (variant === 'ignore-code') assert.match(output, /FAIL non_success_business_code/);
-    if (variant === 'drop-denial') assert.match(output, /FAIL http_403_stays_failure/);
+    if (variant === 'drop-business-denial' || variant === 'drop-denial') {
+      const expected = variant === 'drop-denial' ? 'http' : 'business';
+      assert.deepEqual([...output.matchAll(/^FAIL (\w+):/gm)].map(match => match[1]),
+        [`${expected}_403_stays_failure`], `${variant}: ${output}`);
+    }
     if (['reject-field-arrays', 'erase-field-arrays'].includes(variant)) assert.match(output, /FAIL iam_array_field_access_is_preserved/);
     if (['swallow-invalid-row','discard-invalid-row','skip-row-validation'].includes(variant)) assert.match(output, /FAIL invalid_selected_field_access_/);
     if (variant === 'reject-unrelated-row') assert.match(output, /FAIL unrelated_rows_do_not_poison_selected_grants/);
   }
-  console.log('principal response contract: PASS (3 valid UI adapters, 13 regression adapters)');
+  console.log('principal response contract: PASS (3 valid UI adapters, 14 regression adapters)');
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
 }

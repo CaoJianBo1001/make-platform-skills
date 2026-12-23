@@ -16,28 +16,7 @@ If these are missing in local development, report the missing prerequisite as a 
 
 ## SDK Setup
 
-```js
-const auth = createMakeAppAuth({
-  gatewayBaseUrl: '/api/make',
-  unifiedLogin: true,
-  apiAuthRedirect: true
-});
-
-const boot = await auth.init({ redirect: true });
-
-if (boot.status === 'authenticated') {
-  renderApp({ auth, context: boot.context });
-} else if (boot.status === 'redirecting') {
-  renderLoading();
-} else if (boot.reason === 'state_expired' || boot.reason === 'challenge_expired') {
-  renderLoginExpired({
-    message: boot.message || '登录已过期，请重新登录',
-    onRelogin: () => auth.login({ redirect: true })
-  });
-} else {
-  await auth.login({ redirect: true });
-}
-```
+Use the [shared SDK startup example](sdk-integration.md#startup-shape) for initial entry and user-initiated relogin. Only `redirecting` waits for navigation. Preserve `forbidden` as App denial, show a recoverable error on failure and wait for user action when unauthenticated. Never call login as a catch-all fallback.
 
 ## Rules
 

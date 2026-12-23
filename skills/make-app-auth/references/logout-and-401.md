@@ -7,7 +7,7 @@ Use this reference when implementing or reviewing user-facing behavior for auth 
 Behavior:
 
 - Show only a neutral loading state while the browser is being redirected.
-- Use `auth.login({ redirect: true })` to enter the Org login page.
+- On delivery of a business 401 stop protected reads and invalidate the active session snapshot and pending startup. Account for [SDK recheck timing](request-adapter.md#tests). With SDK recovery enabled, do not start another automatic login. If the page stays open, provide the [explicit relogin action](sdk-integration.md#startup-shape) and consume its result. A challenge URL alone does not confirm navigation.
 - If the current App session is diagnosed as stale or broken, clear the App session with `auth.logout({ redirect: false })`, then call `auth.login({ redirect: true })`. Do not make logout-before-login the default 401 path.
 - Do not render an App-owned login page, login transition page, or signed-out completion page.
 - Prefer `createMakeAppAuth({ apiAuthRedirect: true })` for generated unified-login Apps with `@qfeius/make-app-auth >= 0.1.5`, so SDK handles API 401/403 redirect checks with built-in loop protection.

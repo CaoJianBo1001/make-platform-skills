@@ -35,6 +35,34 @@ test('resource composition checks runtime read denial above arbitrary business c
   assert.match(scoped, /unknown 403, 401 and service failures are not permission denial/u);
 });
 
+test('a late object refusal clears newer rows for its owner and notifies the mounted view', async () => {
+  const guide = await read('make-app-permission/references/scoped-route-feedback.md');
+  const example = guide.match(/function bindReadDenial\([\s\S]*?\n\}/u)?.[0];
+  assert.ok(example, 'expected the host read-denial example');
+  for (const target of ['A', 'B', 'new access']) {
+    const rows = new Map([['A', 1], ['B', 10]]);
+    const blocked = new Set();
+    const visible = target === 'B' ? 'B' : 'A';
+    const updates = [];
+    let owner = {
+      blockRead: key => blocked.add(key),
+      clearData: key => rows.delete(key),
+      notify: () => updates.push(blocked.has(visible) ? 'denied' : rows.get(visible)),
+    };
+    const bind = runInNewContext(example + '\nbindReadDenial', { currentAccess: () => owner });
+    const first = Promise.withResolvers();
+    const done = first.promise.catch(bind('A'));
+    if (target === 'new access') owner = { ...owner };
+    rows.set('A', 12); // A second read completes before the first one is refused.
+    first.reject({ reason: 'permission_denied' });
+    await done;
+    assert.deepEqual(updates, target === 'new access' ? [] : [target === 'A' ? 'denied' : 10]);
+    assert.equal(blocked.has('A'), target !== 'new access');
+    assert.equal(rows.has('A'), target === 'new access');
+    assert.equal(rows.get('B'), 10);
+  }
+});
+
 const feedbackDependencies = process.env.MAKE_FEEDBACK_TEST_DEPENDENCIES;
 test('the App shell mounts the assistant outside the object guard', {
   skip: feedbackDependencies ? false : 'runs in the CI feedback step with TypeScript',
@@ -69,6 +97,27 @@ test('the App shell mounts the assistant outside the object guard', {
   assert.ok(ts.findAncestor(guards[0], node => node === shells[0]), 'the guard is inside the shell');
   assert.ok(ts.findAncestor(assistants[0], node => node === shells[0]), 'the assistant is inside the shell');
   assert.ok(!ts.findAncestor(assistants[0], node => node === guards[0]), 'the assistant is outside the guard');
+
+  // Run the actual guard with a stale allow still in memory during route changes.
+  const code = ts.transpileModule(jsx, { fileName: 'router.tsx',
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const guard = runInNewContext(code + '\nObjectRouteGuard', {
+    React: { createElement: type => type }, ObjectPage: 'page', AccessLoadingOrError: 'blocked',
+    ResourceFeedback: 'denied', AppPermissionFeedback: 'notice', PageUnavailable: 'missing',
+  });
+  const page = (kind, key, decision = 'allowed', generation = 2) => guard({
+    feedbackProps: {}, route: { kind, entity: { key }, generation },
+    recordAccess: { kind: decision, entityKey: 'A', generation: 2 }
+  });
+  assert.equal(page('allowed', 'A'), 'page');
+  assert.equal(page('forbidden', 'A'), 'denied');
+  assert.equal(page('allowed', 'A', 'forbidden'), 'denied');
+  assert.equal(page('unavailable', 'A'), 'missing');
+  for (const kind of ['pending', 'error', undefined]) assert.equal(page(kind, 'A'), 'blocked');
+  assert.equal(page('allowed', 'B'), 'blocked');
+  assert.equal(page('allowed', undefined), 'blocked');
+  assert.equal(page('allowed', 'A', 'allowed', 3), 'blocked');
+  assert.equal(page('allowed', 'B', 'forbidden'), 'blocked');
 });
 
 test('the documented Agent context follows the current authorized page', async () => {

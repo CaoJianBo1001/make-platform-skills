@@ -2,7 +2,7 @@
 name: make-app-permission
 description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.14
+  version: 0.4.15
 ---
 
 # make-app-permission
@@ -22,6 +22,8 @@ This skill owns Make App consumption of configured permission results: navigatio
 仅服务于 Make App。权限配置由 Console 负责，配置校验、策略评估和权限聚合由权限后端负责。本 Skill 使用当前 App 已返回的 data/meta 权限及权限过滤后的 Schema，指导应用展示和提交；不实现其他项目的管理能力，不在前端或 App Service 重建权限引擎，也不以后台配置问题扩大接入范围。
 
 ## Quick start
+
+新建 Make App 或复用其他项目骨架时，先按[新项目首次验收](references/testing-and-audit.md#新项目首次验收)跑通一个真实入口，再复用到其他页面。
 
 1. Inspect `apps/docs/api.md`, Service/UI schema adapters and types, principal-permission code, providers, router, object pages, create/edit forms, submit builders, refresh flow, and tests.
 2. Read `references/permission-boundaries.md` before selecting scope, permissionKey, schema collection, or field access state.
@@ -47,7 +49,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 
 - Expose `/api/make/app/principal/permission`; have Service call `/api/make/iam/v1/principal/permission` with App scope, `MakeService.GetResource`, and the established login context. This is a direct Make proxy: return every completed IAM response unchanged, including 2xx/4xx/5xx status, Content-Type, and body. Do not request tenant-root scope or upstream platform permission filters. Before strict normalization, classify rows with `references/permission-boundaries.md`: ignore only clearly unrelated rows, and fail closed for every selected or unclassifiable row.
 - Current-context-based tenant resolution follows `make-app-auth/references/service-fronted-mode.md#current-context-consumption`. Only the actual App-scoped IAM response is the principal-permission result, not auth compatibility claims.
-- The IAM wire success is `{code:200,data:{principal,scope,permissions}}`, unlike bare auth identity. Service preserves it; the UI request adapter checks code and unwraps data exactly once before permission normalization. Verify the production UI loader boundary as well as the DTO-only pure model; see `references/testing-and-audit.md`.
+- The IAM wire success is `{code:200,data:{principal,scope,permissions}}`, unlike bare auth identity. Service preserves it; the UI request adapter checks code and unwraps data exactly once before permission normalization. Before using grants, [bind the response scope to the trusted tenant and App](references/service-principal-permission.md#核对授权范围). Verify the production UI loader boundary as well as the DTO-only pure model; see `references/testing-and-audit.md`.
 - Bind permission results to the current App, entity and operation. Consume the backend's resource/effect/fieldAccess results without adding client-side resource override or policy aggregation rules. Keep the existing UI → App Service → Make API call chain and let Make APIs perform final authorization.
 - Keep create, visibility, and editability as separate field-set decisions:
   - create form: permission-filtered Schema `createFields`, `data.record.create` field access containing `creatable|*`, the independent operation gate, and host create capability;

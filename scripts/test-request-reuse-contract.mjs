@@ -331,6 +331,13 @@ test('IAM 示例仅覆盖已登记的七类消费点，精确筛选不能静默�
   assert.notDeepEqual(decisions(select(wildcardAllow)), decisions(wildcardAllow));
 });
 
+test('复用验收覆盖隐藏列表和审批恢复中的普通读取，保留独立授权', () => {
+  const matrix = guide('service', 'request-reuse').split('## 验收矩阵')[1];
+  assert.match(matrix, /手机直达.*隐藏列表.*0.*可见列表/);
+  assert.match(matrix, /审批.*重试.*Workflow.*普通详情.*拒读.*0/);
+  assert.match(matrix, /被拒记录.*总数.*聚合/);
+});
+
 test('隔离复制的计数断言校验实际发起次数、先后、命中与下游读放大', async t => {
   const temp = mkdtempSync(join(tmpdir(), 'request steps '));
   t.after(() => rmSync(temp, { recursive: true, force: true }));

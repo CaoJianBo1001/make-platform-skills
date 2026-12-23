@@ -88,6 +88,20 @@ Forward the established login context:
 
 Never log Cookie, Authorization, token, API key, or full signed URL values.
 
+## 核对授权范围
+
+`/principal/permission` 仍原样转发 IAM 已完成的响应。Service 内部用 IAM 做业务决策时，核对返回的 `scope` 与本次可信请求完全一致。UI 消费端也要独立核对。实际会话、主体和授权代次必须仍然有效。若平台合同明确了主体映射，校验 `principal` 与当前主体一致，禁止从展示名或自行拼接的用户标识推断。
+
+```js
+// 只比较可信上下文和响应范围。完整 DTO、授权行和字段校验仍须执行。
+function matchesAppScope(scope, tenantId, appKey) {
+  const valid = value => typeof value === 'string' && /^[^/\s*]+$/u.test(value);
+  return valid(tenantId) && valid(appKey) && scope === `make://${tenantId}/meta/app/${appKey}`;
+}
+```
+
+可信租户和应用已知时，错配立即阻断，不能继续请求 Schema 或业务数据。不能用响应自身或任一授权行构造期望值。按[身份合同](../../make-app-auth/references/service-fronted-mode.md#current-context-consumption)，缺少可选 `appId` 不代表登录失败。若 UI 只能从同一会话由 Service 校验的普通 Schema 确认应用，先核对租户、规范的 App 范围和完整 IAM 数据，仅保留未生效的候选。取得 Schema 后核对应用再一并生效。缺少可信依据或结果冲突时不授权，不额外发起身份请求。
+
 ## Response and field access
 
 本节定义经真实接口、权限服务及下游消费源码核实的 IAM 响应合同；字段默认态及多条结果的消费规则见 [本地权限合同](permission-boundaries.md#platform-authority-and-response-formats)。The wire success is a `{code: 200, data: ...}` envelope, not the bare identity returned by auth `current-context`. The following response uses the array shape observed through a real App Service IAM adapter (identifiers replaced):
