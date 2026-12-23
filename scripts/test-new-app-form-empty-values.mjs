@@ -88,15 +88,69 @@ test('草稿验收明确区分未参与字段与新项目留空字段', () => {
   assert.match(scenario, /`absent` 缺 key[^|]*`blank`[^|]*`quantity: null`/);
 });
 
+function verifyMultiSelectClearHandoffs({ entry, batchFlow, acceptance }) {
+  const heading = '### 多选清空\n';
+  const clearRule = batchFlow.split(heading)[1]?.split(/\n#{1,3} /)[0];
+  assert.ok(clearRule, '缺少多选清空的统一规则');
+
+  const handoffs = [
+    ['SKILL.md', entry, 'references/batch-edit-flow.md#多选清空'],
+    ['batch-edit-flow.md', batchFlow.replace(heading + clearRule, ''), '#多选清空'],
+    ['testing-and-pitfalls.md', acceptance, 'batch-edit-flow.md#多选清空'],
+  ];
+  for (const [file, content, target] of handoffs) {
+    assert.ok(!content.includes('resolveBatchEditClearValue'),
+      `${file} 不应在统一规则外要求直接调用清空辅助函数`);
+    assert.ok(content.includes(`](${target})`), `${file} 缺少多选清空的统一规则链接`);
+  }
+  assert.match(clearRule,
+    /`0\.3\.1` 和 `0\.3\.2`[^\n]*`resolveBatchEditClearValue`[^\n]*`\[\]`[^\n]*宿主必须[^\n]*`null`/,
+    '统一规则须要求 0.3.1 和 0.3.2 的宿主写入 null');
+  assert.match(acceptance,
+    /^- [^\n]*\]\(batch-edit-flow\.md#多选清空\)[^\n]*`0\.3\.1` 或 `0\.3\.2`[^\n]*宿主适配[^\n]*字段 key[^\n]*`null`/m,
+    '验收清单须核对 0.3.1 和 0.3.2 适配后的 JSON');
+}
+
+const multiSelectClearDocs = {
+  entry: read('make-app-actions/SKILL.md'),
+  batchFlow: read('make-app-actions/references/batch-edit-flow.md'),
+  acceptance: read('make-app-actions/references/testing-and-pitfalls.md'),
+};
+
 test('多选批量清空向旧包提供窄适配，并验收单条与批量的升序结果', () => {
   const forms = read('makeui/references/component-usage.md');
-  const actions = read('make-app-actions/references/batch-edit-flow.md');
-  const acceptance = read('make-app-actions/references/testing-and-pitfalls.md');
+  const { batchFlow: actions, acceptance } = multiSelectClearDocs;
+  verifyMultiSelectClearHandoffs(multiSelectClearDocs);
   assert.match(forms, /batch-edit-flow\.md#多选清空/);
   assert.match(actions, /### 多选清空/);
   assert.match(actions, /单条编辑[^\n]*批量清空[^\n]*`null`/);
-  assert.match(actions, /0\.3\.1[^\n]*`\[\]`[^\n]*宿主[^\n]*`null`/);
   assert.match(actions, /JSON\.stringify|最终 JSON/);
   assert.match(acceptance, /升序[^\n]*有值[^\n]*两个空记录[^\n]*末尾/);
   assert.match(acceptance, /历史[^\n]*`\[\]`[^\n]*后端/);
+});
+
+test('多选清空回归拒绝在保留统一规则时恢复旧的直调指引', () => {
+  const { batchFlow, acceptance } = multiSelectClearDocs;
+  assert.throws(() => verifyMultiSelectClearHandoffs({
+    ...multiSelectClearDocs,
+    batchFlow: 'Use `resolveBatchEditClearValue` for clear mode.\n' + batchFlow,
+  }), /batch-edit-flow\.md 不应在统一规则外要求直接调用/);
+  assert.throws(() => verifyMultiSelectClearHandoffs({
+    ...multiSelectClearDocs,
+    acceptance: '- clear mode uses `resolveBatchEditClearValue`\n' + acceptance,
+  }), /testing-and-pitfalls\.md 不应在统一规则外要求直接调用/);
+});
+
+test('多选清空回归拒绝统一规则或验收清单只覆盖 0.3.1', () => {
+  for (const [file, versionList, error] of [
+    ['batchFlow', '`0.3.1` 和 `0.3.2`', /统一规则须要求 0\.3\.1 和 0\.3\.2/],
+    ['acceptance', '`0.3.1` 或 `0.3.2`', /验收清单须核对 0\.3\.1 和 0\.3\.2/],
+  ]) {
+    const regression = multiSelectClearDocs[file].replace(versionList, '`0.3.1`');
+    assert.notEqual(regression, multiSelectClearDocs[file], '故障注入必须实际移除 0.3.2');
+    assert.throws(() => verifyMultiSelectClearHandoffs({
+      ...multiSelectClearDocs,
+      [file]: regression,
+    }), error);
+  }
 });
