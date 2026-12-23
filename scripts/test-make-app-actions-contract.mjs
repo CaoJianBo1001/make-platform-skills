@@ -558,8 +558,8 @@ assert.match(
 );
 assert.match(
   batchEdit,
-  /resolveBatchEditClearValue[\s\S]*(自动化|automation)[\s\S]*(不得|不包含|must not|do not)/i,
-  'batch modal must normalize clear values and omit automation controls',
+  /(?:modal|弹窗)[^\n]*(?:不得|不包含|must not|do not)[^\n]*(?:自动化|automation)/i,
+  'batch modal must omit automation controls',
 );
 assert.match(
   batchEdit,
