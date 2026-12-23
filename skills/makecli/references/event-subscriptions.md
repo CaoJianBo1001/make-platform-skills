@@ -1,31 +1,27 @@
 # 事件与回调
 
-## 先确定用户要做什么
+只读查询用 `makecli event --help`，不写入、不重试。首次配置附[操作手册](https://zhishuqifei.feishu.cn/wiki/KSgmwW8uoiAzcIkGz8bcvCMlnrz)，只问当前缺的一项。简答，不列 ID、命令或清单。已选加密时，将“加密可选”换成“接收方需验签和解密”。
 
-- 只读查询用 `makecli event --help` 选择目录、事件组或投递记录命令，不做写入，不重复介绍接入流程。
-- 配置前确认后端、租户、来源应用和环境。`--app` 填来源主应用键，`--appRole` 默认 beta。使用已授权身份，遇到 403 不自行换账号或扩权。
-- 用 `event catalog list` 核对对象及事件，用 `event subscription list/get` 核对已有组。不要从历史 URL 猜测新目标。创建、更新、删除和重试前查看本机对应命令的 `--help`。
-- 首次配置给出[操作手册](https://zhishuqifei.feishu.cn/wiki/KSgmwW8uoiAzcIkGz8bcvCMlnrz)，简述下列前提，只询问尚缺的决定。用户已经明确的信息无需再问。
+> 未指定地址时，查到已有组就问“沿用「组名」的接收地址，还是换新地址？”否则问“有公网 HTTPS 接收地址吗？”Token 必填，加密可选。勿发明文凭据。
 
-## 确认数据去向
+## 1. 确认订阅范围
 
-- 一个事件组可为多个对象分别订阅新增、修改、删除，共用一个接收地址。确认接收方可接收这些数据。通知按应用身份发送，包含所选对象当前及后续新增的公开字段，不受配置者个人查询权限限制。
-- 需要接收方提供的公网 HTTPS 接口。地址缺失或接收端未就绪时停止提交，给出[接收端开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)。仅在用户另行指定并授权接收端开发时，按指定范围处理。
-- 即使同租户、具备管理权限，也不得仅凭回调地址克隆、修改或部署接收应用。换地址前确认新接收方可信，验证请求可能使用原凭据。
-- 查看需「查看事件与回调」，配置需「管理事件组」，新建或轮换凭据还需「管理环境变量/密钥」。这项权限供订阅接口保存凭据，不要另用 `app secret`、`app variable`、`apply` 或 `app deploy` 配置发送方。
+- 核对后端、租户、主应用 `--app` 和 `--appRole`（默认 beta）。用 `event catalog list` 查对象，`event subscription list/get` 查已有组。一个组可订阅多个对象。
+- 通知按应用身份发送，含现有及新增公开字段，不受个人查询权限限制。更换地址时，验证请求可能发送原凭据，先确认地址可信。
+- 无公网 HTTPS 地址或接收端未就绪，停止写入并给[开发指南](https://zhishuqifei.feishu.cn/docx/UAWzdsBsToLdyux4DZOcAocgneh)。不主动提议改造或部署。即使同租户，也不默认复用旧地址，不擅自克隆、修改或部署接收端。
+- 查看需「查看事件与回调」，配置需「管理事件组」，保存凭据还需「管理环境变量/密钥」。遇到 403 核对权限，不换身份或扩权。不调用 `app secret`、`app variable`、`apply` 或 `app deploy`。
 
-## 配置凭据
+## 2. 配置凭据
 
-- Verification Token 必填，双方使用相同的值。Encrypt Key 可选。启用时说明地址验证和正式通知都要先验签、解密，再核对 Token、解析消息。双方需事先配置相同的 Key。
-- 用户要求为已有组开启加密时先读 `callback.encryptionEnabled`。已开启则告知现状，不生成或轮换密钥。首次开启需接收端就绪，再用 update 的 `--rotate-encrypt-key` 或通过 `--from-stdin` 只传新 Key，保留原 Token。结束后再次提醒接收方解密。
-- 用户可在自己的终端掩码输入。Agent 非交互执行用 `--from-stdin` 接入已授权的安全凭据来源，禁止在聊天、命令参数、日志或配置 JSON 中放明文。不要让用户粘贴密钥。
-- 用户授权生成时，使用安全随机源和仓库外仅本人可读的持久存储，不覆盖旧值。告知用途、保存位置、备份及向接收方安全交付的方式。无法安全保存或对方尚未配置时先停下。
+- Verification Token 必填，Encrypt Key 可选，双方须一致。加密后，地址验证和正式通知均须验签、解密，再核对 Token。
+- 终端掩码输入，加密创建用 `--encrypt`。Agent 用安全管道 `--from-stdin`，不加密时只传 `verificationToken`，加密时另传 `encryptKey`。明文不得进入聊天、参数、日志或订阅配置。
+- 无安全保存位置时不生成，直接提醒：“请先准备密钥库，生成后安全备份并交给接收方。”经授权用安全随机源生成，存仓库外、仅本人可读、不覆盖旧值。告知保存位置，提醒备份并安全交给接收方，不附提交命令。确认接收方已配置相同凭据后再提交。
+- 已有组先查 `callback.encryptionEnabled`。已开启不轮换，否则用 `--rotate-encrypt-key` 或 `--from-stdin` 只传 Key，保留原 Token。开启成功后提醒：“请妥善保管 Key，接收方须验签并解密。”
 
-## 写入和核验
+## 3. 提交并核验
 
-- 新建只用来源应用的 `makecli event subscription create`，修改只用 `makecli event subscription update`。创建时，交互输入加密凭据用 `--encrypt`，非交互则用 `--from-stdin` 提供 Token 和 Key，二者不要混用。
-- 修改前读取最新 `configVersion` 作为 `--expected-version`。仅改名称时只传名称。传入 `eventSubscriptions` 会完整替换，合并后保留其他对象和事件，只提交可写字段。移除对象需用户明确同意并用 `--confirm-removed` 指定对象键。
-- 验证失败先核对地址、凭据、加密模式及 3 秒内 HTTP 200 返回原 challenge 的要求。不要自行关闭加密、换地址或改造接收端。
-- 创建或更新超时，重试复用原 `--client-request-id`、环境、参数、凭据及原配置版本。版本冲突则重新读取并核对差异，不能直接覆盖。
-- 成功后回读来源环境、事件组 ID、对象与事件、脱敏地址及加密状态。地址验证成功不代表正式通知已送达。只在获准后触发测试数据，用投递记录核对结果。
-- 人工重试先核对通知 ID、当前状态、重试权限及接收方重复处理风险。只有明确授权后才提交，查询失败原因不等于授权重试。
+- 只对来源应用执行 `event subscription create` 或 `event subscription update`。
+- 更新时将最新 `configVersion` 传给 `--expected-version`，只传改动项。`eventSubscriptions` 完整替换，保留其余订阅。移除对象先获同意，再用 `--confirm-removed`。
+- 验证失败核对地址、凭据及响应（3 秒内 HTTP 200，JSON 原样返回 challenge），不自行关闭加密或换地址。超时重试复用原 `--client-request-id`、环境、参数、凭据和版本。版本冲突先回读。
+- 回读环境、组 ID、订阅、脱敏地址及加密状态。地址验证不代表送达，查投递记录。写测试数据须获授权。
+- 人工重试核对通知 ID、状态、权限和重复处理风险，获授权后执行。
