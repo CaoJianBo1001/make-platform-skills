@@ -2,7 +2,7 @@
 name: make-app-auth
 description: Use when generating, modifying, reviewing, or debugging Make App unified login and authenticated /api/make requests with @qfeius/make-app-auth. Covers unified login, OAuth/ngrok mode, 401/403 handling, logout, current-user/account-drawer auth wiring, current-context identity, Feishu-container logout visibility, cookies, sessions, redirect callbacks, and Make App auth troubleshooting. Preserve authenticated context for the default /api/make/app/principal/permission flow. Does not cover UI layout, account menu placement, page structure, build output, Service API contracts, permission logic, DSL modeling, or canvas-table internals; use makeui for account surfaces and make-app-permission for single-app permission enforcement.
 metadata:
-  version: 0.1.31
+  version: 0.1.32
 ---
 
 # make-app-auth
@@ -13,7 +13,7 @@ Read `references/access-help.md` before changing any forbidden page or 403 handl
 
 Administrator lookup is an optional enhancement across staggered releases: a missing SDK method or undeployed endpoint keeps generic authorization guidance, not a login or App-readiness failure. Existing auth/IAM requirements still apply.
 
-Keep startup and business denial classifiers separate. `auth.init()` returning `status: 'forbidden'` renders App-entry feedback without requiring `payload.reason`; the business request classifier in `request-adapter.md` must not be reused as an extra bootstrap gate. See `references/sdk-integration.md#startup-shape`.
+Keep startup and business denial classifiers separate. `auth.init()` returning `status: 'forbidden'` renders App-entry feedback without requiring `payload.reason`; the business request classifier in `request-adapter.md` must not be reused as an extra bootstrap gate. Only `redirecting` stays in loading after startup settles. Handle failed startup and manual relogin as shown in `references/sdk-integration.md#startup-shape`.
 
 Use this skill for **Make App authentication and authenticated Make API access**.
 
@@ -119,7 +119,7 @@ node skills/make-app-auth/scripts/audit-auth-contract.mjs <project-root> --publi
 node skills/make-app-auth/scripts/audit-auth-contract.mjs <project-root> --mode service-fronted --published
 ```
 
-The audit is auth-scoped. It checks unified-login readiness, raw `/api/make` fetch usage, Service-fronted `/api/make/auth/**` and `/api/make/oauth/**` namespace proxy presence, local-preview auth shadowing, broad `/api/make/**` passthrough risk, and obvious direct-vs-Service route mismatches. It does not verify schema rendering or UI blank-page behavior.
+The audit is auth-scoped. It checks unified-login readiness, raw `/api/make` fetch usage, Service-fronted `/api/make/auth/**` and `/api/make/oauth/**` namespace proxy presence, local-preview auth shadowing, broad `/api/make/**` passthrough risk, and obvious direct-vs-Service route mismatches. It does not verify schema rendering or UI blank-page behavior. Also exercise the locked SDK through the [request adapter tests](references/request-adapter.md#tests) and the real startup gate. A static pass cannot establish successful redirects or delivery of a denial.
 
 For a principal route that already consumes current-context, run `scripts/current-context-conformance-suite.mjs <host-adapter-module>` against its production handler; see `references/service-fronted-mode.md#current-context-consumption`. This does not require adding an auth request to other routes.
 

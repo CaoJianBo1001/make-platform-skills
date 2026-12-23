@@ -66,25 +66,49 @@ const auth = createMakeAppAuth({
   apiAuthRedirect: true
 });
 
-const boot = await auth.init({ redirect: true });
-
-if (boot.status === 'authenticated') {
-  renderApp({
-    auth,
-    context: boot.context,
-    onLogout: () => auth.logout()
-  });
-} else if (boot.reason === 'state_expired' || boot.reason === 'challenge_expired') {
-  renderLoginExpired({
-    message: boot.message || '登录已过期，请重新登录',
-    onRelogin: () => auth.login({ redirect: true })
-  });
-} else if (boot.status === 'forbidden') {
-  renderForbidden(boot.payload);
-} else {
-  renderLoading();
+let revision = 0;
+function invalidateStartup() {
+  revision++;
 }
+
+async function startApp(relogin = false) {
+  const attempt = ++revision;
+  const whenCurrent = action => () => {
+    if (attempt === revision) return action();
+  };
+  let boot;
+  try {
+    boot = relogin
+      ? await auth.login({ redirect: true })
+      : await auth.init({ redirect: true });
+  } catch {
+    boot = { status: 'failed' };
+  }
+  if (attempt !== revision) return;
+
+  if (boot.status === 'authenticated' && validContext(boot.context)) {
+    return renderApp({ auth, context: boot.context, onLogout: whenCurrent(() => auth.logout()) });
+  }
+  if (boot.status === 'forbidden') return renderForbidden(boot.payload);
+  if (boot.status === 'redirecting') return renderLoading();
+  if (boot.status === 'unauthenticated') {
+    const expired = boot.reason === 'state_expired' || boot.reason === 'challenge_expired';
+    return renderLoginExpired({
+      message: expired ? '登录已过期，请重新登录' : '登录未完成，请重新登录',
+      onRelogin: whenCurrent(() => startApp(true))
+    });
+  }
+  return renderAuthFailure({ onRetry: whenCurrent(() => startApp(relogin)) });
+}
+
+await startApp();
 ```
+
+`validContext` is the host's existing identity check. Validate the authenticated subject and tenant for the current session, and reject a conflicting App binding. Follow the [current-context contract](service-fronted-mode.md#current-context-consumption) without adding a request. Mounting the authenticated root starts the permission gate. It grants no business access by itself.
+
+An `authorizationUrl` alone does not prove `redirecting`. After settlement, an unauthenticated session needs a user action even without an expiry reason. Only the current prompt may start another attempt. Failed checks show a safe retry without mounting protected views.
+
+Keep the attempt counter in the existing App session owner, outside page renders. Call `invalidateStartup()` synchronously on teardown, session expiry or identity/tenant/App change, alongside the host's existing access invalidation. Start a fresh gate for the new context. This guards host callbacks only. The SDK still owns redirects.
 
 ## Business Requests
 
@@ -124,11 +148,13 @@ For published/vibe Apps, auth integration is not complete until the agent or pla
 - Old SDK with a new backend: embedded contacts still display; a missing query method makes no request and retains generic help even when the endpoint exists. Test both runtime decoding and TypeScript compatibility without requiring a new SDK.
 - Unknown business 403, including one with contacts but no documented permission reason, still follows the request-error path rather than App-entry feedback. Add the startup and business-negative cases to the host's default test/CI gate; the repository executes both guide examples in `scripts/test-startup-denial-contract.mjs`.
 - Unified-login API 401 with `apiAuthRedirect: true` follows the SDK's existing session recovery and loop protection. A confirmed business permission denial must not trigger another login or redirect; optional contact lookup failures stay local.
-- Unified-login unauthenticated state does not loop redirects.
+- Exercise the production gate with a missing challenge, expired challenge, suppressed redirect, failed response, thrown network error and incomplete identity. Assert the visible state, no automatic login retry, and zero IAM, Schema and protected reads. A manual login can authenticate without navigation, fail or return forbidden.
+- Double-click retry and relogin. Each prompt starts at most one check. After switching sessions or unmounting, deliver the old success, refusal and network failure last. None may update the new view or start IAM, Schema or business reads.
 - Business-request 401 from schema/list/create/update/delete enters the shared expired-session handler.
 - Make backend calls are routed through the shared adapter; no raw `window.fetch('/api/make/...')` outside the fixed Agent v1 byte bridge, and no scattered unhandled `auth.api` calls in UI components.
 - Unified-login state/challenge expiration renders a relogin prompt instead of automatically redirecting again.
 - Authenticated unified-login state exposes a visible logout action wired to `auth.logout()`, preferably in the top-header current-user menu defined by `makeui`.
+- After a failed logout, allow an explicit retry from the still-current session. Verify one redirect on success, no automatic retry and zero requests from expired callbacks. Never restore invalidated access to enable retry.
 - Logout does not consume or rewrite `orgSsoLogoutUrl` in App code; the SDK calls make-gateway logout and follows gateway `redirectUri`, which should be an App return URL rather than an account-center or Org logout URL.
 - Service-fronted unified-login Apps proxy `/api/make/auth/current-context`, `/api/make/auth/session/complete`, and logout through Service without swallowing redirect or cookie headers.
 

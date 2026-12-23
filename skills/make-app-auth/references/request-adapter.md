@@ -118,41 +118,43 @@ If a list request has no real filters, omit `filter`. Do not send `filter: []`.
 
 This section handles business requests, not `auth.init()` results. Startup follows `sdk-integration.md#startup-shape`: the SDK's `forbidden` status does not require the business payload reason. Do not import this business classifier into the bootstrap gate. Conversely, a business `MakeAppForbiddenError` must not be promoted to App-entry denial merely because startup uses that SDK status.
 
-When `apiAuthRedirect: true` is available, preserve the SDK's established session-recovery and redirect checks; do not add host redirects from HTTP status alone. A confirmed business permission denial must not trigger another login or redirect. The shared adapter still owns three things:
-
-- preventing scattered `auth.api` calls
-- fallback UI for errors that cannot redirect
+When `apiAuthRedirect: true` is available, preserve the SDK's established session-recovery and redirect checks; do not add host redirects from HTTP status alone. A confirmed business permission denial must not trigger another login or redirect. For endpoints with a `{code: 200, ...}` success envelope, handle both SDK exceptions and fulfilled business failures before the Trace wrapper converts errors. Keep bare responses such as current-context on their own contract.
 
 ```js
-// onPermissionDenied is a host event sink wired to its shared feedback adapter.
-async function handleMakeRequestError(error, { scope, onPermissionDenied }) {
+async function handleMakeRequestError(error, { scope, onPermissionDenied, onSessionExpired }) {
   if (error instanceof MakeAppUnauthorizedError) {
-    showNeutralLoading();
-    if (!makeAuthConfig.apiAuthRedirect) {
-      await auth.login({ redirect: true });
-    }
+    onSessionExpired(error);
     return;
   }
-
   if (error instanceof MakeAppForbiddenError && error.payload?.reason === 'permission_denied') {
     onPermissionDenied({ scope, payload: error.payload });
     return;
   }
-
   throw error;
 }
 
 export async function listRecords(payload, onPermissionDenied) {
-  try {
-    return await requestWithTrace((traceHeaders) =>
-      auth.api.post('/data/v1/record', payload,
-        makeRequestInit(traceHeaders, { 'X-Make-Target': 'MakeService.ListResources' })));
-  } catch (error) {
-    await handleMakeRequestError(error, { scope: 'resource', onPermissionDenied });
-    throw error; // A denied request must not resolve as successful undefined data.
-  }
+  return requestWithTrace(async (traceHeaders) => {
+    let result;
+    try {
+      result = await auth.api.post('/data/v1/record', payload,
+        makeRequestInit(traceHeaders, { 'X-Make-Target': 'MakeService.ListResources' }));
+    } catch (error) {
+      await handleMakeRequestError(error, { scope: 'resource', onPermissionDenied, onSessionExpired });
+      throw error;
+    }
+    if (result?.code !== 200) {
+      if (result?.code === 403 && result.reason === 'permission_denied') {
+        onPermissionDenied({ scope: 'resource', payload: result });
+      }
+      throw makeBusinessError(result, traceHeaders);
+    }
+    return result;
+  });
 }
 ```
+
+Use the host's single error path. `makeBusinessError` preserves the original payload and trace for internal classification and exposes only safe text. If an existing adapter already validates the envelope, classify there once before unwrapping. `onSessionExpired` invalidates current access immediately and hands off to the shared [session recovery](logout-and-401.md) UI. Do not assume the SDK navigated or replay the request. Bind both callbacks to the originating session and request target so a late failure cannot affect a newer session.
 
 Do not call `auth.logout({ redirect: false })` as the default 401 path when `apiAuthRedirect` is enabled. Use logout-before-login only for a diagnosed stale or corrupted App session, not as the normal request adapter behavior.
 
@@ -162,8 +164,10 @@ Do not call `auth.logout({ redirect: false })` as the default 401 path when `api
 
 When touching request code, add or update tests for:
 
-- 403 forbidden response
-- unified-login API 401/403 with `apiAuthRedirect: true`
+- With the project's locked SDK and `apiAuthRedirect: true`, inject `fetchImpl` below `auth.api` and observe business calls, `current-context` checks, actual redirects and the delivered result. Cover valid, expired, delayed and failed session checks. A mocked `auth.api` alone skips this behavior.
+- With unified login and `apiAuthRedirect: true`, SDK 0.1.5 waits after HTTP 401 and 403 for `current-context`. A delayed check delays delivery. A completed 503 still delivers the original error, but a transport rejection can replace it. A genuine login challenge may redirect once through the SDK. Verify these cases separately and report SDK limitations. No host retry, extra identity request or replay.
+- Invalidate access as soon as a session expiry is delivered. If only a network failure reaches the host, keep affected data unavailable and preserve the failure. Do not infer 401 or permission denial, or disable SDK login protection.
+- Compare a documented permission denial via HTTP 403 and HTTP 200 with business code 403. Require one scoped event, a rejected caller, preserved contacts and no host login retry. Unknown 403 and other failed envelopes stay errors.
 - schema/list/create/update/delete 401 entering the shared expired-session handler
 - schema/meta/list/get/create/update/delete/file/lookup/user/department calls use the shared adapter and the same cookie-capable request init
 - Service-fronted auth and business proxy calls use the same host-context helper, deriving `X-Forwarded-Host` from inbound `Host` and not passing through client-supplied `X-Forwarded-Host`

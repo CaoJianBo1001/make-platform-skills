@@ -35,6 +35,8 @@ The global error outlet must remain mounted outside conditional `PermissionProvi
 
 在路由外由唯一入口持有访问状态。以运行环境、租户、App、已验证主体和会话隔离，区分本次进入及授权代次。先确认身份，再读取当前 App 权限，校验成功后才读权限裁剪的 Schema。相同代次的并发调用共享在途加载，成功后两者一起在当前文档内存生效。失败不记为成功。浏览器刷新或真正重新进入必须取得新值，不能从持久化快照或上代次在途请求恢复。退出、切换身份或可信上下文失效时立即停用旧结果，清理敏感数据，取消旧工作并忽略迟到响应。
 
+首次渲染就检查当前访问上下文，切换会话的第一帧不能沿用旧快照或等挂载后的 Effect 再清空。按 [matchesAppScope 的适用条件](service-principal-permission.md#核对授权范围)校验 IAM 及同代次 Schema，不能用响应自行确定当前应用。
+
 菜单、对象、页签、列表与详情、搜索、筛选、分页、主题、窗口聚焦、重连和端布局切换均复用本次访问。导航用现有应用内路由，不因路径更改整体重载。检查 Provider 祖先、React key、Effect 依赖和查询库的重新挂载、聚焦、重连、定时更新配置，不能让 `pathname`、选中对象或不稳定引用驱动初始化。测 StrictMode 重挂载和生产构建，禁止用永久的“已加载”标志吞掉真实的换身份、失败恢复和新代次。登录 SDK 的真实会话校验照旧。
 
 Schema 的 `entities` 是候选集。仅有新建资格的对象也可在其中，菜单和普通对象路由仍检查 `meta.entity.read`，读取记录还需 `data.record.read`。`createFields`、`editableFields` 是字段候选集，空集不能否定操作资格，非空也不能授权。同一访问代次只能复用仍有效的授权和字段定义。业务结果须单独按 [时效和失效条件](../../make-app-service/references/request-reuse.md#是否发起一次新读取) 判断。按下文对同一代次建立对象和字段索引。点击、提交按当前状态重算授权和白名单，无须因此重拉权限。保留真实行级预检、Service 和后端授权。
@@ -179,23 +181,27 @@ batchEditable = visible.filter(field => bulkKeys.has(field.key) && isEditCapable
 
 ## Refresh generation
 
-列表刷新、手机下拉、报表刷新、保存回读都只更新业务结果。以下顺序只用于**访问恢复**，例如初始化失败重试、原有拒绝页由用户明确发起的重新检查或已有可信授权失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。普通 403 不自动反复初始化，停止并清除被拒绝范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
+列表刷新、手机下拉、报表刷新、保存回读都只更新业务结果。以下顺序只用于**访问恢复**，例如初始化失败重试、原有拒绝页由用户明确发起的重新检查或已有可信授权失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。按[请求错误分类](../../make-app-auth/references/request-adapter.md#tests)处理已确认的拒绝，停止并清除对应范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
 
 ```text
 attempt = blockPreviousAccessAndStartRecovery()
 invalidateSchemaCache()
 nextAccess = await refreshPermissions()
 assertCurrent(attempt)
+assertKnownScope(attempt, nextAccess)
 nextSchema = await refreshSchema()
 assertCurrent(attempt)
+assertTrustedBinding(attempt, nextAccess, nextSchema)
 advanceAccessGeneration(nextAccess, nextSchema)
 closeOrRecomputeOpenSurfaces()
 refreshDataOnlyIfReadAllowed()
 ```
 
+`assertKnownScope` 在请求 Schema 前按[可信上下文](service-principal-permission.md#核对授权范围)校验租户及已知应用。已在权限加载器完成的校验无需重复。最后再核对同一代次的 Schema 和应用绑定。
+
 使用等价的查询缓存或 Provider 时，缓存按主体、租户、App 和访问代次隔离。`attempt` 另绑定本次恢复序号。旧权限、Schema、记录、候选和表单请求的成功、失败与清理都不能影响新代次。
 
-从恢复开始阻断受保护读写和提交。`nextAccess` 只作候选，两次 `assertCurrent` 均通过才原子发布新权限和新 Schema。任一步失败都不恢复旧授权。重算已打开的表单与操作，写入前移除已撤销的字段和动作。浏览器重载或成功恢复后要能看到新授权的创建与读取字段。按[刷新测试](testing-and-audit.md#refresh-tests)验收。
+从恢复开始阻断受保护读写和提交。`nextAccess` 只作候选，两次 `assertCurrent` 和可信范围核对均通过才原子发布新权限和新 Schema。任一步失败都不恢复旧授权。重算已打开的表单与操作，写入前移除已撤销的字段和动作。浏览器重载或成功恢复后要能看到新授权的创建与读取字段。按[刷新测试](testing-and-audit.md#refresh-tests)验收。
 
 ## Readiness blockers
 

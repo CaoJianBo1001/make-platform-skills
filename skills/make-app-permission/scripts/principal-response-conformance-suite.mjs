@@ -35,6 +35,7 @@ const cases = [
     return [`invalid_selected_field_access_${index}`, {code: 200, data: {...dto, permissions: [row, invalidRow]}}];
   }),
   ['non_success_business_code', { code: 500, data: dto }],
+  ['business_403_stays_failure', { code: 403, ...denial }],
   ...[undefined, null, {}, 7, { scope, permissions: 'invalid' }].map((data, index) => [
     `invalid_success_data_${index}`, { code: 200, data },
   ]),
@@ -68,7 +69,7 @@ for (const [name, body, expected, httpStatus] of cases) {
       }
     } else {
       await assert.rejects(load, error => {
-        if (httpStatus === 403) {
+        if (httpStatus === 403 || body?.code === 403) {
           const payload = error?.payload ?? error?.body ?? error;
           assert.equal(payload.reason, denial.reason, 'known permission reason must survive UI request classification');
           assert.equal(payload.permissionKey, denial.permissionKey);

@@ -20,7 +20,7 @@ This skill only consumes the front-end App permission response. Request the exac
 
 ## Permission-row selection
 
-Validate the response envelope and derive the current App from `scope` first. Then classify each permission row before strict row validation; do not use a broad namespace-prefix heuristic.
+Validate the response envelope and [bind its scope to the trusted App context](service-principal-permission.md#核对授权范围) before consuming grants. The table below classifies individual rows only. A mismatched response for another tenant or App invalidates the whole snapshot.
 
 | Resource classification | Key classification | Result |
 | --- | --- | --- |

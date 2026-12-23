@@ -171,9 +171,9 @@ test('仓库入口与权限验收保持相同的拒绝反馈、刷新和静态�
   }
 });
 
-test('权限 0.4.14 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
+test('权限 0.4.15 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
   const entry = read('SKILL.md');
-  assert.match(entry, /version: 0\.4\.14\b/);
+  assert.match(entry, /version: 0\.4\.15\b/);
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');
@@ -222,4 +222,28 @@ test('0.4.14 安装版按最终输入验收，仓库运行完整独立回归', (
   assert.match(readme, /node scripts\/test-permission-final-bindings\.mjs/);
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml', import.meta.url), 'utf8');
   assert.match(workflow, /for file in scripts\/test-\*\.mjs; do\s+node "\$file"/);
+});
+
+test('IAM 以可信访问上下文为准，拒读只清理已确认的范围', () => {
+  const rules = read('references/permission-boundaries.md');
+  assert.doesNotMatch(rules, /derive the current App from .scope. first/);
+  assert.match(rules, /service-principal-permission\.md#核对授权范围/);
+  const runtime = read('references/ui-permission-runtime.md');
+  const recovery = runtime.split('## Refresh generation')[1].split('## ')[0];
+  assert.match(recovery, /refreshPermissions\(\)[\s\S]*assertKnownScope\(attempt, nextAccess\)[\s\S]*refreshSchema\(\)[\s\S]*assertTrustedBinding\(attempt, nextAccess, nextSchema\)\s+advanceAccessGeneration/);
+  assert.match(runtime, /首次渲染.*旧.*Effect/);
+  const tests = read('references/testing-and-audit.md');
+  assert.match(tests, /另一租户.*另一应用.*授权行/);
+  assert.match(tests, /单条拒读.*在途分页.*批量/);
+  assert.match(tests, /Schema 缺对象.*404/);
+});
+
+test('新项目从认证贯通到撤权，复用模板也需验证真实请求链', () => {
+  const entry = read('SKILL.md');
+  assert.match(entry, /testing-and-audit\.md#新项目首次验收/);
+  const guide = read('references/testing-and-audit.md');
+  assert.match(guide, /新项目首次验收[\s\S]*旧模板.*认证.*权限/);
+  assert.match(guide, /SDK.*共享请求层.*权限加载器/);
+  assert.match(guide, /导航.*字段.*列表.*静态/);
+  assert.match(guide, /只读项目.*写入口.*负向测试.*禁止.*补.*写.*原始失败/);
 });
