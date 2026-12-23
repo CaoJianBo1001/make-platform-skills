@@ -144,7 +144,9 @@ UI:
   in the active overlay stack, keyboard navigation works, Escape closes the
   popup before the dialog, outside-click behavior follows the installed library,
   and focus returns to the trigger
-- clear mode uses `resolveBatchEditClearValue`
+- 按 [多选清空](batch-edit-flow.md#多选清空) 验收批量组包。实际安装 `0.3.1` 或 `0.3.2` 时，核对多选清空经过宿主适配，最终 JSON 保留字段 key 和 `null`。
+- 实际操作单条编辑与批量清空同一个多选字段，捕获最终请求，分别核对显式 `null`、目标和其他字段。使用同一多选升序重新查询，确认有值记录靠前、两个空记录统一排在末尾。
+- 历史 `[]` 同样参与回归时，单独核对 Make Data 后端的空值排序能力。使用独立测试数据保存混合的旧 `[]`、`null` 和非空值来验收兼容，无需重写历史数据。
 - no automation-flow control exists
 - precheck denial does not open Drawer/modal
 - explicit `20000032` denial marks only the returned whole rows with the host

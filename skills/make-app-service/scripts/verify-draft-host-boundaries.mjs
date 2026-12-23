@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 // serialized upstream requests. A passing test double only tests this verifier.
 export async function verifyDraftHostBoundaries(runCase, capabilities = {}) {
   assert.equal(typeof runCase, 'function', 'adapter must export runDraftHostCase');
-  for (const key of ['draftEnabled', 'taskEnabled', 'taskManagedFields', 'taskReferences']) {
+  for (const key of ['draftEnabled', 'taskEnabled', 'taskManagedFields', 'taskReferences', 'newProjectFormEmptyValues']) {
     if (Object.hasOwn(capabilities, key)) assert.equal(typeof capabilities[key], 'boolean', `${key} must be boolean`);
   }
   const draftEnabled = capabilities.draftEnabled !== false;
@@ -88,11 +88,12 @@ export async function verifyDraftHostBoundaries(runCase, capabilities = {}) {
     assert.equal(writes(run).length, 0, 'rejection must precede upstream writes');
   };
 
+  const numericInputs = ['absent', 'clear', 'zero', 'untouched'];
+  if (capabilities.newProjectFormEmptyValues === true) numericInputs.push('blank');
   for (const intent of intents) {
-    for (const input of ['absent', 'clear', 'zero', 'untouched']) {
+    for (const input of numericInputs) {
       const field = { key: roles.numericField, name: 'Quantity', type: 'Make.Field.Number' };
-      // clear/zero start with an actual default; absence has no supplied key.
-      if (input !== 'absent') field.defaultValue = 18;
+      if (input !== 'absent' && input !== 'blank') field.defaultValue = 18;
       const run = await invoke({ kind: 'numeric-record', intent, input, field });
       assert.ifError(run.error);
       assert.equal(writes(run).length, 1, 'numeric scenario needs a captured real write');
@@ -108,10 +109,15 @@ export async function verifyDraftHostBoundaries(runCase, capabilities = {}) {
       assert.equal(Object.hasOwn(request.data, 'isDraft'), false, 'draft option belongs in the URL');
       assert.equal(Object.hasOwn(request.data.data, 'isDraft'), false, 'draft option is not a business field');
       if (draftEnabled) assert.equal(request.data.data[roles.stateField], intent === 'draft' ? roles.draft : roles.normal);
-      assert.equal(Object.hasOwn(request.data.data, roles.numericField), input !== 'absent', 'missing and explicit clear must differ in final JSON');
-      if (input === 'clear') assert.equal(request.data.data[roles.numericField], null, 'clear must survive JSON serialization as null');
-      if (input === 'zero') assert.equal(request.data.data[roles.numericField], 0, 'zero must remain a JSON number');
-      if (input === 'untouched') assert.equal(request.data.data[roles.numericField], 18, 'untouched prefill must remain present');
+      const data = request.data.data;
+      if (input === 'blank') {
+        assert.equal(data[roles.numericField], null, 'participating blank numeric field must be JSON null');
+      } else {
+        assert.equal(Object.hasOwn(data, roles.numericField), input !== 'absent', 'missing and explicit clear must differ in final JSON');
+      }
+      if (input === 'clear') assert.equal(data[roles.numericField], null, 'clear must survive JSON serialization as null');
+      if (input === 'zero') assert.equal(data[roles.numericField], 0, 'zero must remain a JSON number');
+      if (input === 'untouched') assert.equal(data[roles.numericField], 18, 'untouched prefill must remain present');
       passed++;
     }
   }

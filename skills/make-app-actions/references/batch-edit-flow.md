@@ -105,13 +105,21 @@ Do not silently render an unsupported complex field as Input. Candidate IDs, not
 display labels, are submitted for user/department fields.
 
 The shared modal owns field selection, selected-count text, `新值 / 清空内容`,
-validation layout, and buttons. Use `resolveBatchEditClearValue` for clear mode.
+validation layout, and buttons. The host builds the clear payload according to [多选清空](#多选清空).
 The modal must not include an automation or `是否触发自动化流程` option.
 
 The default title is `批量编辑`. Do not label the same operation `批量修改` in
 the modal title. Hosts may override other business copy through the package label
 contract, but keep this canonical title unless the product explicitly requires a
 different term.
+
+### 多选清空
+
+普通单条编辑与批量清空 `Make.Field.MultiSelect` 使用显式 JSON `null`，例如 `{"data":{"tags":null}}`。批量编辑仅对授权字段的 `clear` 模式应用该规则，保留字段 key 和原有校验、权限、预检及批量目标。
+
+已发布的 `0.3.1` 和 `0.3.2` 中，`resolveBatchEditClearValue` 对多选清空均默认返回 `[]`。采用新规则的宿主必须在现有批量组包入口先判断 `mode === "clear"` 且 `field.type === "Make.Field.MultiSelect"`，命中时将该字段写为 `null`。其他字段的清空继续调用原辅助函数。核验实际安装制品的公共函数已对多选返回 `null` 后，可直接调用该函数。
+
+Service 将显式 `null` 转发至 Make 批量字段接口。核对最终 JSON 中字段 key 和 `null` 都还在。非空多选继续使用选项 value 数组，多人员、多部门和关系清空沿用各自合同。
 
 ### Popup container contract
 

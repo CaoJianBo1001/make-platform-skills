@@ -93,7 +93,8 @@ requests, query context, field controls, business feedback, and list refresh.
    Reuse the frozen operation snapshot on submit. When desktop/tablet action
    surfaces are included in the project's MakeDesign scope, follow the
    [theme wiring](references/package-integration.md#makedesign-action-theme).
-9. Send one host Service batch request. Service sends one Make
+9. Build the batch clear payload according to [多选清空](references/batch-edit-flow.md#多选清空).
+   Send one host Service batch request. Service sends one Make
    `/data/v1/field` request; do not loop single-record updates and do not use
    `runRecordBatchMutation` as the Make default path.
 10. Invalidate stale prechecks and submissions on selection, object, access, or

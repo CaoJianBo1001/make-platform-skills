@@ -54,7 +54,7 @@ In all other cases, ask **要使用 MakeDesign 选择项目风格吗？** using 
 | `Make.Field.DateTime` | Use a themed host date-time picker that supports the configured format and preserves the backend time precision through submission. |
 | `Make.Field.DateRange` | Bind the selected foundation's `RangePicker` through a nullable `{begin, end}` record adapter. Treat begin, end schema limits separately as inclusive bounds; enforce interval order and every configured bound on selection and submit. |
 | `Make.Field.SingleSelect` | Bind the selected foundation's `Select` to the selected option key and preserve the scalar option value through the [host adapter](#singleselect-read--form--submit). |
-| `Make.Field.MultiSelect` | Use a themed host multi-select that restores and submits the array of option values. |
+| `Make.Field.MultiSelect` | Use a themed host multi-select that restores selected values and submits a non-empty array of option values when options are selected. |
 
 For a cascade, map the selected ID path to the agreed payload and clear descendants when a parent changes. Identity and Lookup pickers use host candidate data. All adapters follow the [host form contract](#host-form-controlled-field-contract).
 
@@ -213,7 +213,7 @@ Use type-appropriate controls:
 | `SingleSelect`, `MultiSelect` | single or multiple select from schema options |
 | `SingleUser`, `MultiUser` | searchable user selector using the host-provided candidate source |
 | `SingleDepartment`, `MultiDepartment` | searchable department selector using the host-provided candidate source |
-| `File` | exact type `Make.Field.File`; create: omit for persisted-record-only upload, or accept only a backend-approved attachment array when an explicit pre-upload/direct-create host contract exists; edit: attachment component only with saved record identity; detail: attachment display |
+| `File` | exact type `Make.Field.File`; create: omit for persisted-record-only upload, or use confirmed pre-upload/direct-create; edit: attachment component only with saved record identity; detail: attachment display |
 | `Lookup` | exact type `Make.Field.Lookup`; read-only by default; relation selector only when relation metadata plus dedicated candidate/write Service contracts are present |
 
 Do not silently degrade date, user, department, select, file, or lookup fields to a bare `Input`.
@@ -222,7 +222,7 @@ The table above names value semantics, not a requirement to reuse the same visua
 
 If a field type is unknown, prefer a read-only display or an explicit unsupported-field fallback. Do not pretend it is a plain text field unless the user confirms that downgrade.
 
-File fields are mode-sensitive. If the host exposes only `.../records/:recordID/files/:fieldKey`, create forms must omit `Make.Field.File` controls. A create control is allowed only when the host explicitly implements and tests pre-upload/direct-create returning the backend-approved attachment array without `recordID`; submit that array, never browser `File`, `blob:` or `data:` values. Render persisted-record attachment upload/edit only after a record exists and the stable id is available. Detail views may display existing attachments.
+File fields are mode-sensitive. If the host exposes only `.../records/:recordID/files/:fieldKey`, create forms must omit `Make.Field.File` controls. A create control requires the host to implement and test a confirmed pre-upload/direct-create contract without `recordID`. For new-project forms using this contract, an optional File field included in the save submits `null` when empty. Populated values submit the backend-approved attachment array. Never submit browser `File`, `blob:` or `data:` values. Render persisted-record attachment upload/edit only after a record exists and the stable id is available. Detail views may display existing attachments.
 
 ## Make field properties contract
 
@@ -441,13 +441,37 @@ Default detail display by Make field type:
 | `Make.Field.File` | URL string, file object, JSON string, or array | attachment thumbnails/file chips/links; do not flatten to raw filenames when richer metadata exists |
 | `Make.Field.Lookup` | object/JSON wrapper, often `{ entity, field, data }` | extract labels/references from `data`; openable references are links, deleted references are muted/struck through when status is available |
 
+### 新项目表单空值的保存与回显
+
+适用于新生成 Make App（含 POC 和模板）的记录新建和编辑表单，使用同一记录字段载荷的审批新建也复用这份字段序列化。存量项目沿用原有字段适配。普通 Lookup 关系、附件独立上传或删除、审批任务 `recordPatch` 各走原接口合同。
+
+按 Make Schema 字段类型处理进入本次写入的可写字段。普通保存和提交仍沿用本次动作原有的必填校验和其他校验，校验通过后再组装请求。必填未通过时在原字段位置反馈并阻止写入。仅已明确启用的草稿动作沿用既有必填例外。非法的非空输入仍按原规则报错，`0` 和 `false` 保留原值。
+
+- 只有 `Text`、`TextArea`、`RichText` 允许传空字符串 `""`。其余字段提交空值时传 JSON `null`，包括 URL、单选、日期、数值、人员、部门，以及多选类字段的空数组。多选有值时仍传原有值数组。
+- 新建时，可写且纳入提交的可选字段留空，按上述类型规则组包。预填的有效默认值照常提交。按默认值合同应由后端补齐、且表单未提供的字段保留缺 key。用户明确清空后必须提交对应空值，避免后端补回默认值。
+- 编辑时只提交实际改动的可写字段。主动清空多选提交该 key 和 `null`。未修改、未授权或未参与编辑的字段省略。初始回填、只读显示、切换端和取消选择不产生清空。
+- [批量编辑的多选清空](../../make-app-actions/references/batch-edit-flow.md#多选清空) 也保留该字段的显式 `null`。宿主检查所装批量组件的最终 JSON。
+- 多选回显时，已授权读取的当前记录缺少字段，或值为 `null`、`[]`，控件都用 `[]`。保存后按最新记录回显，缺 key 时清掉旧选项。编辑和重新打开草稿时使用记录值，避免重新应用新建默认值。
+- 数值回显时，Number、Currency、Percent 缺 key 或为 `null` 时，控件保持空，实际的 `0` 正常显示。只改其他字段时，保持原有数值字段不参与提交。
+
+下表的字段均为示意，保存时核对最终 JSON 的 `data`。
+
+| 表单场景 | 最终 data |
+| --- | --- |
+| 可选的文本、长文本和富文本留空 | `{"title":"","notes":"","description":""}` |
+| 可选的日期、金额、URL 和多选留空 | `{"endDate":null,"amount":null,"website":null,"tags":null}` |
+| 审批新建时纳入提交的可选附件留空 | `{"attachments":null}` |
+| 编辑时清除所有多选项 | `{"tags":null}` |
+| 编辑时只改名称，原有多选保持不变 | `{"title":"改名"}` |
+| 多选有值且合法的 0 和 false 参与提交 | `{"tags":["active"],"amount":0,"enabled":false}` |
+
 ### SingleSelect read → form → submit
 
 The [Data API read contract](../../makedsl/references/DataAPIDesign.md) returns an array for SingleSelect too. Normalize `[{ label: "未开始", value: "not_started" }]` to form value `"not_started"`; `[]`, null and absent values produce an empty control. Preserve the original label for read-only fallback when metadata no longer contains that option. Existing scalar/option-object inputs stay supported; do not turn the array into JSON text or a multi-select control.
 
-Use the same field registry for ordinary create/edit/detail, approval create and approval task fields. Submit the scalar option **value**, never its label, `{label,value}` object or the read array. MultiSelect remains an array of option values. Preserve valid falsy values. Empty/clear/unchanged-field behavior follows the host's confirmed API contract; do not infer null, omission or a clear operation from an empty read value.
+Use the same field registry for ordinary create/edit/detail, approval create and approval task fields. Submit the scalar option **value**, never its label, `{label,value}` object or the read array. A non-empty MultiSelect submits an array of option values. Preserve valid falsy values. Follow the [new-project form contract](#新项目表单空值的保存与回显) for empty values and field changes. Existing apps and approval task patches follow their verified contracts.
 
-A small [executable reference adapter](../assets/single-select-value.mjs) covers extraction, display fallback and serialization. Reuse or adapt the existing host helper; do not add a parallel field store. The reference's default empty submit value is undefined; pass a different clear value only when the host contract establishes it. Test actual host controls and task `recordPatch`, not just this helper.
+A small [executable reference adapter](../assets/single-select-value.mjs) covers extraction, display fallback and serialization. Reuse or adapt the existing host helper; do not add a parallel field store. The adapter defaults to `undefined` for empty values. For new-project record forms, pass `null` for an empty SingleSelect included in the submission. The save controller omits unchanged fields. Test the host controls, their serialized requests, and the separate approval task `recordPatch` where applicable.
 
 Value extraction should be tolerant but deterministic:
 
