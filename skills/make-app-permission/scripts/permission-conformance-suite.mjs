@@ -413,7 +413,7 @@ const cases = [
       assert.equal(adapter.canUseEntityOperation(current, 'order', 'data.record.create'), false);
       assert.equal(adapter.canCreateEntityField(current, 'order', 'title'), false);
     }
-    for (const payload of [null, 7, 'invalid', [], { permissions: {}, scope: APP_RESOURCE }]) {
+    for (const payload of [null, 7, 'invalid', [], basePayload({})]) {
       let current;
       assert.doesNotThrow(() => {
         current = adapter.normalizeAccess(payload);

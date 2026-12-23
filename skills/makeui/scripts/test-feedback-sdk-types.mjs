@@ -44,7 +44,8 @@ const probe = `
 import { createMakeAppAuth } from '@qfeius/make-app-auth';
 const auth = createMakeAppAuth();
 ${capability}
-export const feedback = <AppPermissionFeedback auth={auth} contextKey="fixture" scope="resource" />;
+const denial = createPermissionHelp(auth, "fixture");
+export const feedback = <AppPermissionFeedback denial={denial} scope="resource" />;
 `;
 
 function check(hasContactMethod, source = example, guard = capability) {

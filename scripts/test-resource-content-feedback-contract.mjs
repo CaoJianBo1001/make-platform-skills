@@ -33,6 +33,8 @@ test('resource composition checks runtime read denial above arbitrary business c
   assert.match(scoped, /business title, toolbar, search, statistics, table headers, rows, forms and dialogs/u);
   assert.match(scoped, /outside the replaced business subtree/u);
   assert.match(scoped, /unknown 403, 401 and service failures are not permission denial/u);
+  assert.match(scoped, /未收到可信变更信号.*轮询.*整页重载.*实际读写.*按范围处理/u);
+  assert.match(scoped, /feedbackProps\.denial.*createPermissionHelp\(auth, contextKey, payload\)/u);
 });
 
 test('a late object refusal clears newer rows for its owner and notifies the mounted view', async () => {

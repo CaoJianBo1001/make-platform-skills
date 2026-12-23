@@ -21,11 +21,15 @@ const fields = [
 ];
 const entryPermissions = [permission('meta.entity.read'), permission('data.record.read')];
 const read = permission('meta.field.read', {fieldAccess: {title: 'readonly', amount: 'readonly', id: 'readonly', secret: 'hidden'}});
-const snapshot = (operation, update = [permission(operation, {fieldAccess: {title: 'editable', amount: 'readonly'}})], extra = {}) => structuredClone({
+const snapshot = (
+  operation,
+  update = [permission(operation, {fieldAccess: {title: 'editable', amount: 'readonly'}})],
+  {fieldReads = [read], ...schema} = {},
+) => structuredClone({
   fields,
   editableFields: fields,
-  access: {scope: APP, principal: 'user-1', permissions: [...entryPermissions, read, ...update]},
-  ...extra,
+  ...schema,
+  access: {scope: APP, principal: 'user-1', permissions: [...entryPermissions, ...fieldReads, ...update]},
 });
 
 let adapter;
@@ -81,7 +85,7 @@ const denialSnapshots = operation => [
   }),
   ...(operation === 'data.record.update' ? [['no-editable-schema', snapshot(operation, undefined, {editableFields: []})]] : []),
   ['no-visible-schema', snapshot(operation, undefined, {fields: fields.filter(field => field.key !== 'title')})],
-  ['no-readable-field', snapshot(operation, undefined, {access: {scope: APP, permissions: [...entryPermissions, permission(operation)]}})],
+  ['no-readable-field', snapshot(operation, undefined, {fieldReads: []})],
 ];
 
 const cases = [
@@ -202,7 +206,7 @@ const cases = [
     }
   }],
   ['ui_requires_independent_record_operation', async operation => {
-    const next = snapshot(operation, undefined, {access: {scope: APP, permissions: [...entryPermissions, read, permission('meta.field.update')]}});
+    const next = snapshot(operation, [permission('meta.field.update')]);
     await withHarness(operation, next, async (host, requests, writes) => {
       assert.deepEqual(await host.editableFieldKeys(), []);
       await assert.rejects(async () => host.submit({title: 'forged'}));
@@ -213,7 +217,7 @@ const cases = [
   ['service_requires_independent_record_operation', async operation => {
     await withHarness(operation, snapshot(operation), async (host, requests, writes) => {
       const otherOperation = operation === 'data.record.update' ? 'data.record.bulkUpdate' : 'data.record.update';
-      const next = snapshot(operation, undefined, {access: {scope: APP, permissions: [...entryPermissions, read, permission('meta.field.update'), permission(otherOperation)]}});
+      const next = snapshot(operation, [permission('meta.field.update'), permission(otherOperation)]);
       await host.refreshService(next);
       await assert.rejects(async () => host.requestUpdate({title: 'forged'}));
       assert.deepEqual(writes, []);

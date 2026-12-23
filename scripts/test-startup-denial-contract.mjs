@@ -216,6 +216,7 @@ test('SDK integration acceptance covers observed redirects and identity recheck 
   assert.match(requests, /fetchImpl.*current-context/);
   assert.match(requests, /0\.1\.5.*401.*403.*current-context/);
   assert.match(startup, /authorizationUrl.*redirecting/);
+  assert.match(requests, /迟到.*403.*复查.*(详情|列表).*未通过/);
 });
 
 // Observe the locked release below auth.api. These delivery limits are specific to 0.1.5.
@@ -227,6 +228,54 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assert.equal(pkg.version, '0.1.5');
   const sdk = await import(pathToFileURL(join(root, pkg.exports['.'].import)));
+  const route = await readFile(new URL('../skills/make-app-permission/references/scoped-route-feedback.md', import.meta.url), 'utf8');
+  const bind = route.match(/function bindReadDenial\([\s\S]*?\n\}/u)?.[0];
+  assert.ok(bind);
+  for (const check of [200, 503, 'offline']) {
+    await t.test(`late read 403 after opening detail, SDK 0.1.5 recheck ${check}`, async () => {
+      const first = Promise.withResolvers(), checking = Promise.withResolvers(), context = Promise.withResolvers();
+      const events = [];
+      const owner = {
+        blockRead: key => events.push('block ' + key),
+        clearData: () => { owner.detail = undefined; },
+        notify: () => events.push('notify'),
+      };
+      const onDenied = new Function('currentAccess', bind + '\nreturn bindReadDenial("A")')(() => owner);
+      let reads = 0, checks = 0;
+      const auth = sdk.createMakeAppAuth({
+        unifiedLogin: true, apiAuthRedirect: true, locationLike: { href: 'https://app.example.invalid/' },
+        fetchImpl(url) {
+          if (url.includes('/auth/current-context')) {
+            checks++;
+            checking.resolve();
+            return context.promise;
+          }
+          return ++reads === 1 ? first.promise : Response.json({ code: 200, data: ['new'] });
+        },
+      });
+      const list = createList(auth, run => run({}), () => ({}), sdk.MakeAppUnauthorizedError,
+        sdk.MakeAppForbiddenError, assert.fail, assert.fail);
+      const old = list({ entityKey: 'A' }, onDenied).catch(error => error);
+      owner.detail = (await list({ entityKey: 'A' }, onDenied)).data[0];
+      assert.equal(owner.detail, 'new');
+      first.resolve(Response.json({ reason: 'permission_denied', permissionKey: 'data.record.read' }, { status: 403 }));
+      await Promise.race([checking.promise, old]);
+      assert.deepEqual(events, []);
+      if (check === 'offline') context.reject(new TypeError('offline'));
+      else context.resolve(Response.json(check === 200 ? identity : {}, { status: check }));
+      const error = await old;
+      assert.deepEqual([reads, checks], [2, 1]);
+      if (check === 'offline') {
+        // Known SDK delivery loss, never evidence of successful revocation.
+        assert.equal(error.message, 'offline');
+        assert.deepEqual(events, []);
+      } else {
+        assert.equal(error.status, 403);
+        assert.deepEqual(events, ['block A', 'notify']);
+        assert.equal(owner.detail, undefined);
+      }
+    });
+  }
   await t.test('logout can be retried explicitly after 503, but never from an old session', async () => {
     const redirectUri = 'https://app.example.invalid/';
     const redirects = [];

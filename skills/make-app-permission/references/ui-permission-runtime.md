@@ -189,6 +189,10 @@ invalidateSchemaCache()
 nextAccess = await refreshPermissions()
 assertCurrent(attempt)
 assertKnownScope(attempt, nextAccess)
+attempt.session.iamPrincipal ??= nextAccess.principal
+if (nextAccess.principal !== attempt.session.iamPrincipal) {
+  return invalidateSessionAndRequireReentry()
+}
 nextSchema = await refreshSchema()
 assertCurrent(attempt)
 assertTrustedBinding(attempt, nextAccess, nextSchema)
@@ -197,7 +201,9 @@ closeOrRecomputeOpenSurfaces()
 refreshDataOnlyIfReadAllowed()
 ```
 
-`assertKnownScope` 在请求 Schema 前按[可信上下文](service-principal-permission.md#核对授权范围)校验租户及已知应用。已在权限加载器完成的校验无需重复。最后再核对同一代次的 Schema 和应用绑定。
+`assertKnownScope` 按[可信上下文](service-principal-permission.md#核对授权范围)校验租户及已知应用。权限加载器须保留经校验的原始 `principal`。在宿主当前认证会话 `attempt.session` 上记录首次有效 IAM 的主体标识，不发布候选授权。即使 Schema 失败，重试也保留这项绑定。新认证会话独立建立绑定。
+
+同租户同应用也可能切换主体。标识变化时立即废弃旧会话的身份展示、授权和在途结果，停止本轮，交回[现有认证入口](../../make-app-auth/references/sdk-integration.md#startup-shape)。不能用新 IAM 替换旧身份或反复自动登录。完成新身份和同代次授权校验后再展示。标识相同仍须校验权限和 Schema。
 
 使用等价的查询缓存或 Provider 时，缓存按主体、租户、App 和访问代次隔离。`attempt` 另绑定本次恢复序号。旧权限、Schema、记录、候选和表单请求的成功、失败与清理都不能影响新代次。
 

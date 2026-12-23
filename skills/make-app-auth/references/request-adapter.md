@@ -160,6 +160,7 @@ When touching request code, add or update tests for:
 
 - With the project's locked SDK and `apiAuthRedirect: true`, inject `fetchImpl` below `auth.api` and observe business calls, `current-context` checks, actual redirects and the delivered result. Cover valid, expired, delayed and failed session checks. A mocked `auth.api` alone skips this behavior.
 - With unified login and `apiAuthRedirect: true`, SDK 0.1.5 waits after HTTP 401 and 403 for `current-context`. A delayed check delays delivery. A completed 503 still delivers the original error, but a transport rejection can replace it. A genuine login challenge may redirect once through the SDK. Verify these cases separately and report SDK limitations. No host retry, extra identity request or replay.
+- 组合验证[迟到的对象拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。同代次第二次读取成功并打开详情后，首次请求返回已确认的 HTTP 403。分别延迟复查、返回 503、令复查请求发生网络异常。记录原响应、SDK 交付、列表和详情撤下的时点。拒绝交付后立即按范围清理。若 SDK 延迟或丢失拒绝导致内容仍可见，记录为端到端撤权时效未通过，单独报告 SDK 限制。不能以上游拒绝或页面重载后清空代替该验证。
 - Invalidate access as soon as a session expiry is delivered. If only a network failure reaches the host, keep affected data unavailable and preserve the failure. Do not infer 401 or permission denial, or disable SDK login protection.
 - Compare a documented permission denial via HTTP 403 and HTTP 200 with business code 403. Require one scoped event, a rejected caller, preserved contacts and no host login retry. Unknown 403 and other failed envelopes stay errors.
 - schema/list/create/update/delete 401 entering the shared expired-session handler

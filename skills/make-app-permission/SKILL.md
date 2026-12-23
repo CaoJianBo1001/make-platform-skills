@@ -2,7 +2,7 @@
 name: make-app-permission
 description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.15
+  version: 0.4.16
 ---
 
 # make-app-permission
@@ -104,7 +104,7 @@ node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" \
   --feedback-adapter "<project-root>/test/adapters/administrator-feedback.mjs"
 ```
 
-The command above is for local verification through the installed Skill. For the host's default test/CI/publish gate, follow [Host gate integration](references/testing-and-audit.md#host-gate-integration) and invoke the project-local runner with `--feedback-adapter`; existing `--config <json-file>` can be used with it. Use the complete versioned scripts directory for every local gate. No adapter or failing host behavior exits nonzero; optional SDK/backend absence is tested by the contract, not used to skip it. This remains a project gate, not an automatic makecli hook.
+The command above is for local verification through the installed Skill. Check production imports before running it. For nonstandard shared modules, pass the same complete `--config` alongside `--feedback-adapter` locally and in the [host gate](references/testing-and-audit.md#host-gate-integration). Use the complete versioned scripts directory for every local gate. No adapter or failing host behavior exits nonzero. Optional SDK/backend absence is covered by the contract. This remains a project gate, not an automatic makecli hook.
 
 按[平台审计回归](references/testing-and-audit.md#平台审计回归)逐表核实实际请求对象、最终行源、权限上下文和刷新来源。分别确认审批历史、导航目标和业务记录的授权依据，追到每个调用方并验证字段单独收窄。按[出站核验](references/principal-filter-verification.md#先核实出站请求)检查 IAM 最终报文，区分请求和响应处理。按[验收规则](references/testing-and-audit.md#completion-rule)分别记录原始审计、宿主行为和发布结果。项目补测不能覆盖审计失败。
 

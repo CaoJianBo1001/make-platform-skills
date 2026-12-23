@@ -1,22 +1,30 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
 import { setImmediate } from 'node:timers/promises';
 
 const guide = await readFile(new URL('../skills/makeui/references/permission-feedback.md', import.meta.url), 'utf8');
 const example = guide.match(/```tsx\nimport \{ useEffect, useState \}[\s\S]*?\n```/u)?.[0];
 assert.ok(example, 'the documented host adapter must remain executable');
-const effect = example.match(/useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[auth, contextKey, payload, embedded\]\);/u)?.[1];
+const factory = example.match(/function createPermissionHelp\([\s\S]*?\n\}/u)?.[0];
+assert.ok(factory, 'the host owns contact lookup for the duration of one denial');
+const createHelp = new Function(stripTypeScriptTypes(factory) + '\nreturn createPermissionHelp;')();
+const effect = example.match(/useEffect\(\(\) => \{([\s\S]*?)\n  \}, \[denial, embedded\]\);/u)?.[1];
 assert.ok(effect, 'exercise the actual documented contact effect, not a second implementation');
-const startEffect = new Function('auth', 'contextKey', 'payload', 'embedded', 'setHelp', effect);
+const startEffect = new Function('denial', 'embedded', 'setHelp', effect);
 const statusExpression = example.match(/administratorStatus=\{([^}]+)\}/u)?.[1];
 assert.ok(statusExpression, 'exercise the documented presentation projection');
 const displayedStatus = new Function('auth', 'current', 'embedded', `return ${statusExpression};`);
 
 function mount(auth, payload, contextKey = 'resource:orders') {
-  const states = [];
-  const cleanup = startEffect(auth, contextKey, payload, payload?.data?.appAdministrators, state => states.push(state));
-  return { states, cleanup, settle: () => setImmediate() };
+  const denial = createHelp(auth, contextKey, payload);
+  function remount() {
+    const states = [];
+    const cleanup = startEffect(denial, denial.payload?.data?.appAdministrators, state => states.push(state));
+    return { states, cleanup, settle: () => setImmediate(), remount };
+  }
+  return remount();
 }
 
 const deniedPayload = () => ({ code: 403, reason: 'permission_denied', data: {} });
@@ -24,6 +32,52 @@ const noAuthSideEffects = () => ({
   api() { assert.fail('contact help must not issue business requests'); },
   login() { assert.fail('contact help must not enter login'); },
   logout() { assert.fail('contact help must not clear the session'); },
+});
+
+for (const fails of [false, true]) {
+  test(`one denial keeps its ${fails ? 'failed' : 'successful'} lookup across layout remounts`, async () => {
+    let calls = 0;
+    const auth = { ...noAuthSideEffects(), getAppAdministrators: async () => {
+      calls++;
+      if (fails) throw new Error('unavailable');
+      return [{ userId: 'contact', name: '管理员' }];
+    } };
+    // Frontend-only guards can have no payload, including on a second, independent denial.
+    let view = mount(auth);
+    for (const layout of ['desktop', 'phone', 'desktop again']) {
+      if (layout !== 'desktop') view = view.remount();
+      await view.settle();
+      const state = view.states.at(-1);
+      assert.equal(state.status, fails ? 'error' : 'ready', layout);
+      assert.equal(state.contacts[0]?.name, fails ? undefined : '管理员', layout);
+      view.cleanup();
+    }
+    assert.equal(calls, 1);
+    const next = mount(auth);
+    await next.settle();
+    assert.equal(calls, 2, 'a new event must not reuse the previous result');
+    next.cleanup();
+  });
+}
+
+test('an in-flight lookup follows its denial through a remount and cannot enter a new context', async () => {
+  const old = Promise.withResolvers();
+  let calls = 0;
+  const auth = { ...noAuthSideEffects(), getAppAdministrators: async () => ++calls === 1 ? old.promise : [] };
+  const desktop = mount(auth, undefined, 'first');
+  await desktop.settle();
+  desktop.cleanup();
+  const phone = desktop.remount();
+  await phone.settle();
+  assert.equal(calls, 1);
+  phone.cleanup();
+  const next = mount(auth, undefined, 'second');
+  old.resolve([{ userId: 'old', name: '旧管理员' }]);
+  await next.settle();
+  assert.equal(calls, 2);
+  assert.equal(phone.states.at(-1).status, 'loading');
+  assert.deepEqual(next.states.at(-1).contacts, []);
+  next.cleanup();
 });
 
 for (const scope of ['app', 'resource', 'operation']) {
@@ -42,7 +96,7 @@ for (const scope of ['app', 'resource', 'operation']) {
     assert.equal(mounted.states.at(-1).status, 'error', 'retain the lookup failure, not an App failure');
     assert.equal(mounted.states.at(-1).failure.status, 404);
     assert.equal(displayedStatus(auth, mounted.states.at(-1)), 'ready', 'only presentation falls back to generic help');
-    assert.equal(mounted.states.at(-1).contextKey, `${scope}:target`);
+    assert.equal(mounted.states.at(-1).denial.contextKey, `${scope}:target`);
     assert.deepEqual(payload, original, 'help must not rewrite authorization or denial scope');
     assert.equal(calls, 1, 'no automatic retries or polling');
     mounted.cleanup?.();

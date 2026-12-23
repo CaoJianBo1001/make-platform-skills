@@ -17,12 +17,13 @@ const adapterSource = `
 import * as model from './model.mjs';
 const forbidden = () => { throw new Error('FORBIDDEN'); };
 const operationAllowed = (snapshot, entityKey, operation) => model.canUseEntityOperation(model.normalizeAccess(snapshot.access), entityKey, operation);
-const fieldKeys = (snapshot, entityKey, operation) => {
+const fieldKeys = (snapshot, entityKey, operation, canRead = model.canReadEntityField) => {
   const access = model.normalizeAccess(snapshot.access);
   const editable = new Set((snapshot.editableFields ?? []).map(field => field.key));
-  return snapshot.fields.filter(field => (operation !== 'data.record.update' || editable.has(field.key)) && model.canReadEntityField(access, entityKey, field.key) && model.canUpdateEntityField(access, entityKey, field.key, operation) && model.isEditCapableField(field)).map(field => field.key);
+  return snapshot.fields.filter(field => (operation !== 'data.record.update' || editable.has(field.key)) && canRead(access, entityKey, field.key) && model.canUpdateEntityField(access, entityKey, field.key, operation) && model.isEditCapableField(field)).map(field => field.key);
 };
 export function createWriteHarness({snapshot, entityKey, operation, onRequest, onWrite}) {
+  if (!snapshot.access.principal) throw new Error('write test must preserve the IAM principal');
   for (const prerequisite of ['meta.entity.read', 'data.record.read']) {
     if (!operationAllowed(snapshot, entityKey, prerequisite)) throw new Error('write test must preserve edit-route prerequisites');
   }
@@ -30,6 +31,7 @@ export function createWriteHarness({snapshot, entityKey, operation, onRequest, o
   let service = snapshot;
   const editableFieldKeys = () => operationAllowed(ui, entityKey, operation) ? fieldKeys(ui, entityKey, operation) : [];
   const requestUpdate = async (values) => {
+    if (!service.access.principal) forbidden();
     if (!operationAllowed(service, entityKey, operation)) forbidden();
     const allowed = new Set(fieldKeys(service, entityKey, operation));
     if (Object.keys(values).some(key => !allowed.has(key))) forbidden();
@@ -65,6 +67,14 @@ try {
   assert.match(correct.output, /write permission conformance: PASS/);
 
   const mutations = [
+    ['service-mixes-update-operations', 'refreshService: next => { service = next; }', `refreshService: next => {
+      service = next;
+      const other = operation === 'data.record.update' ? 'data.record.bulkUpdate' : 'data.record.update';
+      for (const row of service.access.permissions) {
+        if (row.permissionKey === other) row.permissionKey = operation;
+      }
+    }`, /service_requires_independent_record_operation.*Missing expected rejection/s],
+    ['service-skips-field-read', 'fieldKeys(service, entityKey, operation)', 'fieldKeys(service, entityKey, operation, () => true)', /service_rejects_stale_ui_after_revoke.*no-readable-field/s],
     ['ignores-editable-schema', "(operation !== 'data.record.update' || editable.has(field.key))", 'true', /ui_refresh_removes_revoked_fields/],
     ['raw-ui-payload', 'const payload = Object.fromEntries(Object.entries(values).filter(([key]) => allowed.has(key)));', 'const payload = values;', /ui_filters_injected_and_invisible_fields|empty_and_sparse_field_maps_stay_within_schema|array_wildcard_reaches_writes_without_expanding_schema/],
     ['stale-ui-allowlist', 'const editableFieldKeys = () => operationAllowed(ui, entityKey, operation) ? fieldKeys(ui, entityKey, operation) : [];', 'const cached = fieldKeys(ui, entityKey, operation); const editableFieldKeys = () => cached;', /ui_refresh_removes_revoked_fields/],

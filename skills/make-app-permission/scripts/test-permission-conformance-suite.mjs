@@ -32,6 +32,7 @@ try {
   assert.match(correctResult.output, /permission conformance: PASS/);
 
   for (const [name, source, failure] of [
+    ['assumes-permissions-array', correctAdapterSource.replace('const inputPermissions = source?.permissions;', 'const inputPermissions = source?.principal ? source.permissions.slice() : [];'), /malformed_row_poison_entire_access.*unwanted exception/s],
     ['reject-all-field-arrays', correctAdapterSource.replace('const states = Array.isArray(value)', 'if (Array.isArray(value)) return null; const states = Array.isArray(value)'), /metadata_read_does_not_grant_or_revoke_data_creation/],
     ['all-arrays-as-wildcard', correctAdapterSource.replace('return [...new Set(states.map(state => state.trim()))];', "return ['*'];"), /create_field_uses_record_create_state/],
     ['first-array-member-only', correctAdapterSource.replace('return [...new Set(states.map(state => state.trim()))];', 'return [states[0].trim()];'), /principal_multi_value_access_is_operation_specific/],

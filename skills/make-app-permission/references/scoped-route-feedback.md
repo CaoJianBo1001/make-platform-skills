@@ -15,6 +15,7 @@ Read this when generating or changing App/object/fixed-page guards. This owns la
 
 ### 识别拒读范围
 
+- 页面停留且未收到可信变更信号时，不要求主动清屏、轮询或逐次点击重查 IAM。纯本地操作仍受当前授权和数据时效约束。整页重载须重新验权，每次实际读写仍由 Service 和后端按原合同校验。收到可信撤权信号或已分类的接口拒绝时立即按范围处理，不能等待用户刷新。
 - 新的权威普通 Schema 缺对象时停用旧对象入口和依赖内容。已确认撤销 `meta.entity.read` 时移除对应导航。仅撤销对象级 `data.record.read` 时保留有权导航和独立新建资格。单条记录 404、未知 403、网络故障和写入失败都不能推导为对象撤权。
 - 只有授权合同明确拒绝单条记录时才限定到该记录。按当前访问代次、对象和记录标识隔离，立即清除详情、列表副本、预览、选择和相关缓存，在途响应及批量操作按最新范围再过滤。不得复用能泄露旧值的总数和统计。
 - 无法确认拒绝粒度时，先阻断受影响的业务内容，按已验证的合同恢复。不要仅凭请求路径包含记录 ID 就缩小拒绝范围，也不能据此推断全应用无权。
@@ -39,7 +40,9 @@ function bindReadDenial(entityKey) {
 
 ## React composition example
 
-`AppPermissionFeedback` below is the App-owned adapter example from `makeui/references/permission-feedback.md`, not an npm/SDK export. Its `feedbackProps` carry established auth/context, contact payload, controlled retry status and the host refresh callback. `route` comes from the host's tested resolver; only explicit permission denial yields `forbidden`. Metadata allowed but Schema missing yields `unavailable`, not permission denial. This example is a record-reading object destination: `recordAccess` combines its current permission with classified request denial, and is owned above the business page. Other route kinds use their own required permissions.
+`AppPermissionFeedback` uses the [host adapter](../../makeui/references/permission-feedback.md#host-contact-adapter-example). Set `feedbackProps.denial` once per denial with `createPermissionHelp(auth, contextKey, payload)` above the responsive layout. Keep the retry status and refresh callback in `feedbackProps`.
+
+`route` comes from the host's tested resolver. Only explicit permission denial yields `forbidden`. Metadata allowed but Schema missing yields `unavailable`. For this record-reading destination, `recordAccess` combines current permission with classified request denial above the business page. Other routes use their own required permissions.
 
 `appAccessReady` covers App-level checks for the current authenticated session. This example covers record-reading pages. `route.kind === "allowed"` requires membership in the current Schema and `meta.entity.read`. The host binds its record-read decision to the same entity and session-specific access generation. These are local state fields, not new API parameters. Object navigation and object-only permission checks update the guarded content and the optional assistant's page context within the mounted shell.
 
@@ -90,6 +93,7 @@ Use the host's existing browser/component test stack with isolated permission/Sc
 3. Grant then refresh: permission -> Schema -> authorized data request, resolving the original URL. A failed refresh never loads protected data.
 4. Post-load read revocation or a classified read 403: unmount the entire affected business content, remove cached records/counts/selections, and reject late responses without remount/fetch loops; retain authorized navigation/global identity header and access to another allowed destination. The rejecting request itself is not a forbidden subsequent request. Full-page App denial is permitted only when no authorized entry remains.
    - 在真实组件中挂起 A 的首读，切到 B 再回 A，第二次读取成功后才交付首读的明确拒绝。分别测 HTTP 403 和 HTTP 200 内的业务 403。A 的行、总数、详情和选择立即消失，后续受保护请求为零。停在 B 时只清 A，切回 A 仍拒读。切换会话或完成新一代授权后，旧拒绝不得影响新内容。
+   - 对照静置、整页重载和下一次真实业务请求。静置无信号不增加授权请求。重载后已拒读的对象不得恢复旧数据。保留旧页面授权发起下一次读取时，核对 Service 拒绝后下游数据请求为零，或由权威数据接口直接拒绝。按 [SDK 复查验收](../../make-app-auth/references/request-adapter.md#tests)核对网络响应和应用收到拒绝之间的差异。
 5. No authorized object or fixed page: App-scope feedback, no shell/business route or protected request.
 6. Record-read-only denial retains authorized navigation, not business headers; unknown 403, 401 and service failures are not permission denial. Operation-only refusal keeps the business page and allowed draft, and recovery never replays the mutation.
 7. For Apps with the shared assistant, run the [Agent navigation and 403 scenarios](../../make-ai-assistant/references/testing-and-pitfalls.md#对象权限与全局对话) with the host router and the package entry.

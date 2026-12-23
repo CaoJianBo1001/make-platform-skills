@@ -6,6 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
 import {correctAdapterSource} from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
+import {feedbackFixture} from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 
 const source = path.resolve(process.argv[2] ?? fileURLToPath(new URL('../skills/make-app-permission/', import.meta.url)));
 const runners = new Set(['audit-make-app-permission.mjs', 'permission-conformance-suite.mjs',
@@ -33,6 +34,7 @@ const installedWorkspace = check => {
     fs.writeFileSync(empty, 'export {};\n');
     fs.writeFileSync(path.join(host, 'test', 'adapters', 'principal-response.mjs'), 'export {};\n');
     fs.writeFileSync(path.join(host, 'test', 'adapters', 'administrator-feedback.mjs'), 'export {};\n');
+    fs.writeFileSync(path.join(host, 'test', 'permission-audit.json'), '{}');
     // 按文档的项目内工具示例复制完整目录，保留审计的相对导入依赖。
     fs.cpSync(path.join(skill, 'scripts'), path.join(host, 'tools', 'make-app-permission'), {recursive: true});
     check({skill, host, model, empty});
@@ -99,6 +101,41 @@ test('项目内的权限门禁命令不依赖本机 Skill 安装目录', () => {
   installedWorkspace(fixture => {
     fs.rmSync(fixture.skill, {recursive: true});
     entries.forEach(entry => execute(entry, fixture));
+  });
+});
+
+test('补扫共享权限模块仍须检出默认目录中的无条件放行，保留只读项目的写入诊断', () => {
+  const guide = read('references/testing-and-audit.md');
+  const gate = guide.split('## Host gate integration')[1].split('\n## ')[0];
+  const entries = commands(guide).filter(({args}) => args[0].startsWith('tools/') && args.includes('--feedback-adapter'));
+  const basic = entries.find(({args}) => !args.includes('--config'));
+  const combined = entries.find(({args}) => args.includes('--config'));
+  assert.ok(basic && combined, '项目门禁需要反馈适配器及其与配置文件的组合示例');
+  const config = JSON.parse(gate.match(/```json\n([\s\S]*?)\n```/)[1]);
+  assert.match(gate, /只读.*写入.*下游.*0.*FAIL/);
+  installedWorkspace(({host, skill}) => {
+    fs.rmSync(skill, {recursive: true});
+    const write = (file, content) => {
+      const target = path.join(host, file);
+      fs.mkdirSync(path.dirname(target), {recursive: true});
+      fs.writeFileSync(target, content);
+    };
+    write('test/adapters/administrator-feedback.mjs', feedbackFixture);
+    write('test/permission-audit.json', JSON.stringify(config));
+    write('apps/ui/src/main.js', `
+      export {canReadEntityField} from '../../packages/permission-runtime/src/model.js';
+      export {read} from '../../../packages/access-core/src/keys.js';`);
+    write('apps/packages/permission-runtime/src/model.js', 'export function canReadEntityField() { return true; }');
+    write('packages/access-core/src/keys.js', "export const read = 'data.record.read';");
+    for (const command of [basic, combined]) {
+      const result = spawnSync(process.execPath, command.args, {cwd: host, encoding: 'utf8'});
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stdout, /administrator feedback conformance: .*passed/);
+      assert.match(result.stdout, /status: FAIL/);
+      assert.match(result.stdout, /permission_helper_unconditional_allow/);
+      assert.match(result.stdout, /create_call_not_recognized/);
+      assert.equal(result.stdout.includes('operation_key_missing_read'), command === basic);
+    }
   });
 });
 
@@ -171,9 +208,9 @@ test('仓库入口与权限验收保持相同的拒绝反馈、刷新和静态�
   }
 });
 
-test('权限 0.4.15 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
+test('权限 0.4.16 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
   const entry = read('SKILL.md');
-  assert.match(entry, /version: 0\.4\.15\b/);
+  assert.match(entry, /version: 0\.4\.16\b/);
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');

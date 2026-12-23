@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { correctAdapterSource } from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
 import { isRegisteredPermission } from '../skills/make-app-permission/scripts/permission-registry.mjs';
 import { normalizeBpmFormMetadata } from '../skills/make-app-approval/assets/bpm-form-metadata.mjs';
@@ -149,6 +150,50 @@ test('恢复先阻断并失效，不能让 IAM 等待期间继续使用旧 Schem
   assert.match(section, /停用旧授权.*失效.*权限请求.*Schema 请求.*原子/);
   assert.match(guide('permission', 'ui-permission-runtime'),
     /blockPreviousAccessAndStartRecovery\(\)\s+invalidateSchemaCache\(\)\s+nextAccess = await refreshPermissions\(\)/);
+});
+
+test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前中止旧会话', async () => {
+  const flow = guide('permission', 'ui-permission-runtime').split('## Refresh generation')[1]
+    .match(/```text\n([^`]*refreshPermissions\(\)[^`]*)```/)[1];
+  async function recover(session, principal, stopAt) {
+    const calls = [];
+    const attempt = { session };
+    const access = { principal, scope: 'make://tenant/meta/app/Example', permissions: [] };
+    const run = runInNewContext('(async () => { let attempt, nextAccess, nextSchema;\n' + flow + '})()', {
+      blockPreviousAccessAndStartRecovery() { calls.push('block'); return attempt; },
+      invalidateSchemaCache() { calls.push('invalidate'); },
+      refreshPermissions() { calls.push('iam'); return access; },
+      assertCurrent(owner) {
+        assert.equal(owner, attempt);
+        if (calls.at(-1) === stopAt) throw Error('stale');
+      },
+      assertKnownScope(owner, dto) { assert.equal(dto, access); },
+      invalidateSessionAndRequireReentry() { calls.push('reenter'); },
+      refreshSchema() {
+        calls.push('schema');
+        if (stopAt === 'failure') throw Error('failure');
+        return {};
+      },
+      assertTrustedBinding() { calls.push('bind'); },
+      advanceAccessGeneration(dto) { calls.push(dto.principal); },
+      closeOrRecomputeOpenSurfaces() {},
+      refreshDataOnlyIfReadAllowed() { calls.push('check-read'); },
+    });
+    if (stopAt) await assert.rejects(run, stopAt === 'failure' ? /failure/ : /stale/);
+    else await run;
+    return calls;
+  }
+  const start = ['block', 'invalidate', 'iam'];
+  const session = {};
+  assert.deepEqual(await recover(session, 'A', 'failure'), [...start, 'schema']);
+  assert.deepEqual(await recover(session, 'B'), [...start, 'reenter']);
+  const next = {};
+  assert.deepEqual(await recover(next, 'A', 'iam'), start);
+  const accepted = [...start, 'schema', 'bind', 'B', 'check-read'];
+  assert.deepEqual(await recover(next, 'B'), accepted);
+  assert.deepEqual(await recover(next, 'B', 'schema'), [...start, 'schema']);
+  assert.deepEqual(await recover(next, 'B'), accepted);
+  assert.deepEqual(await recover(next, 'A'), [...start, 'reenter']);
 });
 
 test('筛选、排序、分组共用 Preset 读取、失效与失败处理规则', () => {
@@ -360,9 +405,12 @@ test('隔离复制的计数断言校验实际发起次数、先后、命中与�
     expectedDownstream: ['iam', 'meta', 'preset:A', ['aggregate:A', 'data:A']] };
   const deniedPreset = { ...zero, stage: 'read', reads: ['preset:A'], browser: ['preset:A'],
     downstream: ['preset:A'], expectedDownstream: ['preset:A'] };
+  // 页面尚无撤权信号时允许发起读取。Service 已拒绝，不能继续下游数据查询。
+  const deniedAtService = { stage: 'read', browser: ['records:A'], reads: ['records:A'],
+    downstream: ['iam'], expectedDownstream: ['iam'] };
   const reorderedLeaf = { ...zero, stage: 'read', reads: ['leaf:A'], browser: ['leaf:A'],
     downstream: ['records:A'], expectedDownstream: ['records:A'] };
-  for (const valid of [first, schemaEntry, zero, report, failed, schemaFailed, deniedPreset, reorderedLeaf, { ...zero, stage: 'blocked' },
+  for (const valid of [first, schemaEntry, zero, report, failed, schemaFailed, deniedPreset, deniedAtService, reorderedLeaf, { ...zero, stage: 'blocked' },
     parallel,
     { ...report, downstream: ['iam', 'meta', 'aggregate:A', 'iam'], expectedDownstream: ['iam', 'meta', 'aggregate:A', 'iam'] },
     { ...report, reads: ['records:B'], browser: ['records:B'], downstream: ['data:B'], expectedDownstream: ['data:B'] }]) {
@@ -375,6 +423,8 @@ test('隔离复制的计数断言校验实际发起次数、先后、命中与�
     { ...zero, stage: 'enter', browser: ['permission'], downstream: ['iam'], expectedDownstream: ['iam'] },
     { ...deniedPreset, browser: ['preset:A', 'records:A'] },
     { ...deniedPreset, downstream: ['preset:A', 'groups:A'] },
+    { ...deniedAtService, downstream: ['iam', 'data:A'] },
+    { ...deniedAtService, downstream: [] },
     { ...reorderedLeaf, browser: ['root:A', 'child:A', 'leaf:A'] },
     { ...first, browser: ['schema', 'permission', ...first.reads] },
     { ...first, browser: ['permission', 'records:A', 'schema', 'preset:A'] },

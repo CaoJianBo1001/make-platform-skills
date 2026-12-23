@@ -74,7 +74,9 @@ When explicitly migrating existing feedback, follow [error outlet migration](../
 
 ## Host contact adapter example
 
-The following `AppPermissionFeedback` is **App-owned example code**, not another npm export. `auth` is the established SDK instance; `contextKey` comes from the host's verified identity/tenant/App/environment generation, not browser token parsing. Keep the denial payload in event state rather than rebuilding it on every render. Validate contact response items in the host API boundary before using this typed example.
+The host owns `AppPermissionFeedback`. Use the established SDK client and a `contextKey` from the verified identity, tenant, App, environment and access generation. Never derive it by parsing browser tokens. Validate contact items at the host API boundary.
+
+When recording a denial, the controller above the desktop/mobile branches creates `help = { denial: createPermissionHelp(auth, contextKey, payload) }` once. Reuse that event across layout changes, including frontend-only denials without a payload. Discard it when the event ends or the target, SDK client or context changes. Each new denial gets a fresh event. Never persist help or share a global result.
 
 ```tsx
 import { useEffect, useState } from 'react';
@@ -83,30 +85,37 @@ import { MakeAppPermissionNotice, type MakeAppAdministratorContact, type MakeApp
 type SDKAdministratorContact = Omit<MakeAppAdministratorContact, 'avatarUrl'> & { avatarUrl?: string | null };
 type AdministratorApi = { api: unknown; getAppAdministrators?: () => Promise<SDKAdministratorContact[]> };
 type DenialPayload = { data?: { appAdministrators?: MakeAppAdministratorContact[] } };
+
+export function createPermissionHelp(auth: AdministratorApi, contextKey: string, payload?: DenialPayload) {
+  const query = auth.getAppAdministrators;
+  const lookup = typeof query === 'function' ? async () => query.call(auth) : undefined;
+  let request: Promise<SDKAdministratorContact[]> | undefined;
+  return { auth, contextKey, payload, load: lookup && (() => request ??= lookup()) } as const;
+}
+
 type Props = Omit<MakeAppPermissionNoticeProps, 'administrators' | 'administratorStatus'> & {
-  auth: AdministratorApi; contextKey: string; payload?: DenialPayload;
+  denial: ReturnType<typeof createPermissionHelp>;
 };
-type Help = { auth: AdministratorApi; contextKey: string; payload?: DenialPayload;
+type Help = { denial: Props['denial'];
   contacts: MakeAppAdministratorContact[]; status: MakeAppAdministratorStatus; failure?: unknown };
 
-export function AppPermissionFeedback({ auth, contextKey, payload, ...view }: Props) {
+export function AppPermissionFeedback({ denial, ...view }: Props) {
+  const { auth, payload } = denial;
   const embedded = payload?.data?.appAdministrators;
   const [help, setHelp] = useState<Help>();
   useEffect(() => {
-    const query = auth.getAppAdministrators;
-    if (Array.isArray(embedded) || typeof query !== 'function') return;
+    if (Array.isArray(embedded) || !denial.load) return;
     let active = true;
-    const snapshot = { auth, contextKey, payload };
-    setHelp({ ...snapshot, contacts: [], status: 'loading' });
-    Promise.resolve().then(() => query.call(auth)).then(
-      contacts => { if (active) setHelp({ ...snapshot, contacts: contacts.map(contact => ({ ...contact, avatarUrl: contact.avatarUrl ?? undefined })), status: 'ready' }); },
+    setHelp({ denial, contacts: [], status: 'loading' });
+    denial.load().then(
+      contacts => { if (active) setHelp({ denial, contacts: contacts.map(contact => ({ ...contact, avatarUrl: contact.avatarUrl ?? undefined })), status: 'ready' }); },
       error => {
-        if (active) setHelp({ ...snapshot, contacts: [], status: 'error', failure: error });
+        if (active) setHelp({ denial, contacts: [], status: 'error', failure: error });
       },
     );
     return () => { active = false; };
-  }, [auth, contextKey, payload, embedded]);
-  const current = help?.auth === auth && help.contextKey === contextKey && help.payload === payload ? help : undefined;
+  }, [denial, embedded]);
+  const current = help?.denial === denial ? help : undefined;
   return <MakeAppPermissionNotice {...view}
     retryStatus={view.retryStatus === 'denied' ? 'idle' : view.retryStatus}
     administrators={Array.isArray(embedded) ? embedded : current?.contacts ?? []}
@@ -142,5 +151,7 @@ compatibility, and a local component fix is not proof of a new npm release.
 ## Required host evidence
 
 Contact integration is required for new or explicitly upgraded feedback; only the query's runtime capability/result may degrade. Use the [administrator feedback audit gate](../../make-app-permission/references/testing-and-audit.md#administrator-feedback-gate) with the real production host adapter in the App's default test/CI/publish command. A bare `MakeAppPermissionNotice`, source keywords or a passing package verifier do not prove contact wiring.
+
+Switch desktop → phone → desktop during the same denial, both while help is pending and after success or failure. Expect one administrator lookup in total when supported and needed, otherwise zero. Layout changes add no identity, IAM, Schema or protected requests. Verify that a new event can query again and never displays contacts from the old event.
 
 Assert mounted navigation/global identity header and the absence of every original business title/toolbar/header/card/form/dialog on resource denial; cover both table and non-table layouts, initial denial and post-load revocation. Also assert zero subsequent denied business requests, record/cache invalidation, ignored late responses without remount loops, preserved allowed input for operation-only refusal, no automatic mutation after recovery, meaningful retry failure, embedded/empty/missing contacts and context-race cancellation. Cover generic page/inline/Toast rendering with no SDK method, an undeployed endpoint and failed/timed-out contact lookup; no help failure may become a global auth/request error. Test the real package after installation and at desktop/mobile widths. A CSS import, SSR verifier or scope attribute alone is not a complete Make App permission acceptance.
