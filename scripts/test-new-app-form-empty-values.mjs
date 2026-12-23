@@ -87,3 +87,16 @@ test('草稿验收明确区分未参与字段与新项目留空字段', () => {
   assert.match(scenario, /`absent`[^|]*不参与[^|]*`blank`[^|]*参与提交/);
   assert.match(scenario, /`absent` 缺 key[^|]*`blank`[^|]*`quantity: null`/);
 });
+
+test('多选批量清空向旧包提供窄适配，并验收单条与批量的升序结果', () => {
+  const forms = read('makeui/references/component-usage.md');
+  const actions = read('make-app-actions/references/batch-edit-flow.md');
+  const acceptance = read('make-app-actions/references/testing-and-pitfalls.md');
+  assert.match(forms, /batch-edit-flow\.md#多选清空/);
+  assert.match(actions, /### 多选清空/);
+  assert.match(actions, /单条编辑[^\n]*批量清空[^\n]*`null`/);
+  assert.match(actions, /0\.3\.1[^\n]*`\[\]`[^\n]*宿主[^\n]*`null`/);
+  assert.match(actions, /JSON\.stringify|最终 JSON/);
+  assert.match(acceptance, /升序[^\n]*有值[^\n]*两个空记录[^\n]*末尾/);
+  assert.match(acceptance, /历史[^\n]*`\[\]`[^\n]*后端/);
+});

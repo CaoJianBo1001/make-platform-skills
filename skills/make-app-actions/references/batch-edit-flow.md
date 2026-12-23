@@ -113,6 +113,14 @@ the modal title. Hosts may override other business copy through the package labe
 contract, but keep this canonical title unless the product explicitly requires a
 different term.
 
+### 多选清空
+
+普通单条编辑与批量清空 `Make.Field.MultiSelect` 使用显式 JSON `null`，例如 `{"data":{"tags":null}}`。宿主仅在授权字段的 `clear` 模式执行该规则，保留字段 key 和原有校验、权限、预检及批量目标。
+
+已发布的 `0.3.1` 辅助函数默认给多选返回 `[]`。采用新规则的宿主应在现有批量组包入口对 `clear` 模式的 `Make.Field.MultiSelect` 显式返回 `null`，其他字段走原辅助函数。核验实际安装制品已提供相同行为后，可直接使用其公共函数。
+
+Service 将显式 `null` 转发至 Make 批量字段接口。核对最终 JSON 中字段 key 和 `null` 都还在。非空多选继续使用选项 value 数组，多人员、多部门和关系清空沿用各自合同。
+
 ### Popup container contract
 
 The generic modal cannot choose a popup root for host controls. Configure
