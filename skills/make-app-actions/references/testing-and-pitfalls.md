@@ -145,6 +145,8 @@ UI:
   popup before the dialog, outside-click behavior follows the installed library,
   and focus returns to the trigger
 - clear mode uses `resolveBatchEditClearValue`
+- 实际操作单条编辑与批量清空同一个多选字段，捕获最终请求，分别核对显式 `null`、目标和其他字段。使用同一多选升序重新查询，确认有值记录靠前、两个空记录统一排在末尾。
+- 历史 `[]` 同样参与回归时，单独核对 Make Data 后端的空值排序能力。使用独立测试数据保存混合的旧 `[]`、`null` 和非空值来验收兼容，无需重写历史数据。
 - no automation-flow control exists
 - precheck denial does not open Drawer/modal
 - explicit `20000032` denial marks only the returned whole rows with the host
