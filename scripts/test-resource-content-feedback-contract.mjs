@@ -6,6 +6,7 @@ import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 
 const read = file => readFile(new URL(`../skills/${file}`, import.meta.url), 'utf8');
+const ui = await read('makeui/references/permission-feedback.md');
 
 test('resource denial guidance no longer requires keeping the denied business table mounted', async () => {
   const files = [
@@ -26,7 +27,6 @@ test('resource denial guidance no longer requires keeping the denied business ta
 
 test('resource composition checks runtime read denial above arbitrary business content', async () => {
   const scoped = await read('make-app-permission/references/scoped-route-feedback.md');
-  const ui = await read('makeui/references/permission-feedback.md');
   assert.match(ui, /scoped-route-feedback\.md#字段拒读/);
   assert.doesNotMatch(ui, /or classified read 403: use that same whole-content replacement|Denied route\/read: replaces/);
   assert.doesNotMatch(await read('make-app-permission/references/ui-permission-runtime.md'), /any current target's classified read denial/);
@@ -36,7 +36,7 @@ test('resource composition checks runtime read denial above arbitrary business c
   assert.ok(example.indexOf('recordAccess.kind === "forbidden"') < example.indexOf('return <ObjectPage'), 'runtime read rejection returns before the business page mounts');
   assert.match(scoped, /business title, toolbar, search, statistics, table headers, rows, forms and dialogs/u);
   assert.match(scoped, /outside the replaced business subtree/u);
-  assert.match(scoped, /unknown 403, 401 and service failures are not permission denial/u);
+  assert.match(scoped, /unknown 403, 401 and service failures are not permission denial/iu);
   assert.match(scoped, /未收到可信变更信号.*轮询.*整页重载.*实际读写.*按范围处理/u);
   assert.match(scoped, /feedbackProps\.denial.*createPermissionHelp\(auth, contextKey, payload\)/u);
 });
@@ -107,6 +107,10 @@ test('confirmed field loss is scoped, ambiguous evidence suspends reads without 
 });
 
 const feedbackDependencies = process.env.MAKE_FEEDBACK_TEST_DEPENDENCIES;
+const owner = ui.match(/```js\n(const feedbackProps = [\s\S]*?)\n```/u)?.[1];
+assert.ok(owner, 'run the controller example before choosing a layout');
+const recordFeedback = options => runInNewContext(owner + '\nfeedbackProps', options);
+
 test('the App shell mounts the assistant outside the object guard', {
   skip: feedbackDependencies ? false : 'runs in the CI feedback step with TypeScript',
 }, async () => {
@@ -150,14 +154,19 @@ test('the App shell mounts the assistant outside the object guard', {
     ResourceFeedback: 'denied', AppPermissionFeedback: 'notice', PageUnavailable: 'missing',
   });
   const onRetry = () => assert.fail('复核必须由用户触发');
+  const feedbackProps = recordFeedback({
+    denied: false, onRetry, auth: {}, contextKey: 'A', payload: undefined,
+    createPermissionHelp: () => assert.fail('非拒绝状态不能创建管理员帮助事件'),
+  });
   const page = (kind, key, decision = 'allowed', generation = 2) => guard({
-    feedbackProps: { onRetry }, route: { kind, entity: { key }, generation },
+    feedbackProps, route: { kind, entity: { key }, generation },
     recordAccess: { kind: decision, entityKey: 'A', generation: 2 }
   });
   assert.equal(page('allowed', 'A'), 'page');
   assert.equal(page('forbidden', 'A'), 'denied');
   assert.equal(page('allowed', 'A', 'forbidden'), 'denied');
   assert.equal(page('unavailable', 'A'), onRetry);
+  assert.equal(page('not-found', 'A'), onRetry);
   assert.equal(page('allowed', 'A', 'suspended'), onRetry);
   assert.equal(page('allowed', 'A', 'suspended', 3), 'blocked');
   assert.equal(page('allowed', 'B', 'suspended'), 'blocked');
@@ -166,6 +175,97 @@ test('the App shell mounts the assistant outside the object guard', {
   assert.equal(page('allowed', undefined), 'blocked');
   assert.equal(page('allowed', 'A', 'allowed', 3), 'blocked');
   assert.equal(page('allowed', 'B', 'forbidden'), 'blocked');
+});
+
+test('App shell mounts the same denial across responsive branches without keeping the object title', {
+  skip: feedbackDependencies ? false : 'runs in the CI feedback step with React and jsdom',
+}, async t => {
+  const require = createRequire(path.resolve(feedbackDependencies, 'resource-feedback-test.cjs'));
+  const ts = require('typescript');
+  const React = require('react');
+  const { act, createElement: h } = React;
+  const { window } = new (require('jsdom').JSDOM)('<main></main>');
+  Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true });
+  const root = require('react-dom/client').createRoot(document.querySelector('main'));
+  t.after(async () => {
+    await act(() => root.unmount());
+    window.close();
+    delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT;
+  });
+
+  const scoped = await read('make-app-permission/references/scoped-route-feedback.md');
+  const adapter = ui.match(/```tsx\n(import \{ useEffect, useState \}[\s\S]*?)\n```/u)[1];
+  const router = scoped.match(/```jsx\n([\s\S]*?)\n```/u)[1];
+  const code = ts.transpileModule(adapter + '\n' + router, { fileName: 'feedback.tsx',
+    compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+  let layout, contacts, businessMounts = 0;
+  const { AppRouter, createPermissionHelp } = runInNewContext(code + '\n({ AppRouter, createPermissionHelp })', {
+    exports: {}, React, ObjectPage: () => { businessMounts++; return null; }, ResourceFeedback: 'section',
+    AccessLoadingOrError: () => h('div', { role: 'alert' }, '访问受阻'),
+    require: id => id === 'react' ? React : { MakeAppPermissionNotice: props => {
+      contacts = props.administrators;
+      return h('aside');
+    } },
+    AppShell: ({ navigation, title, children }) => h('div', { key: layout },
+      h('nav', null, navigation), h('h1', null, title), children),
+  });
+  const props = { appAccessReady: true, hasAuthorizedEntry: true, authorizedNavigation: '订单',
+    route: { kind: 'allowed', entity: { key: 'A', name: '订单' }, generation: 1 } };
+  const page = (kind, feedbackProps) => h(AppRouter, { ...props, feedbackProps,
+    recordAccess: { entityKey: 'A', generation: 1, kind } });
+  const render = view => act(async () => root.render(view));
+  const retryOnly = recordFeedback({ denied: false, onRetry: assert.fail });
+  for (const hasAuthorizedEntry of [false, true]) {
+    await t.test(`missing denial blocks the ${hasAuthorizedEntry ? 'resource' : 'app'}`, async () => {
+      await render(h(AppRouter, { ...props, hasAuthorizedEntry, feedbackProps: retryOnly,
+        recordAccess: { entityKey: 'A', generation: 1, kind: 'forbidden' } }));
+      assert.ok(document.querySelector('[role="alert"]'));
+      assert.equal(Boolean(document.querySelector('nav')), hasAuthorizedEntry);
+      assert.equal(document.querySelector('aside'), null);
+      assert.equal(businessMounts, 0);
+    });
+  }
+  const admin = { userId: '1', name: '管理员' };
+  const withAvatar = { userId: '2', name: '管理员二', avatarUrl: 'avatar.png' };
+  for (const embedded of [[], [{ ...admin, avatarUrl: null }, withAvatar]]) {
+    let calls = 0;
+    const payload = { code: 403, data: { appAdministrators: embedded } };
+    const original = structuredClone(payload);
+    const feedbackProps = recordFeedback({ denied: true, createPermissionHelp, contextKey: 'entry', payload,
+      auth: { getAppAdministrators: async () => { calls++; return []; } }, onRetry: assert.fail });
+    await render(h(AppRouter, { ...props, hasAuthorizedEntry: false, feedbackProps }));
+    assert.deepEqual(structuredClone(contacts), embedded.length ? [admin, withAvatar] : []);
+    assert.deepEqual(payload, original);
+    assert.equal(calls, 0);
+  }
+  for (const outcome of ['pending', 'success', 'failed', 'branch-local']) {
+    layout = 'desktop';
+    await render(page('allowed'));
+    assert.equal(document.querySelector('h1')?.textContent, '订单');
+    let calls = 0;
+    const pending = Promise.withResolvers();
+    const auth = { getAppAdministrators: async () => {
+      calls++;
+      if (outcome === 'failed') throw new Error('offline');
+      return outcome === 'pending' ? pending.promise : [];
+    } };
+    const record = () => recordFeedback({
+      denied: true, createPermissionHelp, auth, contextKey: 'A', payload: undefined, onRetry: assert.fail,
+    });
+    const feedbackProps = record();
+    assert.equal(feedbackProps.onRetry, assert.fail, 'forward the current attempt’s own retry handler');
+    const FaultyBranch = () => page('forbidden', React.useMemo(record, []));
+    for (layout of ['desktop', 'phone', 'desktop']) {
+      await render(outcome === 'branch-local' ? h(FaultyBranch, { key: layout }) : page('forbidden', feedbackProps));
+      assert.equal(document.querySelector('nav')?.textContent, '订单');
+      assert.equal(document.querySelector('h1').textContent, '');
+      assert.ok(document.querySelector('aside'));
+    }
+    await act(async () => pending.resolve([]));
+    assert.equal(calls, outcome === 'branch-local' ? 3 : 1, outcome);
+  }
 });
 
 test('the documented Agent context follows the current authorized page', async () => {

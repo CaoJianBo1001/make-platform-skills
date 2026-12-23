@@ -32,8 +32,8 @@
 
 优先用宿主已有的查询协调器。以下是同轮只读列表的订阅示例。`pending` 限当前访问代次，`key` 包含上表完整查询及数据版本。只合并等价的业务读取，不合并独立 IAM 复核。完成后能否命中仍需单独证明时效。
 
-- `load` 沿用共享请求层，发出前确认仍可读，透传共享信号。在判断订阅前按原会话和授权代次处理[主体变化](../../make-app-permission/references/service-principal-permission.md#跨请求主体一致性)与[已确认的拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。按[认证错误合同](../../make-app-auth/references/request-adapter.md#tests)处理复查网络异常，保持受影响数据不可用，不能推断为撤权或当作普通取消丢弃。
-- `current` 复核当前订阅、授权和数据版本，`publish` 按原合同处理成功、取消或错误。
+- `load` 沿用共享请求层，发出前确认仍可读，透传共享信号。在判断订阅前按原会话和授权代次处理[主体变化](../../make-app-permission/references/service-principal-permission.md#跨请求主体一致性)与[已确认的拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。按[认证错误合同](../../make-app-auth/references/request-adapter.md#tests)区分原请求断网和身份复查网络异常。复查丢失原错误时，已确认的原 401 使会话失效，原 403 使受影响数据保持不可用。取消订阅不能吞掉此信号。
+- `current` 复核当前订阅、授权和数据版本，普通成功和失败只交给仍有效的订阅。旧请求自身的网络错误不清空新结果，不凭缺少状态码推断复查失败。
 - 切页、刷新或授权失效时立即释放原订阅。最后一个消费者离开时先移除在途项，再按[取消合同](service-api-contracts.md#request-cancellation)中止下游并结清等待者。旧请求不得覆盖新值或清除新请求。
 
 <!-- pending-list -->

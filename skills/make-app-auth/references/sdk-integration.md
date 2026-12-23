@@ -89,7 +89,8 @@ async function startApp(relogin = false) {
   if (boot.status === 'authenticated' && validContext(boot.context)) {
     return renderApp({ auth, context: boot.context, onLogout: whenCurrent(() => auth.logout()) });
   }
-  if (boot.status === 'forbidden') return renderForbidden(boot.payload);
+  const onRetry = whenCurrent(() => startApp(relogin));
+  if (boot.status === 'forbidden') return renderForbidden(boot.payload, { onRetry });
   if (boot.status === 'redirecting') return renderLoading();
   if (boot.status === 'unauthenticated') {
     const expired = boot.reason === 'state_expired' || boot.reason === 'challenge_expired';
@@ -98,7 +99,7 @@ async function startApp(relogin = false) {
       onRelogin: whenCurrent(() => startApp(true))
     });
   }
-  return renderAuthFailure({ onRetry: whenCurrent(() => startApp(relogin)) });
+  return renderAuthFailure({ onRetry });
 }
 
 await startApp();
@@ -108,13 +109,13 @@ await startApp();
 
 An `authorizationUrl` alone does not prove `redirecting`. After settlement, an unauthenticated session needs a user action even without an expiry reason. Only the current prompt may start another attempt. Keep protected views unmounted on failure.
 
-Bind the failure button to the current attempt’s `onRetry`. Retry an initial failure with `auth.init`, a manual relogin failure with `auth.login`. Routing both through a generic restart can make `init` consume the same expiry callback again. Leave callback parameters and redirects to the SDK.
+Bind both “刷新权限” on startup denial and “重试” on startup failure to the current attempt’s `onRetry`. No verified identity exists yet. Repeat `auth.init` for initial entry or `auth.login` for manual relogin. Calling `init` after manual relogin can consume the same expiry callback again. Leave callback parameters and redirects to the SDK. Once authenticated, use the existing [permission recovery](../../make-app-permission/references/ui-permission-runtime.md#refresh-generation) without restarting login.
 
 Keep the attempt counter in the existing App session owner, outside page renders. Call `invalidateStartup()` synchronously on teardown, session expiry or identity/tenant/App change, alongside the host's existing access invalidation. Start a fresh gate for the new context. This guards host callbacks only. The SDK still owns redirects.
 
 ## Business Requests
 
-`renderForbidden(payload)` is the host App-scope wrapper, not an SDK/npm renderer. In React it updates the host state that mounts the shared adapter from `makeui/references/permission-feedback.md` with App scope. Preserve the payload and follow `access-help.md`; object/operation denials use local feedback, not this whole-App wrapper. A presentation package does not change login or establish authorization.
+`renderForbidden(payload, { onRetry })` is the host App-scope wrapper. In React it mounts the shared adapter from `makeui/references/permission-feedback.md` with App scope and forwards `onRetry`. Preserve the payload and follow `access-help.md`. Object and operation denials use local feedback.
 
 Use `auth.api` for ordinary Make backend calls. The fixed Make App Agent Public API v1 raw-byte bridge is the only exception described in `request-adapter.md`; it preserves the same unified-login session while returning HTTP status, headers and bytes to the public AI Client. In direct gateway mode, the auth SDK handles `/api/make`, cookies, JSON request bodies, and unified auth errors for ordinary calls.
 
@@ -145,7 +146,7 @@ For published/vibe Apps, auth integration is not complete until the agent or pla
 
 ## Tests To Add When Touching Auth
 
-- 403 forbidden response.
+- Test startup `forbidden` after initial entry and after manual relogin. Double-click “刷新权限” and expect one identity check. A repeated refusal keeps the entry blocked and offers a fresh retry. Grant access and retry from that prompt. Verify one identity check, then one run of the App’s [normal access checks](../../make-app-service/references/request-reuse.md#验收矩阵) after identity validation.
 - Startup `forbidden` with old text, new JSON without reason, embedded/empty/missing contacts and a future explicit reason; the original payload survives, optional help failure stays local, and no IAM/Schema/business request occurs. Keep the existing relogin behavior for SDK session-expiry states.
 - Old SDK with a new backend: embedded contacts still display; a missing query method makes no request and retains generic help even when the endpoint exists. Test both runtime decoding and TypeScript compatibility without requiring a new SDK.
 - Unknown business 403, including one with contacts but no documented permission reason, still follows the request-error path rather than App-entry feedback. Add the startup and business-negative cases to the host's default test/CI gate; the repository executes both guide examples in `scripts/test-startup-denial-contract.mjs`.
@@ -155,6 +156,7 @@ For published/vibe Apps, auth integration is not complete until the agent or pla
 - Business-request 401 from schema/list/create/update/delete enters the shared expired-session handler.
 - Make backend calls are routed through the shared adapter; no raw `window.fetch('/api/make/...')` outside the fixed Agent v1 byte bridge, and no scattered unhandled `auth.api` calls in UI components.
 - In the host's default tests, open each expired callback (`state_expired`, `challenge_expired`) with the installed SDK. Click “重新登录”, fail it with HTTP 503 and, in a separate run, a network error. Click “重试” once with a valid identity response. Assert cumulative `current-context` requests of 0 → 1 → 2, the original return target without expiry parameters, and one authenticated mount with the existing permission checks. No second expiry prompt. As a control, retry a failed initial check through `init`.
+- After in-place login success, reload the actual browser address. Expect normal entry with the original business query and fragment. SDK 0.1.5 can retain the expiry markers even with a clean `return_url`. If the prompt recurs, record a failed reload and report the SDK limitation. Do not rewrite the callback in the App or retry automatically.
 - Authenticated unified-login state exposes a visible logout action wired to `auth.logout()`, preferably in the top-header current-user menu defined by `makeui`.
 - After a failed logout, allow an explicit retry from the still-current session. Verify one redirect on success, no automatic retry and zero requests from expired callbacks. Never restore invalidated access to enable retry.
 - Logout does not consume or rewrite `orgSsoLogoutUrl` in App code; the SDK calls make-gateway logout and follows gateway `redirectUri`, which should be an App return URL rather than an account-center or Org logout URL.

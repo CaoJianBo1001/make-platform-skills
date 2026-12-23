@@ -29,12 +29,13 @@ assert.ok(fs.existsSync(suite), 'Permission must distribute a production UI-load
 assert.ok(fs.readFileSync(path.join(root, 'skills/make-app-permission/references/testing-and-audit.md'), 'utf8').includes('principal-response-conformance-suite.mjs'), 'the UI loader regression must be discoverable');
 const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'make-principal-response-'));
 try {
-  const valid = ['correct', 'shared-adapter', 'drop-unrelated-row'];
+  const valid = ['correct', 'shared-adapter', 'drop-unrelated-row', 'null-prototype'];
   const faults = [
     'bare-only', 'double-unwrap', 'ignore-code', 'empty-fallback', 'identity-claims', 'swallow-http',
     'drop-denial', 'drop-business-denial', 'reject-field-arrays', 'erase-field-arrays', 'swallow-invalid-row',
     'discard-invalid-row', 'skip-row-validation', 'reject-unrelated-row',
     'drop-principal', 'accept-invalid-principal', 'keep-old-principal', 'non-array-as-empty',
+    'null-prototype-missing-hidden', 'inherited-grant',
   ];
   for (const variant of [...valid, ...faults]) {
     const adapter = path.join(temporary, `${variant}.mjs`);
@@ -85,6 +86,11 @@ try {
             if (variant === 'discard-invalid-row') return {...data,permissions:data.permissions.filter(row => !invalid(row))};
             if (variant !== 'skip-row-validation') throw new Error('invalid selected IAM row');
           }
+          for (const row of data.permissions) {
+            if (variant.startsWith('null-prototype')) row.fieldAccess = Object.assign(Object.create(null), row.fieldAccess);
+            if (variant === 'null-prototype-missing-hidden') delete row.fieldAccess.secret;
+            if (variant === 'inherited-grant') Object.setPrototypeOf(row.fieldAccess, { extra: ['readonly'] });
+          }
           return variant === 'drop-unrelated-row' ? {...data,permissions:data.permissions.filter(row => row.resource === data.scope && row.permissionKey === 'meta.entity.read')} : data;
         };
       }
@@ -100,7 +106,7 @@ try {
       assert.deepEqual([...output.matchAll(/^FAIL (\w+):/gm)].map(match => match[1]),
         [`${expected}_403_stays_failure`], `${variant}: ${output}`);
     }
-    if (['reject-field-arrays', 'erase-field-arrays'].includes(variant)) assert.match(output, /FAIL iam_array_field_access_is_preserved/);
+    if (['reject-field-arrays', 'erase-field-arrays', 'null-prototype-missing-hidden', 'inherited-grant'].includes(variant)) assert.match(output, /FAIL iam_array_field_access_is_preserved/);
     if (['swallow-invalid-row','discard-invalid-row','skip-row-validation'].includes(variant)) assert.match(output, /FAIL invalid_selected_field_access_/);
     if (variant === 'reject-unrelated-row') assert.match(output, /FAIL unrelated_rows_do_not_poison_selected_grants/);
     if (variant === 'drop-principal') assert.match(output, /FAIL iam_success_envelope/);

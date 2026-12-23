@@ -55,20 +55,27 @@ function bindReadDenial(entityKey, classify) {
 
 ## React composition example
 
-`AppPermissionFeedback` uses the [host adapter](../../makeui/references/permission-feedback.md#host-contact-adapter-example). Set `feedbackProps.denial` once per denial with `createPermissionHelp(auth, contextKey, payload)` above the responsive layout. Keep the retry status and refresh callback in `feedbackProps`.
+`AppPermissionFeedback` uses the [host adapter](../../makeui/references/permission-feedback.md#host-contact-adapter-example). Always supply `feedbackProps.onRetry` and keep any retry status current. Set `feedbackProps.denial` once per confirmed denial with `createPermissionHelp(auth, contextKey, payload)` above the responsive layout.
 
 `route` comes from the host's tested resolver. Only explicit permission denial yields `forbidden`. Metadata allowed but Schema missing yields `unavailable`. For this record-reading destination, `recordAccess` combines current permission with classified request denial above the business page. Other routes use their own required permissions.
 
 `appAccessReady` covers App-level checks for the current authenticated session. This example covers record-reading pages. `route.kind === "allowed"` requires membership in the current Schema and `meta.entity.read`. The host binds its record-read decision to the same entity and session-specific access generation. These are local state fields, not new API parameters. Object navigation and object-only permission checks update the guarded content and the optional assistant's page context within the mounted shell.
 
 ```jsx
-function AppRouter({ appAccessReady, hasAuthorizedEntry, assistantEntry, route, recordAccess, feedbackProps, navigate }) {
+function isCurrentRead(route, recordAccess) {
+  return route.kind === "allowed" && route.entity?.key &&
+    route.entity.key === recordAccess?.entityKey &&
+    route.generation != null && route.generation === recordAccess.generation;
+}
+
+function AppRouter({ appAccessReady, hasAuthorizedEntry, authorizedNavigation, assistantEntry, route, recordAccess, feedbackProps, navigate }) {
   if (!appAccessReady) return <AccessLoadingOrError />;
   if (!hasAuthorizedEntry) {
-    return <AppPermissionFeedback {...feedbackProps} variant="page" scope="app" />;
+    return feedbackProps?.denial ? <AppPermissionFeedback {...feedbackProps} variant="page" scope="app" /> : <AccessLoadingOrError />;
   }
+  const readable = isCurrentRead(route, recordAccess) && recordAccess.kind === "allowed";
   return (
-    <AppShell>
+    <AppShell navigation={authorizedNavigation} title={readable ? route.entity.name : undefined}>
       {assistantEntry}
       <ObjectRouteGuard route={route} recordAccess={recordAccess} feedbackProps={feedbackProps} navigate={navigate} />
     </AppShell>
@@ -76,12 +83,10 @@ function AppRouter({ appAccessReady, hasAuthorizedEntry, assistantEntry, route, 
 }
 
 function ObjectRouteGuard({ route, recordAccess, feedbackProps, navigate }) {
-  const current = route.kind === "allowed" && route.entity?.key &&
-    route.entity.key === recordAccess?.entityKey &&
-    route.generation != null && route.generation === recordAccess.generation;
+  const current = isCurrentRead(route, recordAccess);
   if (route.kind === "forbidden" || (current && recordAccess.kind === "forbidden")) {
     return <ResourceFeedback>
-      <AppPermissionFeedback {...feedbackProps} variant="inline" scope="resource" />
+      {feedbackProps?.denial ? <AppPermissionFeedback {...feedbackProps} variant="inline" scope="resource" /> : <AccessLoadingOrError />}
       <button type="button" onClick={navigate}>返回可访问页面</button>
     </ResourceFeedback>;
   }
@@ -104,13 +109,14 @@ The host sets `retryStatus="checking"` while that generation is loading, `denied
 Use the host's existing browser/component test stack with isolated permission/Schema fixtures. Assert the rendered tree and protected-request counter, not merely `scope="resource"` or a helper call:
 
 1. At least one authorized entry, direct URL to a denied object/fixed page: authorized navigation/global identity header remain visible, feedback fills the business content region, business title/search/toolbar/statistics/table headers/forms/dialogs are absent, denied business requests are zero, denied metadata is absent. Test a non-table/card layout too.
-2. Navigation and return actions reach an authorized page; they do not retry the denied destination. Missing administrator contacts keep generic feedback without losing navigation.
+2. Navigation and return actions reach an authorized page; they do not retry the denied destination. Missing administrator contacts keep generic feedback without losing navigation. For `unavailable`, `not-found` and `suspended` without a denial event, verify the retry callback is available and no administrator lookup or protected read starts on mount.
 3. Grant then refresh: permission -> Schema -> authorized data request, resolving the original URL. A failed refresh never loads protected data.
 4. Post-load object read revocation or an object-wide read 403: unmount the entire affected business content, remove cached records/counts/selections, and reject late responses without remount/fetch loops; retain authorized navigation/global identity header and access to another allowed destination. The rejecting request itself is not a forbidden subsequent request. Full-page App denial is permitted only when no authorized entry remains.
    - 在真实组件中挂起 A 的首读，切到 B 再回 A，第二次读取成功后才交付首读的明确拒绝。分别测 HTTP 403 和 HTTP 200 内的业务 403。A 的行、总数、详情和选择立即消失，后续受保护请求为零。停在 B 时只清 A，切回 A 仍拒读。切换会话或完成新一代授权后，旧拒绝不得影响新内容。
    - 对照静置、整页重载和下一次真实业务请求。静置无信号不增加授权请求。重载后已拒读的对象不得恢复旧数据。保留旧页面授权发起下一次读取时，核对 Service 拒绝后下游数据请求为零，或由权威数据接口直接拒绝。按 [SDK 复查验收](../../make-app-auth/references/request-adapter.md#tests)核对网络响应和应用收到拒绝之间的差异。
 5. No authorized object or fixed page: App-scope feedback, no shell/business route or protected request.
-6. Record-read-only denial retains authorized navigation, not business headers; unknown 403, 401 and service failures are not permission denial. Operation-only refusal keeps the business page and allowed draft, and recovery never replays the mutation.
+   - Compile the controller and both feedback expressions verbatim. With a missing denial event, both denied branches must remain blocked without throwing or starting protected reads. Only the resource branch retains authorized navigation.
+6. For a record-read-only denial, check the same object name separately in the authorized navigation and the desktop/phone title slot. It stays in navigation and disappears from the title. Unknown 403, 401 and service failures are not permission denial. Operation-only refusal keeps the business page and allowed draft, and recovery never replays the mutation.
 7. For Apps with the shared assistant, run the [Agent navigation and 403 scenarios](../../make-ai-assistant/references/testing-and-pitfalls.md#对象权限与全局对话) with the host router and the package entry.
 8. 先显示两列并按其中一列搜索。只撤该字段，保留记录读权。以粒度不明及整对象拒读作对照。检查被撤值、依赖结果和迟到回包均不可见，自动修改条件及重发次数为零。字段复核失败仍阻断，成功后可按新授权查看其余字段，不需重新授予对象读权。
 

@@ -150,6 +150,8 @@ test('恢复先阻断并失效，不能让 IAM 等待期间继续使用旧 Schem
   assert.match(section, /停用旧授权.*失效.*权限请求.*Schema 请求.*原子/);
   assert.match(guide('permission', 'ui-permission-runtime'),
     /blockPreviousAccessAndStartRecovery\(\)\s+invalidateSchemaCache\(\)\s+nextAccess = await refreshPermissions\(\)/);
+  assert.match(guide('permission', 'ui-permission-runtime').split('## Refresh generation')[1],
+    /forbidden.*sdk-integration\.md#startup-shape.*onRetry/);
 });
 
 test('首次和恢复均校验主体，字段收窄后不得自动放宽原查询', async t => {
@@ -393,7 +395,7 @@ test('切走即取消无消费者工作，旧成功和清理不影响回访，�
   const subscribe = listSubscription();
   assert.match(guide('service', 'request-reuse'), /request-adapter\.md#tests.*复查.*网络.*不可用/);
   const binding = guide('permission', 'scoped-route-feedback').match(/```js\n(function bindReadDenial[\s\S]*?)```/)[1];
-  for (const outcome of ['success', '503', 'denied']) {
+  for (const outcome of ['success', '503', 'offline', 'denied']) {
     const pending = new Map(), shown = [];
     const owner = { blockRead() { owner.blocked = true; }, clearData() { shown.length = 0; }, notify() {} };
     const bind = runInNewContext(binding + '\nbindReadDenial', { currentAccess: () => owner });
@@ -401,7 +403,10 @@ test('切走即取消无消费者工作，旧成功和清理不影响回访，�
     const old = Promise.withResolvers(), next = Promise.withResolvers();
     const refusal = { payload: { reason: 'permission_denied', permissionKey: 'data.record.read' } };
     let first;
-    const listen = read => subscribe(pending, 'A', read, () => !owner.blocked, r => shown.push(r.value));
+    const listen = read => subscribe(pending, 'A', read, () => !owner.blocked, r => {
+      if (r.error) shown.length = 0;
+      else shown.push(r.value);
+    });
     const leave = listen(signal => {
       first = signal;
       return old.promise.catch(error => {
@@ -414,6 +419,14 @@ test('切走即取消无消费者工作，旧成功和清理不影响回访，�
     assert.ok(first.aborted);
     assert.equal(pending.size, 0);
     listen(() => next.promise);
+    if (outcome === 'offline') {
+      next.resolve('new');
+      await settleList();
+      old.reject(new TypeError('offline'));
+      await settleList();
+      assert.deepEqual(shown, ['new'], '普通旧请求断网不得清除新结果');
+      continue;
+    }
     if (outcome === 'success') old.resolve('old');
     else old.reject(outcome === 'denied' ? refusal : { status: 503 });
     await settleList();

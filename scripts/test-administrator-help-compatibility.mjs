@@ -21,7 +21,7 @@ function mount(auth, payload, contextKey = 'resource:orders') {
   const denial = createHelp(auth, contextKey, payload);
   function remount() {
     const states = [];
-    const cleanup = startEffect(denial, denial.payload?.data?.appAdministrators, state => states.push(state));
+    const cleanup = startEffect(denial, denial.embedded, state => states.push(state));
     return { states, cleanup, settle: () => setImmediate(), remount };
   }
   return remount();
@@ -110,9 +110,9 @@ test('an SDK without contact capability issues no requests', async () => {
 });
 
 test('the documented host suppresses duplicate denied copy without changing access or other retry states', () => {
-  const expression = example.match(/retryStatus=\{([^}\n]+)\}/u)?.[1];
+  const expression = example.match(/const notice: MakeAppPermissionNoticeProps = ([^;]+);/u)?.[1];
   assert.ok(expression, 'the adapter must pass an explicit presentation-only retry status');
-  const presentation = new Function('view', `return ${expression};`);
+  const presentation = new Function('view', `return (${expression}).retryStatus;`);
   for (const retryStatus of [undefined, 'idle', 'checking', 'denied', 'error', 'restored']) {
     const view = Object.freeze({ retryStatus });
     assert.equal(presentation(view), retryStatus === 'denied' ? 'idle' : retryStatus);
@@ -204,7 +204,7 @@ test('a later entry can discover the endpoint after backend rollout', async () =
   await next.settle();
   assert.equal(calls, 2, 'unsupported capability must not be cached permanently');
   assert.equal(next.states.at(-1).status, 'ready');
-  assert.deepEqual(next.states.at(-1).contacts, [{ userId: 'admin-1', name: '管理员一', avatarUrl: undefined }]);
+  assert.deepEqual(next.states.at(-1).contacts, [{ userId: 'admin-1', name: '管理员一' }]);
   next.cleanup?.();
 });
 

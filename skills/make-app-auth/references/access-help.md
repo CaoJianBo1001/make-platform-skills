@@ -14,7 +14,7 @@ const canLoadContacts = 'getAppAdministrators' in auth && typeof auth.getAppAdmi
 
 The SDK method returns `Promise<Array<{ userId, name, avatarUrl? }>>`. It is a dedicated auth-runtime helper, not a business `auth.api` request: it does not invoke login/403 hooks. It uses a three-second deadline, coalesces concurrent calls on one auth client, keeps no completed-result cache, and invalidates pending work on login/logout. Recreate the auth/help state when identity, tenant or App changes; unmount old feedback and ignore stale responses.
 
-The installed SDK may declare `avatarUrl?: string | null`. Preserve that nullable response type at the SDK boundary, then normalize `null` to `undefined` in the host contact adapter before passing the presentation DTO. Do not narrow the SDK method signature to the UI component's non-nullable avatar type.
+The installed SDK may declare `avatarUrl?: string | null`. Preserve this type for embedded and queried contacts. In the [host adapter](../../makeui/references/permission-feedback.md#host-contact-adapter-example), omit `avatarUrl` from the display value when null or absent. Keep the original payload unchanged.
 
 Check both runtime and TypeScript compatibility with an SDK declaration that lacks the method. Use the `in` guard above when accessing the concrete SDK client. A typed host adapter should share an existing client member such as `api` plus the optional helper, as in the MakeUI example; an optional-helper-only type rejects older clients with TypeScript's weak-type error. Do not require or assert that the new method exists.
 

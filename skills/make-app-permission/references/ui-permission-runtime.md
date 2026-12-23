@@ -181,7 +181,7 @@ batchEditable = visible.filter(field => bulkKeys.has(field.key) && isEditCapable
 
 ## Refresh generation
 
-列表刷新、手机下拉、报表刷新、保存回读都只更新业务结果。以下顺序只用于**访问恢复**，例如初始化失败重试、原有拒绝页由用户明确发起的重新检查或已有可信授权失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。按[请求错误分类](../../make-app-auth/references/request-adapter.md#tests)处理已确认的拒绝，停止并清除对应范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
+列表刷新、手机下拉、报表刷新、保存回读都只更新业务结果。启动时返回 `forbidden` 尚无已验证身份，使用[认证启动](../../make-app-auth/references/sdk-integration.md#startup-shape)的 `onRetry`。以下**访问恢复**顺序仅在已有有效身份时使用，例如权限加载失败重试、用户明确重新检查或可信失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。按[请求错误分类](../../make-app-auth/references/request-adapter.md#tests)处理已确认的拒绝，停止并清除对应范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
 
 ```text
 attempt = blockPreviousAccessAndStartRecovery()

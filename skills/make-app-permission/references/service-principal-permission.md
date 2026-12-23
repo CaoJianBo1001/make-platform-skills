@@ -125,7 +125,7 @@ function acceptReadPrincipal(owner, principal) {
 }
 ```
 
-同代次发现主体冲突时，在查询序号和页面订阅判断之前清除旧身份、权限、Schema、业务缓存和在途工作，交回认证入口。匹配仅说明主体一致，仍按原权限和时效条件消费结果。
+同代次发现主体冲突时，在查询序号和页面订阅判断之前清除旧身份、权限、Schema、业务缓存和在途工作，交回认证入口。匹配仅说明主体一致，仍按原权限和时效条件消费结果。还须覆盖 [SDK 内部复查换人](../../make-app-auth/references/request-adapter.md#tests)。若换人后旧缓存仍可用，不能声明会话连续性已验证。
 
 ## Response and field access
 

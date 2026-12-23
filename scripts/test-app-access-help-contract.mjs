@@ -29,7 +29,7 @@ test('permission package and route regression tests are continuous CI gates', as
 test('auth startup and adapter preserve denial payload and scope', async () => {
   const startup = await read('make-app-auth/references/sdk-integration.md');
   const adapter = await read('make-app-auth/references/request-adapter.md');
-  assert.match(startup, /renderForbidden\(boot\.payload\)/);
+  assert.match(startup, /renderForbidden\(boot\.payload, \{ onRetry \}\)/);
   assert.doesNotMatch(adapter, /renderForbidden\(\)/);
   assert.match(adapter, /error\.payload/);
   assert.match(adapter, /scope: 'resource'/);
@@ -82,10 +82,11 @@ test('contact lookup and release boundary are discoverable from both skills', as
   assert.match(contract, /no-store/);
 });
 
-test('SDK nullable avatars are normalized without narrowing the SDK method to UI DTOs', async () => {
+test('both administrator sources accept the nullable SDK contact type', async () => {
   const guide = await read('makeui/references/permission-feedback.md');
   const auth = await read('make-app-auth/references/access-help.md');
   assert.match(guide, /avatarUrl\?: string \| null/u);
-  assert.match(guide, /avatarUrl: contact\.avatarUrl \?\? undefined/u);
+  assert.match(guide, /appAdministrators\?: SDKAdministratorContact\[\]/u);
   assert.match(auth, /avatarUrl\?: string \| null/u);
+  assert.match(auth, /embedded and queried contacts.*omit .*avatarUrl/u);
 });

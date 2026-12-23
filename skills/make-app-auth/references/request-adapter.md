@@ -157,6 +157,24 @@ For ordinary reads, `scope: 'resource'` alone cannot establish an object-wide de
 
 Do not call `auth.logout({ redirect: false })` as the default 401 path when `apiAuthRedirect` is enabled. Use logout-before-login only for a diagnosed stale or corrupted App session, not as the normal request adapter behavior.
 
+### 复查期间丢失原始响应
+
+普通读取在宿主 `requestWithTrace` 的失败分支中，**包装异常和判断取消之前**，用 SDK 抛出的原始错误调用下例一次。沿用[发起时的授权代次与对象](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。`originalStatus` 只能来自与本次业务请求一一对应的传输观测，不能取复查响应、全局最近状态或包装后的 `error.status`。已交付的 SDK 异常仍由上面的分类器处理。
+
+```js
+function checkReadDelivery(owner, entityKey, originalStatus, error) {
+  if (!owner || owner !== currentAccess()) return;
+  if (error instanceof MakeAppUnauthorizedError || error instanceof MakeAppForbiddenError) return;
+  if (originalStatus === 401) return onSessionExpired(error);
+  if (originalStatus !== 403) return;
+  owner.suspendRead(entityKey);
+  owner.clearData(entityKey);
+  owner.notify();
+}
+```
+
+复查异常替代原错误时，已确认的原业务 401 仍由会话失效回调处理。原 403 缺少拒绝详情时，暂停受影响的读取，保留错误并等待显式复核。不能猜测具体撤权或清除已有拒读标记。原请求自身断网只走正常订阅错误处理。缺少可靠观测且无法区分两者时，不能确认受影响数据仍可用，验收记为未通过。不得绕过 SDK、改写响应或追加认证请求。
+
 ## Tests
 
 `onPermissionDenied` is an App-owned state/event callback, not an SDK/npm export. React routes it to the shared package-backed adapter from `makeui/references/permission-feedback.md`; the adapter does not consume auth internals. The read example passes resource scope; create/update/delete handlers pass operation scope and retain permitted input. Bootstrap/App-entry denial is not the default for all requests. This example uses the structured permission-denial reason; for legacy responses without reason, reuse the host's tested, documented permission classifier rather than treating every code/HTTP 403 as denied permission. Follow `access-help.md` and preserve the existing requestWithTrace contract. Route a known permission denial once instead of also presenting a generic network-failure card; unrelated request errors keep the independent error outlet.
@@ -165,8 +183,10 @@ When touching request code, add or update tests for:
 
 - With the project's locked SDK and `apiAuthRedirect: true`, inject `fetchImpl` below `auth.api` and observe business calls, `current-context` checks, actual redirects and the delivered result. Cover valid, expired, delayed and failed session checks. A mocked `auth.api` alone skips this behavior.
 - With unified login and `apiAuthRedirect: true`, SDK 0.1.5 waits after HTTP 401 and 403 for `current-context`. A delayed check delays delivery. A completed 503 still delivers the original error, but a transport rejection can replace it. A genuine login challenge may redirect once through the SDK. Verify these cases separately and report SDK limitations. No host retry, extra identity request or replay.
-- 组合验证[迟到的对象拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。同代次第二次读取成功并打开详情后，首次请求返回已确认的 HTTP 403。分别延迟复查、返回 503、令复查请求发生网络异常。记录原响应、SDK 交付、列表和详情撤下的时点。拒绝交付后立即按范围清理。若 SDK 延迟或丢失拒绝导致内容仍可见，记录为端到端撤权时效未通过，单独报告 SDK 限制。不能以上游拒绝或页面重载后清空代替该验证。
-- Invalidate access as soon as a session expiry is delivered. If only a network failure reaches the host, keep affected data unavailable and preserve the failure. Do not infer 401 or permission denial, or disable SDK login protection.
+- 用宿主正式封装验证两种顺序。首次读取的 403 迟到，或先收到 403 再挂起复查、切页取消旧订阅。第二次读取成功并打开详情后，分别让复查成功、返回 503 或断网。记录原响应、SDK 交付与列表、详情撤下的时点。已交付的拒绝立即按范围处理。若 SDK 延迟或丢失拒绝导致内容仍可见，端到端验收未通过。用原业务请求直接断网对照，旧订阅错误不得清除新结果。
+- 首次读取返回 401 或 403 并挂起身份复查时，让第二次读取直接断网，按各自的 Trace ID 核对第二次无 HTTP 状态、不触发会话失效或清理数据，随后复查断网时仅处理一次原请求的失效或暂停。
+- 在 403 复查时仅将身份 A 切换为 B，返回 A 已缓存的另一菜单。按[主体一致性](../../make-app-permission/references/service-principal-permission.md#跨请求主体一致性)核验旧数据不可见。0.1.5 不向调用者交付复查成功的新身份。若没有独立的可信失效信号而仍命中旧缓存，单列 SDK 限制和失败结果，不以重新加载后正常代替。
+- Invalidate access as soon as a session expiry is delivered. Preserve SDK login protection.
 - Compare a documented permission denial via HTTP 403 and HTTP 200 with business code 403. Require one scoped event, a rejected caller, preserved contacts and no host login retry. Unknown 403 and other failed envelopes stay errors.
 - schema/list/create/update/delete 401 entering the shared expired-session handler
 - schema/meta/list/get/create/update/delete/file/lookup/user/department calls use the shared adapter and the same cookie-capable request init

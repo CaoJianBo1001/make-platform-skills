@@ -208,9 +208,9 @@ test('仓库入口与权限验收保持相同的拒绝反馈、刷新和静态�
   }
 });
 
-test('权限 0.4.17 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
+test('权限 0.4.18 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
   const entry = read('SKILL.md');
-  assert.match(entry, /version: 0\.4\.17\b/);
+  assert.match(entry, /version: 0\.4\.18\b/);
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');

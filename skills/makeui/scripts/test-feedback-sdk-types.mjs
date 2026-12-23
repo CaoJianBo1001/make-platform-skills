@@ -11,9 +11,16 @@ const require = createRequire(compilerPath);
 const ts = require('../lib/typescript.js');
 const guide = fs.readFileSync(new URL('../references/permission-feedback.md', import.meta.url), 'utf8');
 const authGuide = fs.readFileSync(new URL('../../make-app-auth/references/access-help.md', import.meta.url), 'utf8');
+const routes = fs.readFileSync(new URL('../../make-app-permission/references/scoped-route-feedback.md', import.meta.url), 'utf8');
 const example = guide.match(/```tsx\n(import \{ useEffect, useState \}[\s\S]*?)\n```/u)?.[1];
 const capability = authGuide.match(/```js\n([\s\S]*?)\n```/u)?.[1];
-assert.ok(example && capability, 'compile the documented adapter and capability check');
+const controller = guide.match(/```js\n(const feedbackProps = [\s\S]*?)\n```/u)?.[1];
+const router = routes.match(/```jsx\n([\s\S]*?)\n```/u)?.[1];
+assert.ok(example && capability && controller && router);
+// Compile the complete expressions verbatim, including any narrowing in the guides.
+const views = guide.split('\n').filter(line => line.includes('<AppPermissionFeedback {...feedbackProps}'));
+assert.equal(views.length, 2);
+for (const view of views) assert.ok(router.includes(view), 'the router must use the same documented expression');
 
 // Structural fixtures isolate optional SDK capability from React/npm release verification.
 const dependencies = `
@@ -27,15 +34,21 @@ declare module '@qfei-design/make-app-observability/react' {
   export type MakeAppAdministratorStatus = 'ready' | 'loading' | 'error';
   export type MakeAppPermissionNoticeProps = {
     variant?: 'page' | 'inline' | 'toast'; scope?: 'app' | 'resource' | 'operation';
+    onRetry?: () => void;
     retryStatus?: 'idle' | 'checking' | 'denied' | 'error' | 'restored';
     administrators?: readonly MakeAppAdministratorContact[]; administratorStatus?: MakeAppAdministratorStatus;
   };
   export function MakeAppPermissionNotice(props: MakeAppPermissionNoticeProps): JSX.Element;
 }
 declare module '@qfeius/make-app-auth' {
+  type Contact = { userId: string; name: string; avatarUrl?: string | null };
+  type Boot = { status: 'authenticated' } | {
+    status: 'forbidden'; payload: { code?: number; data?: { appAdministrators: Contact[] } };
+  };
   export interface MakeAppAuthClient {
     api: { request(path: string): Promise<unknown> };
-    init(): Promise<unknown>;
+    init(): Promise<Boot>;
+    login(): Promise<Boot>;
     OPTIONAL_CONTACT_METHOD
   }
   export function createMakeAppAuth(): MakeAppAuthClient;
@@ -44,22 +57,29 @@ const probe = `
 import { createMakeAppAuth } from '@qfeius/make-app-auth';
 const auth = createMakeAppAuth();
 ${capability}
-const denial = createPermissionHelp(auth, "fixture");
-export const feedback = <AppPermissionFeedback denial={denial} scope="resource" />;
+declare function AccessLoadingOrError(): JSX.Element;
+declare function onRetry(): void;
+declare const contextKey: string;
+declare const denied: boolean;
+type Boot = Awaited<ReturnType<typeof auth.init | typeof auth.login>>;
+declare const payload: Extract<Boot, { status: 'forbidden' }>['payload'] | undefined;
+${controller}
+const app = ${views[0]};
+const resource = ${views[1]};
 `;
 
-function check(hasContactMethod, source = example, guard = capability) {
+function check(hasContactMethod, source = example, guard = capability, exactOptionalPropertyTypes = true) {
   const root = path.resolve('feedback-type-fixture');
   const file = path.join(root, 'adapter.tsx');
   const types = path.join(root, 'dependencies.d.ts');
   const contactMethod = hasContactMethod
-    ? 'getAppAdministrators(): Promise<Array<{ userId: string; name: string; avatarUrl?: string | null }>>;'
+    ? 'getAppAdministrators(): Promise<Contact[]>;'
     : '';
   const files = new Map([
     [file, `${source}\n${probe.replace(capability, guard)}`],
     [types, dependencies.replace('OPTIONAL_CONTACT_METHOD', contactMethod)],
   ]);
-  const options = { strict: true, noEmit: true, skipLibCheck: true, types: [],
+  const options = { strict: true, exactOptionalPropertyTypes, noEmit: true, skipLibCheck: true, types: [],
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
     moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.Preserve };
   const host = ts.createCompilerHost(options);
@@ -72,9 +92,9 @@ function check(hasContactMethod, source = example, guard = capability) {
   return ts.getPreEmitDiagnostics(ts.createProgram([file, types], options, host));
 }
 
-for (const hasContactMethod of [false, true]) {
-  test(`documented adapter compiles with ${hasContactMethod ? 'new' : 'old'} SDK capability`, () => {
-    const errors = check(hasContactMethod);
+for (const hasContactMethod of [false, true]) for (const exact of [false, true]) {
+  test(`app and resource feedback with ${hasContactMethod ? 'new' : 'old'} SDK, exactOptionalPropertyTypes=${exact}`, () => {
+    const errors = check(hasContactMethod, example, capability, exact);
     assert.deepEqual(errors.map(error => `TS${error.code}: ${ts.flattenDiagnosticMessageText(error.messageText, '\n')}`), []);
   });
 }

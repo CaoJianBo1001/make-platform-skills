@@ -19,7 +19,7 @@ Use this reference before implementation and before reporting permission work co
 ## 新项目首次验收
 
 1. 固定本次 Skill 来源、SDK 实际锁版和审计脚本版本。复用旧模板也要按当前[认证启动](../../make-app-auth/references/sdk-integration.md#startup-shape)和权限合同验证。未登录、启动拒绝或身份无效时，不请求 IAM、Schema 或业务资源。
-2. 从真实 SDK → 共享请求层 → 权限加载器 → 普通 Schema 或固定页面能力 → 首次业务读取逐层核实。下方响应套件在 SDK 请求边界注入，不要直接替换负责编码、错误分类和解包的共享请求层。另按[认证测试](../../make-app-auth/references/request-adapter.md#tests)在网络边界验证 SDK 自身行为。
+2. 从真实 SDK → 共享请求层 → 权限加载器 → 普通 Schema 或固定页面能力 → 首次业务读取逐层核实。下方响应套件在 SDK 请求边界注入，不要直接替换负责编码、错误分类和解包的共享请求层。另按[认证测试](../../make-app-auth/references/request-adapter.md#tests)在真实共享封装下方注入网络故障，保留生产 Trace 和 SDK 配置。验证启动拒绝后手动恢复、登录成功原地重载、复查换人及迟到拒绝。
 3. 先用最小授权账号或受控响应验证桌面和手机导航、直接地址、字段与列表的授权和撤权。按[请求计数](../../make-app-service/references/request-reuse.md#验收矩阵)验证菜单往返和失败恢复。分开记录原始静态审计、运行结果和未验证项，模拟响应不代表真实租户验收。
 
 明确限定的只读项目仍可能命中通用的写入检查。核实 UI 和 Service 均无对应写入口，用负向测试验证无法写入。禁止为消除诊断补造写操作或授权，保留原始失败和退出码，单独记录适用范围及证据。
@@ -241,7 +241,7 @@ Adapt the import/factory names to the host without adding a production test swit
 node tools/make-app-permission/principal-response-conformance-suite.mjs test/adapters/principal-response.mjs
 ```
 
-The loader returns a validated `{principal,scope,permissions}` DTO on success. Preserve the IAM principal unchanged. Reject missing, blank or non-string principals, malformed responses and completed failures through the host's actual error path. The suite injects SDK responses covering valid and empty grants, business failures, identity claims and HTTP 401/403/503. HTTP 200 with business code 403 and a confirmed denial must preserve the same reason, permission key and contacts. Missing or invalid `fieldAccess`, empty member arrays, unknown or non-string members in selected rows fail the snapshot even alongside a valid row. Clearly unrelated rows remain outside selected-row validation. Valid empty grants/maps remain valid. Also run the [host recovery tests](#refresh-tests) to verify the session binding and zero dependent requests after invalid IAM.
+The loader returns a validated `{principal,scope,permissions}` DTO on success. Preserve the IAM principal unchanged. Reject missing, blank or non-string principals, malformed responses and completed failures through the host's actual error path. The suite injects SDK responses covering valid and empty grants, business failures, identity claims and HTTP 401/403/503. HTTP 200 with business code 403 and a confirmed denial must preserve the same reason, permission key and contacts. Missing or invalid `fieldAccess`, empty member arrays, unknown or non-string members in selected rows fail the snapshot even alongside a valid row. Clearly unrelated rows remain outside selected-row validation. Valid empty grants/maps remain valid. Compare the own field keys and their exact state arrays for both plain and null-prototype dictionaries. Reject custom prototypes. Also run the [host recovery tests](#refresh-tests) to verify the session binding and zero dependent requests after invalid IAM.
 
 ## Host gate integration
 

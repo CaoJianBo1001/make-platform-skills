@@ -50,9 +50,12 @@ There is no npm `showForbidden`, `useAppAdministrators` or automatic 403 interce
 
 ```tsx
 // No authorized App entry: outside the business shell.
-<AppPermissionFeedback {...help} variant="page" scope="app" onRetry={refreshAccess} />
+feedbackProps?.denial ? <AppPermissionFeedback {...feedbackProps} variant="page" scope="app" /> : <AccessLoadingOrError />
 // Denied route or object-wide record read: replace the shell's business content slot.
-<AppPermissionFeedback {...help} variant="inline" scope="resource" onRetry={refreshAccess} />
+feedbackProps?.denial ? <AppPermissionFeedback {...feedbackProps} variant="inline" scope="resource" /> : <AccessLoadingOrError />
+```
+
+```tsx
 // Rejected save: inside the existing form, preserving permitted input.
 <AppPermissionFeedback {...help} variant="inline" scope="operation" onRetry={refreshAccess} />
 // Short operation feedback: existing persistent outlet owns queue and dismissal.
@@ -74,9 +77,17 @@ When explicitly migrating existing feedback, follow [error outlet migration](../
 
 ## Host contact adapter example
 
-The host owns `AppPermissionFeedback`. Use the established SDK client and a `contextKey` from the verified identity, tenant, App, environment and access generation. Never derive it by parsing browser tokens. Validate contact items at the host API boundary.
+Use the established SDK client. For [startup `forbidden`](../../make-app-auth/references/sdk-integration.md#startup-shape), scope help to the current attempt and forward its `onRetry` to recheck identity. Only after login use `refreshAccess` for access recovery and bind `contextKey` to the verified identity, tenant, App, environment and access generation. Never parse browser tokens. Validate contact items at the host API boundary.
 
-When recording a denial, the controller above the desktop/mobile branches creates `help = { denial: createPermissionHelp(auth, contextKey, payload) }` once. Reuse that event across layout changes, including frontend-only denials without a payload. Discard it when the event ends or the target, SDK client or context changes. Each new denial gets a fresh event. Never persist help or share a global result.
+The controller above both layouts always passes the current retry callback to the [router](../../make-app-permission/references/scoped-route-feedback.md#react-composition-example). Record help once per confirmed denial, including frontend-only denials without a payload. Use the existing access decision for `denied`. Within each denied branch, check the required `denial` before spreading the props. If it is missing, keep business content blocked with the host's `AccessLoadingOrError`.
+
+```js
+const feedbackProps = denied
+  ? { denial: createPermissionHelp(auth, contextKey, payload), onRetry }
+  : { onRetry };
+```
+
+A branch-local `useMemo` loses the event on remount. Keep the same denial through layout changes. Discard it when the event ends or the target, SDK client or context changes. Each new denial gets a fresh event. Never persist help or share a global result.
 
 ```tsx
 import { useEffect, useState } from 'react';
@@ -84,13 +95,17 @@ import { MakeAppPermissionNotice, type MakeAppAdministratorContact, type MakeApp
 
 type SDKAdministratorContact = Omit<MakeAppAdministratorContact, 'avatarUrl'> & { avatarUrl?: string | null };
 type AdministratorApi = { api: unknown; getAppAdministrators?: () => Promise<SDKAdministratorContact[]> };
-type DenialPayload = { data?: { appAdministrators?: MakeAppAdministratorContact[] } };
+type DenialPayload = { data?: { appAdministrators?: SDKAdministratorContact[] } };
 
 export function createPermissionHelp(auth: AdministratorApi, contextKey: string, payload?: DenialPayload) {
+  const normalize = (contacts: SDKAdministratorContact[]): MakeAppAdministratorContact[] =>
+    contacts.map(({ avatarUrl, ...contact }) => avatarUrl == null ? contact : { ...contact, avatarUrl });
+  const contacts = payload?.data?.appAdministrators;
+  const embedded = Array.isArray(contacts) ? normalize(contacts) : undefined;
   const query = auth.getAppAdministrators;
-  const lookup = typeof query === 'function' ? async () => query.call(auth) : undefined;
-  let request: Promise<SDKAdministratorContact[]> | undefined;
-  return { auth, contextKey, payload, load: lookup && (() => request ??= lookup()) } as const;
+  const lookup = typeof query === 'function' ? async () => normalize(await query.call(auth)) : undefined;
+  let request: Promise<MakeAppAdministratorContact[]> | undefined;
+  return { auth, contextKey, payload, embedded, load: lookup && (() => request ??= lookup()) } as const;
 }
 
 type Props = Omit<MakeAppPermissionNoticeProps, 'administrators' | 'administratorStatus'> & {
@@ -100,15 +115,14 @@ type Help = { denial: Props['denial'];
   contacts: MakeAppAdministratorContact[]; status: MakeAppAdministratorStatus; failure?: unknown };
 
 export function AppPermissionFeedback({ denial, ...view }: Props) {
-  const { auth, payload } = denial;
-  const embedded = payload?.data?.appAdministrators;
+  const { auth, embedded } = denial;
   const [help, setHelp] = useState<Help>();
   useEffect(() => {
     if (Array.isArray(embedded) || !denial.load) return;
     let active = true;
     setHelp({ denial, contacts: [], status: 'loading' });
     denial.load().then(
-      contacts => { if (active) setHelp({ denial, contacts: contacts.map(contact => ({ ...contact, avatarUrl: contact.avatarUrl ?? undefined })), status: 'ready' }); },
+      contacts => { if (active) setHelp({ denial, contacts, status: 'ready' }); },
       error => {
         if (active) setHelp({ denial, contacts: [], status: 'error', failure: error });
       },
@@ -116,8 +130,8 @@ export function AppPermissionFeedback({ denial, ...view }: Props) {
     return () => { active = false; };
   }, [denial, embedded]);
   const current = help?.denial === denial ? help : undefined;
-  return <MakeAppPermissionNotice {...view}
-    retryStatus={view.retryStatus === 'denied' ? 'idle' : view.retryStatus}
+  const notice: MakeAppPermissionNoticeProps = view.retryStatus === 'denied' ? { ...view, retryStatus: 'idle' } : view;
+  return <MakeAppPermissionNotice {...notice}
     administrators={Array.isArray(embedded) ? embedded : current?.contacts ?? []}
     administratorStatus={Array.isArray(embedded) || current?.status === 'error'
       ? 'ready' : current?.status ?? (typeof auth.getAppAdministrators === 'function' ? 'loading' : 'ready')}
@@ -146,13 +160,15 @@ compatibility, and a local component fix is not proof of a new npm release.
 - Apply that whole-content replacement to confirmed object-wide record read denial, including runtime revocation. Unmount the object's business title, toolbar/search, statistics, table/card/form structure, headers, rows and dialogs. Do not retain an empty table or disabled controls. Clear cached records/counts/selections, invalidate old requests and keep denial state above the unmounted page. The npm component must not query/remove arbitrary host DOM. Do not also show no-data artwork or a false zero count. This does not remove metadata-authorized navigation or revoke independent create-only routes.
 - For [field read refusals](../../make-app-permission/references/scoped-route-feedback.md#字段拒读), remove affected values and dependent controls immediately. The feedback variant alone cannot establish an object-wide refusal.
 - Create/save/delete rejected: `variant="inline" scope="operation"` remains in the affected form/operation area, or use `variant="toast" scope="operation"` for a short action rejection. Host preserves permitted draft values and blocks the denied mutation. Read/field revocation still removes unauthorized server data. Toast uses compact administrator names separated by `、`; inline/page use avatar/name chips. Do not inject a hand-built avatar row into the Toast.
-- Retry: host sets `checking`, refreshes permission and permission-trimmed Schema in one generation, then resolves the original target. Set `restored` only after that access generation is ready; load data only when authorized. The package never performs this work or replays a mutation. `denied` means explicit permission refusal; network/service failure uses `error`, not a guessed denial.
+- After identity validation, the host sets `checking`, runs the [applicable access checks](../../make-app-service/references/request-reuse.md#验收矩阵) in one generation, then resolves the original target. Ordinary pages reload permissions and permission-trimmed Schema. Fixed pages with a dedicated capability endpoint keep that flow. Set `restored` only after that generation is ready. Load data only when authorized. The package never performs this work or replays a mutation. Use `denied` for explicit permission refusal and `error` for network or service failure.
 - Known `permission_denied` uses scoped feedback once while retaining diagnostic Trace handling. Do not duplicate it as a generic network failure card. Preserve the independent error outlet for 401/unknown403/503, permission/Schema load failures and other request errors.
 
 ## Required host evidence
 
+Type-check the actual `init` and `login` refusal payloads with the installed SDK and UI types. For both embedded and queried contacts, omit a missing or null avatar, retain supplied URLs and preserve the original payload. Embedded lists including `[]` require zero lookups.
+
 Contact integration is required for new or explicitly upgraded feedback; only the query's runtime capability/result may degrade. Use the [administrator feedback audit gate](../../make-app-permission/references/testing-and-audit.md#administrator-feedback-gate) with the real production host adapter in the App's default test/CI/publish command. A bare `MakeAppPermissionNotice`, source keywords or a passing package verifier do not prove contact wiring.
 
-Switch desktop → phone → desktop during the same denial, both while help is pending and after success or failure. Expect one administrator lookup in total when supported and needed, otherwise zero. Layout changes add no identity, IAM, Schema or protected requests. Verify that a new event can query again and never displays contacts from the old event.
+In the mounted host, switch desktop → phone → desktop during one denial. Run separately while help is pending, after success and after failure. Count actual SDK calls and HTTP attempts. Concurrent deduplication alone can hide a remount bug. Expect one lookup in total when supported and needed, otherwise zero. Layout changes add no identity, IAM, Schema or protected requests. Verify that a new event can query again and never displays contacts from the old event.
 
 Assert mounted navigation/global identity header and the absence of every original business title/toolbar/header/card/form/dialog on resource denial; cover both table and non-table layouts, initial denial and post-load revocation. Also assert zero subsequent denied business requests, record/cache invalidation, ignored late responses without remount loops, preserved allowed input for operation-only refusal, no automatic mutation after recovery, meaningful retry failure, embedded/empty/missing contacts and context-race cancellation. Cover generic page/inline/Toast rendering with no SDK method, an undeployed endpoint and failed/timed-out contact lookup; no help failure may become a global auth/request error. Test the real package after installation and at desktop/mobile widths. A CSS import, SSR verifier or scope attribute alone is not a complete Make App permission acceptance.

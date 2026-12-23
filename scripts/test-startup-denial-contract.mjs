@@ -49,7 +49,8 @@ const identity = { userId: 'u1', tenantId: 't1' };
 async function start(init, login = () => assert.fail('no automatic login'), host = {}) {
   const events = [];
   const render = view => options => events.push({ view, options });
-  Object.assign(host, await renderStartup({ init, login }, render('app'), render('relogin'), render('forbidden'),
+  const forbidden = (payload, actions) => events.push({ view: 'forbidden', payload, options: actions });
+  Object.assign(host, await renderStartup({ init, login }, render('app'), render('relogin'), forbidden,
     render('loading'), render('error'), context => context === identity));
   return events;
 }
@@ -83,19 +84,34 @@ test('a rejected boot is recoverable, only an explicit retry starts another atte
   assert.deepEqual(events.map(event => event.view), ['error', 'app']);
 });
 
-test('manual login consumes a non-redirecting SDK result, including a subsequent denial', async () => {
-  let calls = 0;
-  const events = await start(async () => ({ status: 'unauthenticated', reason: 'state_expired' }),
-    async options => {
+for (const step of ['init', 'login']) {
+  test(`startup denial after ${step} retries the same identity check once before mounting`, async () => {
+    let calls = 0, granted = false;
+    const check = async options => {
       assert.deepEqual(options, { redirect: true });
       calls++;
-      return { status: 'forbidden', payload: 'blocked' };
-    });
-  assert.equal(calls, 0);
-  await events[0].options.onRelogin();
-  assert.equal(calls, 1);
-  assert.deepEqual(events[1], { view: 'forbidden', options: 'blocked' });
-});
+      return granted ? { status: 'authenticated', context: identity } : { status: 'forbidden', payload: 'blocked' };
+    };
+    const expired = () => ({ status: 'unauthenticated', reason: 'state_expired' });
+    const events = step === 'login' ? await start(expired, check) : await start(check);
+    if (step === 'login') {
+      assert.equal(calls, 0);
+      await events[0].options.onRelogin();
+    }
+    assert.equal(calls, 1);
+    assert.equal(events.at(-1).payload, 'blocked');
+    const { onRetry } = events.at(-1).options;
+    await Promise.all([onRetry(), onRetry()]);
+    await onRetry();
+    assert.equal(calls, 2);
+    assert.equal(events.at(-1).view, 'forbidden');
+    granted = true;
+    await events.at(-1).options.onRetry();
+    assert.equal(calls, 3);
+    const initial = step === 'login' ? ['relogin'] : [];
+    assert.deepEqual(events.map(event => event.view), [...initial, 'forbidden', 'forbidden', 'app']);
+  });
+}
 
 for (const action of ['onRetry', 'onRelogin']) {
   test(`${action} consumes a prompt only once, even after the attempt settles`, async () => {
@@ -217,7 +233,9 @@ test('SDK integration acceptance covers observed redirects and identity recheck 
   assert.match(requests, /0\.1\.5.*401.*403.*current-context/);
   assert.match(startup, /authorizationUrl.*redirecting/);
   assert.match(startup, /503.*network.*current-context.*0 → 1 → 2/u);
+  assert.match(startup, /reload.*0\.1\.5.*expiry/i);
   assert.match(requests, /迟到.*403.*复查.*(详情|列表).*未通过/);
+  assert.match(requests, /403 复查.*身份 A.*B.*另一菜单.*旧数据不可见/);
 });
 
 // Observe the locked release below auth.api. These delivery limits are specific to 0.1.5.
@@ -289,11 +307,12 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
   }
   for (const reason of ['state_expired', 'challenge_expired']) for (const failure of [503, 'offline']) {
     await t.test(`${reason} → manual login → ${failure} → one retry resumes login`, async () => {
-      const target = 'https://app.example.invalid/records?tab=open';
+      const page = 'https://app.example.invalid/records?tab=open';
+      const target = page + '#detail';
       const calls = [], views = [];
-      const auth = sdk.createMakeAppAuth({
+      const settings = {
         unifiedLogin: true, apiAuthRedirect: true,
-        locationLike: { href: target + '&make_auth_error=session_expired&make_auth_reason=' + reason },
+        locationLike: { href: page + '&make_auth_error=session_expired&make_auth_reason=' + reason + '#detail' },
         async fetchImpl(url) {
           const request = new URL(url, target);
           calls.push([request.pathname, request.searchParams.get('return_url')]);
@@ -301,9 +320,9 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
           if (failure === 'offline') throw new TypeError('offline');
           return Response.json({}, { status: failure });
         },
-      });
+      };
       const render = view => options => views.push({ view, options });
-      await renderStartup(auth, render('app'), render('relogin'), assert.fail, assert.fail, render('error'),
+      await renderStartup(sdk.createMakeAppAuth(settings), render('app'), render('relogin'), assert.fail, assert.fail, render('error'),
         context => context.userId === identity.userId && context.tenantId === identity.tenantId);
       const prompt = views[0].options;
       assert.equal(prompt.message, '登录已过期，请重新登录');
@@ -317,54 +336,123 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
       await views[1].options.onRetry();
       assert.deepEqual(calls, [check, check]);
       assert.deepEqual(views.map(event => event.view), ['relogin', 'error', 'app']);
+      // SDK 0.1.5 的已知限制。返回目标干净时，当前地址仍可能带有过期标记。
+      const reload = await sdk.createMakeAppAuth(settings).init({ redirect: true });
+      assert.equal(reload.status, 'unauthenticated');
+      assert.equal(reload.reason, reason);
+      assert.equal(calls.length, 2);
+      const clean = sdk.createMakeAppAuth({ ...settings, locationLike: { href: target } });
+      assert.equal((await clean.init({ redirect: true })).status, 'authenticated');
+      assert.deepEqual(calls, [check, check, check]);
     });
   }
   const route = await readFile(new URL('../skills/make-app-permission/references/scoped-route-feedback.md', import.meta.url), 'utf8');
   const bind = route.match(/function bindReadDenial\([\s\S]*?\n\}/u)?.[0];
   assert.ok(bind);
-  for (const check of [200, 503, 'offline']) {
-    await t.test(`late read 403 after opening detail, SDK 0.1.5 recheck ${check}`, async () => {
+  const guard = requests.match(/function checkReadDelivery\([\s\S]*?\n\}/u)?.[0];
+  assert.ok(guard, 'the adapter must distinguish original transport loss from a lost SDK response');
+  const makeRequestInit = new Function(ts.transpile(init, { target: ts.ScriptTarget.ES2022 }) + '\nreturn makeRequestInit')();
+  for (const [check, late, status = 403, secondOffline = false] of [
+    [200, true], [503, true], ['offline', true], [503, false], ['offline', false],
+    ['offline', false, 401], [200, false, 401], ['stale', false, 401],
+    ['offline', false, 401, true], ['offline', false, 403, true],
+    ['switched', false], ['stale', false], ['ordinary', false],
+  ]) {
+    await t.test(`SDK 0.1.5 overlapping reads: ${check}, original ${check === 'ordinary' ? 'offline' : status}, late=${late}, secondOffline=${secondOffline}`, async () => {
       const first = Promise.withResolvers(), checking = Promise.withResolvers(), context = Promise.withResolvers();
       const events = [];
       const owner = {
+        suspendRead: key => events.push('suspend ' + key),
+        blockFields(key, fields) {
+          events.push('restrict ' + key + '.' + fields.join(','));
+          owner.clearData();
+        },
         blockRead: key => events.push('block ' + key),
         clearData: () => { owner.detail = undefined; },
         notify: () => events.push('notify'),
       };
-      const onDenied = new Function('currentAccess', bind + '\nreturn bindReadDenial')(() => owner)(
-        'A', (_key, payload) => payload.permissionKey === 'data.record.read' ? { kind: 'object' } : undefined);
-      let reads = 0, checks = 0;
+      let active = owner;
+      const expire = () => { events.push('expired'); owner.clearData(); active = undefined; };
+      const protect = new Function('currentAccess', 'MakeAppUnauthorizedError', 'MakeAppForbiddenError', 'onSessionExpired',
+        guard + '\nreturn checkReadDelivery')(() => active, sdk.MakeAppUnauthorizedError, sdk.MakeAppForbiddenError, expire);
+      const onDenied = new Function('currentAccess', bind + '\nreturn bindReadDenial')(() => active)(
+        'A', (_key, payload) => {
+          if (payload.permissionKey === 'data.record.read') return { kind: 'object' };
+          if (payload.permissionKey === 'meta.field.read') return { kind: 'field', keys: payload.fieldKeys };
+        });
+      const statuses = new Map();
+      let reads = 0, checks = 0, attempts = 0;
       const auth = sdk.createMakeAppAuth({
         unifiedLogin: true, apiAuthRedirect: true, locationLike: { href: 'https://app.example.invalid/' },
-        fetchImpl(url) {
+        async fetchImpl(url, options) {
           if (url.includes('/auth/current-context')) {
             checks++;
             checking.resolve();
             return context.promise;
           }
-          return ++reads === 1 ? first.promise : Response.json({ code: 200, data: ['new'] });
+          if (++reads === 2 && secondOffline) throw new TypeError('second offline');
+          const response = reads === 1 ? await first.promise : Response.json({ code: 200, data: ['new'] });
+          statuses.set(new Headers(options.headers).get('X-Log-Id'), response.status);
+          return response;
         },
       });
-      const list = createList(auth, run => run({}), () => ({}), sdk.MakeAppUnauthorizedError,
-        sdk.MakeAppForbiddenError, assert.fail, assert.fail);
-      const old = list({ entityKey: 'A' }, onDenied).catch(error => error);
-      owner.detail = (await list({ entityKey: 'A' }, onDenied)).data[0];
-      assert.equal(owner.detail, 'new');
-      first.resolve(Response.json({ reason: 'permission_denied', permissionKey: 'data.record.read' }, { status: 403 }));
-      await Promise.race([checking.promise, old]);
+      const controller = new AbortController();
+      const trace = async run => {
+        const id = String(++attempts).padStart(32, '0');
+        try {
+          return await run({ 'X-Log-Id': id, traceparent: `00-${id}-0000000000000001-01` });
+        } catch (error) {
+          const originalStatus = statuses.get(id);
+          protect(owner, 'A', originalStatus, error);
+          throw Object.assign(new Error('read failed', { cause: error }), { status: originalStatus });
+        } finally {
+          statuses.delete(id);
+        }
+      };
+      const list = createList(auth, trace, makeRequestInit, sdk.MakeAppUnauthorizedError,
+        sdk.MakeAppForbiddenError, assert.fail, expire);
+      const old = list({ entityKey: 'A' }, onDenied, controller.signal).catch(error => error.cause);
+      const deny = async () => {
+        const scope = !late && (check === 503 || check === 'offline')
+          ? { permissionKey: 'meta.field.read', fieldKeys: ['title'] } : { permissionKey: 'data.record.read' };
+        first.resolve(Response.json(status === 401 ? {} : { reason: 'permission_denied', ...scope }, { status }));
+        await Promise.race([checking.promise, old]);
+      };
+      // 既测晚到的 403，也测先收到 403、复查还未结束时取消并重开。
+      if (!late && check !== 'ordinary') await deny();
+      controller.abort();
+      owner.detail = 'existing';
+      const next = list({ entityKey: 'A' }, onDenied);
+      if (secondOffline) await assert.rejects(next, error => error.cause?.message === 'second offline' && error.status === undefined);
+      else owner.detail = (await next).data[0];
+      if (late) await deny();
       assert.deepEqual(events, []);
-      if (check === 'offline') context.reject(new TypeError('offline'));
-      else context.resolve(Response.json(check === 200 ? identity : {}, { status: check }));
+      assert.equal(owner.detail, secondOffline ? 'existing' : 'new');
+      if (check === 'stale') active = {};
+      if (check === 'ordinary') first.reject(new TypeError('offline'));
+      else if (check === 'offline' || check === 'stale') context.reject(new TypeError('offline'));
+      else context.resolve(Response.json(check === 'switched' ? { ...identity, userId: 'other' } : identity,
+        { status: check === 503 ? 503 : 200 }));
       const error = await old;
-      assert.deepEqual([reads, checks], [2, 1]);
-      if (check === 'offline') {
-        // Known SDK delivery loss, never evidence of successful revocation.
+      assert.deepEqual([reads, checks], [2, check === 'ordinary' ? 0 : 1]);
+      if (check === 'ordinary' || check === 'stale') {
         assert.equal(error.message, 'offline');
         assert.deepEqual(events, []);
+        assert.equal(owner.detail, 'new');
+      } else if (status === 401) {
+        assert.deepEqual(events, ['expired']);
+        assert.equal(active, undefined);
+        assert.equal(owner.detail, undefined);
+      } else if (check === 'offline') {
+        assert.equal(error.message, 'offline');
+        assert.deepEqual(events, ['suspend A', 'notify']);
+        assert.equal(owner.detail, undefined);
       } else {
         assert.equal(error.status, 403);
-        assert.deepEqual(events, ['block A', 'notify']);
+        assert.deepEqual(events, [!late && check === 503 ? 'restrict A.title' : 'block A', 'notify']);
         assert.equal(owner.detail, undefined);
+        // 0.1.5 loses the new identity. A scoped refusal alone cannot validate other cached pages.
+        if (check === 'switched') assert.equal(error.context, undefined);
       }
     });
   }

@@ -71,7 +71,14 @@ for (const [name, body, expected, httpStatus] of cases) {
         : actual.permissions;
       assert.equal(actualRows.length, expected.permissions.length);
       for (let index = 0; index < expected.permissions.length; index++) {
-        for (const key of ['resource', 'permissionKey', 'effect', 'fieldAccess']) assert.deepEqual(actualRows[index][key], expected.permissions[index][key]);
+        const row = actualRows[index], expectedRow = expected.permissions[index];
+        for (const key of ['resource', 'permissionKey', 'effect']) assert.deepEqual(row[key], expectedRow[key]);
+        // A dictionary may deliberately omit Object.prototype. Keep all field states and other prototypes strict.
+        const fields = row.fieldAccess;
+        assert.ok(fields && typeof fields === 'object' && !Array.isArray(fields));
+        const proto = Object.getPrototypeOf(fields);
+        assert.ok(proto === null || proto === Object.prototype, 'fieldAccess must be a dictionary');
+        assert.deepEqual({ ...fields }, expectedRow.fieldAccess);
       }
     } else {
       await assert.rejects(load, error => {
