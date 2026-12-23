@@ -29,18 +29,22 @@ for (const filename of ['request-adapter.md', 'service-fronted-mode.md', 'servic
   assert.ok(blocks.length, 'missing Service-fronted request example: ' + filename);
   for (const code of blocks) {
     const calls = [];
-    const auth = { api: Object.fromEntries(['get', 'post'].map(method => [method, async requestPath => {
-      calls.push({ method: method.toUpperCase(), pathname: new URL('/api/make' + requestPath, 'https://sample.invalid').pathname });
+    const auth = { api: Object.fromEntries(['get', 'post'].map(method => [method, async (requestPath, init) => {
+      calls.push({ method: method.toUpperCase(), pathname: new URL('/api/make' + requestPath, 'https://sample.invalid').pathname, init });
       return {};
     }])) };
     const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
     const exported = await vm.runInNewContext('(async () => {' + compiled + '\nreturn exports;})()', {
       exports: {}, auth, createMakeAppAuth: () => auth,
       requestWithTrace: callback => callback(traceHeaders),
-      makeRequestInit: (headers, extraHeaders = {}) => ({ credentials: 'include', headers: { ...extraHeaders, ...headers } }),
+      makeRequestInit: (headers, extraHeaders = {}, signal) => ({ credentials: 'include', signal, headers: { ...extraHeaders, ...headers } }),
     }, { timeout: 1000 });
     if (exported.loadSchema) await exported.loadSchema();
-    if (exported.listRecords) await exported.listRecords('sample_entity', {});
+    if (exported.listRecords) {
+      const { signal } = new AbortController();
+      await exported.listRecords('sample_entity', signal);
+      assert.equal(calls.at(-1).init.signal, signal, filename + ' must forward the list cancellation signal');
+    }
     assert.ok(calls.length >= 2, 'must execute schema and record-list requests: ' + filename);
     for (const call of calls) {
       assert.ok(routes.some(route => route.method === call.method && matches(route.route, call.pathname)), filename + ' example does not reach a documented Service route: ' + call.method + ' ' + call.pathname);

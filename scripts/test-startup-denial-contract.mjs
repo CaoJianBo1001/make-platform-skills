@@ -216,6 +216,7 @@ test('SDK integration acceptance covers observed redirects and identity recheck 
   assert.match(requests, /fetchImpl.*current-context/);
   assert.match(requests, /0\.1\.5.*401.*403.*current-context/);
   assert.match(startup, /authorizationUrl.*redirecting/);
+  assert.match(startup, /503.*network.*current-context.*0 → 1 → 2/u);
   assert.match(requests, /迟到.*403.*复查.*(详情|列表).*未通过/);
 });
 
@@ -228,6 +229,96 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
   const pkg = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   assert.equal(pkg.version, '0.1.5');
   const sdk = await import(pathToFileURL(join(root, pkg.exports['.'].import)));
+  const ts = await import(pathToFileURL(join(sdkModules, 'typescript/lib/typescript.js')));
+  const examples = [...requests.matchAll(/```ts\n([\s\S]*?)\n```/gu)].map(match => match[1]);
+  const init = examples.find(code => code.includes('const makeRequestInit'));
+  const adapters = examples.filter(code => code.includes('function listRecords('));
+  assert.equal(adapters.length, 2);
+  await t.test('gateway and Service list examples type-check with exact optional request options', async t => {
+    const nodeGuide = await readFile(new URL('../skills/make-app-auth/references/service-fronted-node-example.md', import.meta.url), 'utf8');
+    const host = `import { createMakeAppAuth } from '@qfeius/make-app-auth';
+      declare function requestWithTrace<T>(send: (headers: { traceparent: string; 'X-Log-Id': string }) => T): T;`;
+    const dir = await mkdtemp(join(tmpdir(), 'make-auth-options-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const files = ['gateway.ts', 'service.ts', 'node.ts'].map(name => join(dir, name));
+    for (const [i, code] of adapters.entries()) {
+      await writeFile(files[i], `${host}\ndeclare const auth: ReturnType<typeof createMakeAppAuth>;\n${init}\n${code}`);
+    }
+    await writeFile(files[2], host + '\n' + nodeGuide.match(/```ts\n([\s\S]*?)\n```/u)[1]);
+    const program = ts.createProgram(files, { noEmit: true, strict: true, exactOptionalPropertyTypes: true,
+      target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, baseUrl: sdkModules, types: [] });
+    assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), []);
+  });
+  for (const example of [...adapters, requestBody]) {
+    await t.test('shared cancellation reaches SDK fetchImpl for ' + example.match(/listRecords\(.*?\)/u)[0], async () => {
+      const calls = [], controller = new AbortController();
+      const auth = sdk.createMakeAppAuth({
+        unifiedLogin: true, apiAuthRedirect: true, locationLike: { href: 'https://app.example.invalid/' },
+        fetchImpl(url, options) {
+          calls.push(options);
+          if (options.signal) return new Promise((_, reject) =>
+            options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
+          return Response.json({ code: 200 });
+        },
+      });
+      const code = ts.transpileModule(init + '\n' + example.replaceAll('export async', 'async'),
+        { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+      const list = new Function('auth', 'requestWithTrace', 'MakeAppUnauthorizedError', 'MakeAppForbiddenError',
+        'onSessionExpired', code + '\nreturn listRecords')(auth, run => run({ 'X-Log-Id': 'trace', traceparent: 'parent' }),
+        sdk.MakeAppUnauthorizedError, sdk.MakeAppForbiddenError, assert.fail);
+      const args = example.includes('entityKey: string') ? ['sample'] : [{ entityKey: 'sample' }];
+      if (example.includes('appKey: string')) args.push('example-app');
+      if (example.includes('onPermissionDenied')) args.push(assert.fail);
+      await list(...args);
+      const pending = list(...args, controller.signal);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(calls.length, 2);
+      assert.equal(Object.hasOwn(calls[0], 'signal'), false);
+      assert.equal(calls[1].signal, controller.signal);
+      assert.equal(calls[1].credentials, 'include');
+      const headers = new Headers(calls[1].headers);
+      assert.equal(headers.get('X-Log-Id'), 'trace');
+      if (example.includes('appKey: string')) {
+        assert.equal(headers.get('X-Make-Source'), 'app');
+        assert.equal(headers.get('X-Make-App-Key'), 'example-app');
+      }
+      controller.abort();
+      await assert.rejects(pending, { name: 'AbortError' });
+      assert.equal(calls.length, 2);
+    });
+  }
+  for (const reason of ['state_expired', 'challenge_expired']) for (const failure of [503, 'offline']) {
+    await t.test(`${reason} → manual login → ${failure} → one retry resumes login`, async () => {
+      const target = 'https://app.example.invalid/records?tab=open';
+      const calls = [], views = [];
+      const auth = sdk.createMakeAppAuth({
+        unifiedLogin: true, apiAuthRedirect: true,
+        locationLike: { href: target + '&make_auth_error=session_expired&make_auth_reason=' + reason },
+        async fetchImpl(url) {
+          const request = new URL(url, target);
+          calls.push([request.pathname, request.searchParams.get('return_url')]);
+          if (calls.length > 1) return Response.json(identity);
+          if (failure === 'offline') throw new TypeError('offline');
+          return Response.json({}, { status: failure });
+        },
+      });
+      const render = view => options => views.push({ view, options });
+      await renderStartup(auth, render('app'), render('relogin'), assert.fail, assert.fail, render('error'),
+        context => context.userId === identity.userId && context.tenantId === identity.tenantId);
+      const prompt = views[0].options;
+      assert.equal(prompt.message, '登录已过期，请重新登录');
+      assert.equal(calls.length, 0);
+      await prompt.onRelogin();
+      assert.deepEqual(views.map(event => event.view), ['relogin', 'error']);
+      const check = ['/api/make/auth/current-context', target];
+      assert.deepEqual(calls, [check]);
+      await prompt.onRelogin();
+      assert.equal(calls.length, 1);
+      await views[1].options.onRetry();
+      assert.deepEqual(calls, [check, check]);
+      assert.deepEqual(views.map(event => event.view), ['relogin', 'error', 'app']);
+    });
+  }
   const route = await readFile(new URL('../skills/make-app-permission/references/scoped-route-feedback.md', import.meta.url), 'utf8');
   const bind = route.match(/function bindReadDenial\([\s\S]*?\n\}/u)?.[0];
   assert.ok(bind);
@@ -240,7 +331,8 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
         clearData: () => { owner.detail = undefined; },
         notify: () => events.push('notify'),
       };
-      const onDenied = new Function('currentAccess', bind + '\nreturn bindReadDenial("A")')(() => owner);
+      const onDenied = new Function('currentAccess', bind + '\nreturn bindReadDenial')(() => owner)(
+        'A', (_key, payload) => payload.permissionKey === 'data.record.read' ? { kind: 'object' } : undefined);
       let reads = 0, checks = 0;
       const auth = sdk.createMakeAppAuth({
         unifiedLogin: true, apiAuthRedirect: true, locationLike: { href: 'https://app.example.invalid/' },

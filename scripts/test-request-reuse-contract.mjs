@@ -152,12 +152,12 @@ test('恢复先阻断并失效，不能让 IAM 等待期间继续使用旧 Schem
     /blockPreviousAccessAndStartRecovery\(\)\s+invalidateSchemaCache\(\)\s+nextAccess = await refreshPermissions\(\)/);
 });
 
-test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前中止旧会话', async () => {
+test('首次和恢复均校验主体，字段收窄后不得自动放宽原查询', async t => {
   const flow = guide('permission', 'ui-permission-runtime').split('## Refresh generation')[1]
     .match(/```text\n([^`]*refreshPermissions\(\)[^`]*)```/)[1];
-  async function recover(session, principal, stopAt) {
+  async function recover(session, principal, stopAt, identity = { continuityVerified: true }, queryAllowed = true) {
     const calls = [];
-    const attempt = { session };
+    const attempt = { session, identity };
     const access = { principal, scope: 'make://tenant/meta/app/Example', permissions: [] };
     const run = runInNewContext('(async () => { let attempt, nextAccess, nextSchema;\n' + flow + '})()', {
       blockPreviousAccessAndStartRecovery() { calls.push('block'); return attempt; },
@@ -168,6 +168,7 @@ test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前
         if (calls.at(-1) === stopAt) throw Error('stale');
       },
       assertKnownScope(owner, dto) { assert.equal(dto, access); },
+      blockMissingIdentityProof() { calls.push('blocked'); },
       invalidateSessionAndRequireReentry() { calls.push('reenter'); },
       refreshSchema() {
         calls.push('schema');
@@ -177,6 +178,7 @@ test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前
       assertTrustedBinding() { calls.push('bind'); },
       advanceAccessGeneration(dto) { calls.push(dto.principal); },
       closeOrRecomputeOpenSurfaces() {},
+      originalQueryAllowed() { return queryAllowed; },
       refreshDataOnlyIfReadAllowed() { calls.push('check-read'); },
     });
     if (stopAt) await assert.rejects(run, stopAt === 'failure' ? /failure/ : /stale/);
@@ -184,6 +186,27 @@ test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前
     return calls;
   }
   const start = ['block', 'invalidate', 'iam'];
+  const bound = {};
+  const mapped = { expectedPrincipal: 'A' };
+  assert.deepEqual(await recover(bound, 'B', null, mapped), [...start, 'reenter']);
+  assert.equal(bound.iamPrincipal, undefined, '不能先用错配的 IAM 建立绑定');
+  await t.test('标准登录身份本身不能证明 IAM 绑定，缺依据阻断，已知换人才重新认证', async () => {
+    const bare = JSON.parse(guide('auth', 'service-fronted-mode').split('## Current-context consumption')[1]
+      .match(/```json\n([^`]+)```/)[1]);
+    for (const missing of [bare, null, {}, { continuityVerified: 'true' },
+      ...[null, '', ' ', 1].map(expectedPrincipal => ({ expectedPrincipal, continuityVerified: true }))]) {
+      assert.deepEqual(await recover(bound, 'A', null, missing), [...start, 'blocked']);
+      assert.equal(bound.iamPrincipal, undefined);
+    }
+    assert.deepEqual(await recover({ iamPrincipal: 'B' }, 'A', null, bare), [...start, 'reenter']);
+  });
+  assert.deepEqual(await recover(bound, 'A', null, mapped), [...start, 'schema', 'bind', 'A', 'check-read']);
+  await t.test('只有同步明确允许原查询才能继续核验读权', async () => {
+    for (const denied of [false, 'false', Promise.resolve(false), 1, null]) {
+      assert.deepEqual(await recover(bound, 'A', null, mapped, denied), [...start, 'schema', 'bind', 'A']);
+    }
+  });
+  assert.deepEqual(await recover(bound, 'A', null, { expectedPrincipal: 'B' }), [...start, 'reenter']);
   const session = {};
   assert.deepEqual(await recover(session, 'A', 'failure'), [...start, 'schema']);
   assert.deepEqual(await recover(session, 'B'), [...start, 'reenter']);
@@ -194,6 +217,39 @@ test('同租户同应用下恢复时才发现主体变化，必须在 Schema 前
   assert.deepEqual(await recover(next, 'B', 'schema'), [...start, 'schema']);
   assert.deepEqual(await recover(next, 'B'), accepted);
   assert.deepEqual(await recover(next, 'A'), [...start, 'reenter']);
+});
+
+test('普通业务读取发现换人时先清会话，不发布或缓存错配结果，旧代次响应不误清新会话', () => {
+  const code = guide('permission', 'service-principal-permission')
+    .match(/function acceptReadPrincipal\([\s\S]*?\n\}/)?.[0];
+  assert.ok(code, '缺少已有业务复核结果的主体检查示例');
+  const issued = { iamPrincipal: 'opaque:A' };
+  let current = issued;
+  const events = [];
+  const accept = runInNewContext(code + '\nacceptReadPrincipal', {
+    currentAccess: () => current,
+    blockMissingIdentityProof() { current = undefined; events.push('blocked'); },
+    invalidateSessionAndRequireReentry() { current = undefined; events.push('reenter'); },
+  });
+  for (const [other, expected] of [
+    ['opaque:B', 'reenter'], ['opaque:A ', 'reenter'],
+    ['', 'blocked'], [' ', 'blocked'], [null, 'blocked'], [undefined, 'blocked'], [1, 'blocked'],
+  ]) {
+    current = issued;
+    events.length = 0;
+    if (accept(issued, other)) events.push('cache', 'display');
+    assert.deepEqual(events, [expected]);
+    assert.equal(current, undefined);
+  }
+  current = { iamPrincipal: 'opaque:A' };
+  events.length = 0;
+  assert.equal(accept(issued, 'opaque:B'), false);
+  assert.equal(accept(issued, 'opaque:A'), false);
+  assert.deepEqual(events, []);
+  assert.equal(accept(current, 'opaque:A'), true);
+  current = {};
+  assert.equal(accept(current, 'opaque:A'), false);
+  assert.deepEqual(events, ['blocked'], '原会话缺绑定，无法认定换人');
 });
 
 test('筛选、排序、分组共用 Preset 读取、失效与失败处理规则', () => {
@@ -297,6 +353,76 @@ test('先授权和处理失效，再命中。业务时效与文档内的权限�
   assert.match(layout, /关闭只读详情[^。]*仍有效/);
   assert.doesNotMatch(read('makeui/SKILL.md'), /refresh permission reload/);
   assert.match(guideText, /Preset[^。]*降级[^。]*拒绝/);
+});
+
+function listSubscription() {
+  const source = guide('service', 'request-reuse').match(/<!-- pending-list -->\s*```js\n([\s\S]*?)```/)?.[1];
+  assert.ok(source, '缺少列表在途复用与取消示例');
+  return runInNewContext(source + '\nsubscribeList', { AbortController });
+}
+
+const settleList = () => new Promise(resolve => setImmediate(resolve));
+
+test('同轮等价列表只发一次，区分数据版本，单独退出与正常完成互不干扰', async () => {
+  const subscribe = listSubscription();
+  const pending = new Map(), requests = [], results = [];
+  const read = signal => {
+    const reply = Promise.withResolvers();
+    requests.push({ signal, ...reply });
+    return reply.promise;
+  };
+  const listen = key => subscribe(pending, key, read, () => true, result => results.push(result));
+  listen('abandoned')(); // 同轮卸载，不发无消费者的请求
+  const leave = listen('A:v1');
+  const done = listen('A:v1');
+  listen('A:v2');
+  leave();
+  leave();
+  await settleList();
+  assert.equal(requests.length, 2);
+  requests[0].resolve('v1');
+  requests[1].reject(Error('unavailable'));
+  await settleList();
+  done();
+  assert.deepEqual(results.map(r => r.error?.message ?? r.value).sort(), ['unavailable', 'v1']);
+  assert.ok(requests.every(r => !r.signal.aborted));
+  assert.equal(pending.size, 0);
+});
+
+test('切走即取消无消费者工作，旧成功和清理不影响回访，已确认的同代拒读仍优先', async () => {
+  const subscribe = listSubscription();
+  assert.match(guide('service', 'request-reuse'), /request-adapter\.md#tests.*复查.*网络.*不可用/);
+  const binding = guide('permission', 'scoped-route-feedback').match(/```js\n(function bindReadDenial[\s\S]*?)```/)[1];
+  for (const outcome of ['success', '503', 'denied']) {
+    const pending = new Map(), shown = [];
+    const owner = { blockRead() { owner.blocked = true; }, clearData() { shown.length = 0; }, notify() {} };
+    const bind = runInNewContext(binding + '\nbindReadDenial', { currentAccess: () => owner });
+    const onDenied = bind('A', () => ({ kind: 'object' }));
+    const old = Promise.withResolvers(), next = Promise.withResolvers();
+    const refusal = { payload: { reason: 'permission_denied', permissionKey: 'data.record.read' } };
+    let first;
+    const listen = read => subscribe(pending, 'A', read, () => !owner.blocked, r => shown.push(r.value));
+    const leave = listen(signal => {
+      first = signal;
+      return old.promise.catch(error => {
+        if (error === refusal) onDenied(error);
+        throw error;
+      });
+    });
+    await settleList();
+    leave();
+    assert.ok(first.aborted);
+    assert.equal(pending.size, 0);
+    listen(() => next.promise);
+    if (outcome === 'success') old.resolve('old');
+    else old.reject(outcome === 'denied' ? refusal : { status: 503 });
+    await settleList();
+    assert.equal(pending.size, 1);
+    next.resolve('new');
+    await settleList();
+    assert.deepEqual(shown, outcome === 'denied' ? [] : ['new']);
+    assert.equal(pending.size, 0);
+  }
 });
 
 test('切对象必须清理表格实例状态，返回有效结果可复用，手机不执行分组查询', () => {

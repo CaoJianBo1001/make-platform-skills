@@ -106,7 +106,9 @@ await startApp();
 
 `validContext` is the host's existing identity check. Validate the authenticated subject and tenant for the current session, and reject a conflicting App binding. Follow the [current-context contract](service-fronted-mode.md#current-context-consumption) without adding a request. Mounting the authenticated root starts the permission gate. It grants no business access by itself.
 
-An `authorizationUrl` alone does not prove `redirecting`. After settlement, an unauthenticated session needs a user action even without an expiry reason. Only the current prompt may start another attempt. Failed checks show a safe retry without mounting protected views.
+An `authorizationUrl` alone does not prove `redirecting`. After settlement, an unauthenticated session needs a user action even without an expiry reason. Only the current prompt may start another attempt. Keep protected views unmounted on failure.
+
+Bind the failure button to the current attempt’s `onRetry`. Retry an initial failure with `auth.init`, a manual relogin failure with `auth.login`. Routing both through a generic restart can make `init` consume the same expiry callback again. Leave callback parameters and redirects to the SDK.
 
 Keep the attempt counter in the existing App session owner, outside page renders. Call `invalidateStartup()` synchronously on teardown, session expiry or identity/tenant/App change, alongside the host's existing access invalidation. Start a fresh gate for the new context. This guards host callbacks only. The SDK still owns redirects.
 
@@ -152,7 +154,7 @@ For published/vibe Apps, auth integration is not complete until the agent or pla
 - Double-click retry and relogin. Each prompt starts at most one check. After switching sessions or unmounting, deliver the old success, refusal and network failure last. None may update the new view or start IAM, Schema or business reads.
 - Business-request 401 from schema/list/create/update/delete enters the shared expired-session handler.
 - Make backend calls are routed through the shared adapter; no raw `window.fetch('/api/make/...')` outside the fixed Agent v1 byte bridge, and no scattered unhandled `auth.api` calls in UI components.
-- Unified-login state/challenge expiration renders a relogin prompt instead of automatically redirecting again.
+- In the host's default tests, open each expired callback (`state_expired`, `challenge_expired`) with the installed SDK. Click “重新登录”, fail it with HTTP 503 and, in a separate run, a network error. Click “重试” once with a valid identity response. Assert cumulative `current-context` requests of 0 → 1 → 2, the original return target without expiry parameters, and one authenticated mount with the existing permission checks. No second expiry prompt. As a control, retry a failed initial check through `init`.
 - Authenticated unified-login state exposes a visible logout action wired to `auth.logout()`, preferably in the top-header current-user menu defined by `makeui`.
 - After a failed logout, allow an explicit retry from the still-current session. Verify one redirect on success, no automatic retry and zero requests from expired callbacks. Never restore invalidated access to enable retry.
 - Logout does not consume or rewrite `orgSsoLogoutUrl` in App code; the SDK calls make-gateway logout and follows gateway `redirectUri`, which should be an App return URL rather than an account-center or Org logout URL.

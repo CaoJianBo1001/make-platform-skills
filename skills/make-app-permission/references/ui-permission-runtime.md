@@ -113,7 +113,7 @@ sourceRows = recordState.items
 tableRows = canReadRecords ? sourceRows : []
 ```
 
-Render the navigation item and resolve the object route only when `canViewEntity` is true and the entity exists in permission-aware Schema. In the dynamic route, return the host resource-forbidden result when it is false. For a record-reading destination, also gate the entire business content with `canReadRecords` and any current target's classified read denial before mounting the business page. Authorized tables derive their columns from `visibleFields`, not by rewriting field grants through `canReadRecords`.
+Render the navigation item and resolve the object route only when `canViewEntity` is true and the entity exists in permission-aware Schema. In the dynamic route, return the host resource-forbidden result when it is false. Before mounting the record page, check `canReadRecords` and any confirmed object-wide read denial. Apply [field restrictions](scoped-route-feedback.md#字段拒读) to the affected fields and queries. Authorized tables derive their columns from `visibleFields`, not by rewriting field grants through `canReadRecords`.
 
 When metadata is authorized but record read is denied, keep the authorized navigation and global identity header, not the object's business UI. Replace the full content subtree (business title, toolbar/search, statistics, table headers, rows, forms and dialogs) with `inline/resource` feedback. Do not execute `onDataLoad` or preserve an empty table around it. Keep denial state outside the replaced subtree so unmounting the page cannot reset the error and restart its requests. On refresh/revocation clear the actual `sourceRows` store and counts/selections, invalidate old requests, and reject late results. `tableRows` above is a stale-row safety bound, not a requirement to mount the table. A record read grant never expands field visibility; a field read grant never authorizes a record request.
 
@@ -189,25 +189,29 @@ invalidateSchemaCache()
 nextAccess = await refreshPermissions()
 assertCurrent(attempt)
 assertKnownScope(attempt, nextAccess)
-attempt.session.iamPrincipal ??= nextAccess.principal
-if (nextAccess.principal !== attempt.session.iamPrincipal) {
-  return invalidateSessionAndRequireReentry()
-}
+const { session, identity } = attempt
+if (session.iamPrincipal != null && session.iamPrincipal !== nextAccess.principal) return invalidateSessionAndRequireReentry()
+if (Object.hasOwn(identity ?? {}, 'expectedPrincipal')) {
+  const expected = identity.expectedPrincipal
+  if (typeof expected !== 'string' || !expected.trim()) return blockMissingIdentityProof()
+  if (expected !== nextAccess.principal) return invalidateSessionAndRequireReentry()
+} else if (identity?.continuityVerified !== true) return blockMissingIdentityProof()
+session.iamPrincipal ??= nextAccess.principal
 nextSchema = await refreshSchema()
 assertCurrent(attempt)
 assertTrustedBinding(attempt, nextAccess, nextSchema)
 advanceAccessGeneration(nextAccess, nextSchema)
 closeOrRecomputeOpenSurfaces()
-refreshDataOnlyIfReadAllowed()
+if (originalQueryAllowed() === true) refreshDataOnlyIfReadAllowed()
 ```
 
-`assertKnownScope` 按[可信上下文](service-principal-permission.md#核对授权范围)校验租户及已知应用。权限加载器须保留经校验的原始 `principal`。在宿主当前认证会话 `attempt.session` 上记录首次有效 IAM 的主体标识，不发布候选授权。即使 Schema 失败，重试也保留这项绑定。新认证会话独立建立绑定。
+`assertKnownScope` 按[可信上下文](service-principal-permission.md#核对授权范围)校验租户及已知应用。首次进入也执行[跨请求主体一致性](service-principal-permission.md#跨请求主体一致性)检查。`attempt.identity` 为宿主独立核实的本次身份依据，不能从候选 IAM 填入。经校验的原始 `principal` 首次绑定到当前认证会话 `attempt.session`，不发布候选授权。即使 Schema 失败，重试也保留这项绑定。新认证会话独立建立绑定。
 
 同租户同应用也可能切换主体。标识变化时立即废弃旧会话的身份展示、授权和在途结果，停止本轮，交回[现有认证入口](../../make-app-auth/references/sdk-integration.md#startup-shape)。不能用新 IAM 替换旧身份或反复自动登录。完成新身份和同代次授权校验后再展示。标识相同仍须校验权限和 Schema。
 
 使用等价的查询缓存或 Provider 时，缓存按主体、租户、App 和访问代次隔离。`attempt` 另绑定本次恢复序号。旧权限、Schema、记录、候选和表单请求的成功、失败与清理都不能影响新代次。
 
-从恢复开始阻断受保护读写和提交。`nextAccess` 只作候选，两次 `assertCurrent` 和可信范围核对均通过才原子发布新权限和新 Schema。任一步失败都不恢复旧授权。重算已打开的表单与操作，写入前移除已撤销的字段和动作。浏览器重载或成功恢复后要能看到新授权的创建与读取字段。按[刷新测试](testing-and-audit.md#refresh-tests)验收。
+从恢复开始阻断受保护读写和提交。`nextAccess` 只作候选，两次 `assertCurrent` 和可信范围核对均通过才原子发布新权限和新 Schema。任一步失败都不恢复旧授权。重算已打开的表单与操作，写入前移除已撤销的字段和动作。浏览器重载或成功恢复后要能看到新授权的创建与读取字段。`originalQueryAllowed` 按新授权同步核对原搜索、筛选等条件。只有明确返回布尔值 `true` 才继续检查读权，条件被清除或无法确认时等待用户确认新查询。按[刷新测试](testing-and-audit.md#refresh-tests)验收。
 
 ## Readiness blockers
 

@@ -24,9 +24,47 @@
 
 权限仍有效不保证数据新鲜。其他用户、其他标签页、后台任务都能改变数据。断线漏通知、版本不明或时间窗口变化时先失效。库存、任务、记录锁和实时统计保留原有权威读取频率。沿用已有容量与回收规则，不统一指定 TTL、持久化结果或缓存整个 HTTP 层。
 
-- **取消与迟到**。单个等待者离开只取消自身，最后一个离开且无人需要时按[取消合同](service-api-contracts.md#request-cancellation)中止下游并结清等待者。先处理[同一授权代次内已确认的对象拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。业务结果回写与清理均核对访问代次、数据版本和当前订阅。旧请求不得覆盖新值或清除新请求。失败、取消和部分结果不得标为成功。刷新失败不延长时效，只有原业务允许且仍有权时可标明陈旧后保留展示，不可用于提交或实时判断。
+- **结果时效**。失败、取消和部分结果不得标为成功。刷新失败不延长时效，只有原业务允许且仍有权时可标明陈旧后保留展示，不可用于提交或实时判断。
 - **写入与失效**。成功后阻断写前在途结果，按依赖失效详情、跨页列表、候选、关联、分组、总数和统计，含成员资格、排序和分母变化。权威回包能完整更新的直接更新，其余只重读当前需要的结果，隐藏项延后。部分成功按实际结果处理。写入结果未知时保留草稿和核实流程，受影响数据暂停复用，不自动重发。
 - **独立校验**。保留[单条和批量预检](../../make-app-actions/references/action-permission-model.md)、[审批绑定](../../make-app-approval/references/entity-bindings.md)与 START／TASK／实例权限。绑定可按授权范围批量查询。节点 formMetadata、候选、附件会话、原记录重读、提交前和写后确认沿用各自合同。创建、保存、删除、审批、上传及助手流式会话不做通用去重或自动重放。
+
+### 列表在途复用与取消
+
+优先用宿主已有的查询协调器。以下是同轮只读列表的订阅示例。`pending` 限当前访问代次，`key` 包含上表完整查询及数据版本。只合并等价的业务读取，不合并独立 IAM 复核。完成后能否命中仍需单独证明时效。
+
+- `load` 沿用共享请求层，发出前确认仍可读，透传共享信号。在判断订阅前按原会话和授权代次处理[主体变化](../../make-app-permission/references/service-principal-permission.md#跨请求主体一致性)与[已确认的拒读](../../make-app-permission/references/scoped-route-feedback.md#迟到的对象拒读)。按[认证错误合同](../../make-app-auth/references/request-adapter.md#tests)处理复查网络异常，保持受影响数据不可用，不能推断为撤权或当作普通取消丢弃。
+- `current` 复核当前订阅、授权和数据版本，`publish` 按原合同处理成功、取消或错误。
+- 切页、刷新或授权失效时立即释放原订阅。最后一个消费者离开时先移除在途项，再按[取消合同](service-api-contracts.md#request-cancellation)中止下游并结清等待者。旧请求不得覆盖新值或清除新请求。
+
+<!-- pending-list -->
+```js
+function subscribeList(pending, key, load, current, publish) {
+  if (!current()) return () => {};
+  let work = pending.get(key);
+  if (!work) {
+    work = { controller: new AbortController(), users: 0 };
+    pending.set(key, work);
+    work.result = Promise.resolve().then(() => {
+      const { signal } = work.controller;
+      signal.throwIfAborted();
+      return load(signal);
+    }).then(value => ({ value }), error => ({ error })).finally(() => {
+      if (pending.get(key) === work) pending.delete(key);
+    });
+  }
+  let active = true;
+  work.users++;
+  work.result.then(result => { if (active && current()) publish(result); });
+  return () => {
+    if (!active) return;
+    active = false;
+    if (--work.users === 0 && pending.get(key) === work) {
+      pending.delete(key);
+      work.controller.abort();
+    }
+  };
+}
+```
 
 ## 共享 Entity Preset
 
@@ -86,6 +124,7 @@ Service 逐请求按原合同验权，不信任客户端授权。分别计本地
 
 涉及下列场景时，用真实路由和控制器补测，分别记录浏览器与下游请求。
 
+- 挂起 A 列表。同轮两个消费者只发一次，退出一个不影响另一个，发起前全部退出则为 0 次。切到 B 后若 A 无人使用，核实取消到达下游。回 A 时仍有有效订阅且满足同轮复用条件，新增 0 次。已取消且无可用结果则新读一次。按切换步骤分别计数，不能漏记取消的请求。模拟旧请求不响应取消，晚到的成功、普通失败和清理不干扰新读取，同代已确认拒读仍须立即生效。
 - 手机直达新建、详情或编辑，确无消费者的隐藏列表请求为 0。迟到结果不能回填。返回列表时按当前授权和时效按需读取，桌面可见列表保留正常读取。
 - 审批发起失败且已保存记录时，重试按原合同向 Workflow 核实。普通详情只在仍有权且确有需要时读取，已确认拒读的目标后续读取为 0。核实期间发生撤权也要拦截。不得重建记录、自动重发审批或用普通权限替代节点授权。
 - 按[拒读范围](../../make-app-permission/references/scoped-route-feedback.md#识别拒读范围)排除被拒记录。无法证明总数、分母或聚合结果仍准确时先停用，按当前权限和原统计口径重新核实，不能用当前页长度或简单减一推算。

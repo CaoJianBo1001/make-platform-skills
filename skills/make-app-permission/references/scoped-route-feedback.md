@@ -20,23 +20,38 @@ Read this when generating or changing App/object/fixed-page guards. This owns la
 - 只有授权合同明确拒绝单条记录时才限定到该记录。按当前访问代次、对象和记录标识隔离，立即清除详情、列表副本、预览、选择和相关缓存，在途响应及批量操作按最新范围再过滤。不得复用能泄露旧值的总数和统计。
 - 无法确认拒绝粒度时，先阻断受影响的业务内容，按已验证的合同恢复。不要仅凭请求路径包含记录 ID 就缩小拒绝范围，也不能据此推断全应用无权。
 
+### 字段拒读
+
+普通业务读取中，`scope: 'resource'` 只指定反馈位置。仅当接口合同和原请求能确认对象与具体被撤字段时，才按字段收窄。单凭 `meta.field.read`、空值或响应缺列不能定位被撤字段。已确认拒读但范围不明时，暂停受影响读取并清除不再可信的数据，提供[显式复核](ui-permission-runtime.md#refresh-generation)，不写入对象拒读标记。
+
+立即停用被撤字段的展示、搜索和筛选，清除旧值及依赖它的查询结果、详情副本、计数和缓存，阻止在途结果回填。只保留可独立证明仍获授权且有效的内容。不能自动删除条件、扩大查询或重放请求。复核恢复后若原条件已不可用，须由用户确认新查询。对象已拒读时，字段分支不得解除阻断。
+
 ### 迟到的对象拒读
 
-请求发出时将 `recordAccess.onDenied` 绑定到原对象和授权代次。仅在共享请求层确认对象级拒读后调用，在页面卸载和查询序号判断之前处理。旧业务数据不得回填，但同代次的明确拒读仍须生效。
+请求发出时将 `recordAccess.onDenied` 绑定到原对象和授权代次。共享请求层确认权限拒绝后，在页面卸载和查询序号判断之前按范围处理。旧业务数据不得回填，但同代次的明确拒读仍须生效。
+
+下例处理普通列表的对象与字段拒读。宿主的 `classify` 绑定发出时的原始查询，按已核实的接口合同返回对象拒读或字段拒读及有效字段键，无法确认时返回空。不能用回调到达时的搜索条件推断范围。示例中的 `kind` 和 `keys` 属于宿主内部结果。单条记录和写操作仍按各自的拒绝范围处理。
 
 ```js
-function bindReadDenial(entityKey) {
+function bindReadDenial(entityKey, classify) {
   const owner = currentAccess();
-  return () => {
+  return ({ payload }) => {
     if (!owner || currentAccess() !== owner) return;
-    owner.blockRead(entityKey);
-    owner.clearData(entityKey);
+    const scope = classify(entityKey, payload);
+    const keys = scope?.kind === 'field' && scope.keys;
+    if (Array.isArray(keys) && keys.length && keys.every(key => typeof key === 'string' && key.trim())) {
+      owner.blockFields(entityKey, keys);
+    } else {
+      if (scope?.kind === 'object') owner.blockRead(entityKey);
+      else owner.suspendRead(entityKey);
+      owner.clearData(entityKey);
+    }
     owner.notify();
   };
 }
 ```
 
-示例复用宿主的权限状态。每个会话及授权代次使用独立且稳定的 `owner`，切菜单和普通刷新不更换它，失效时立即解除绑定。按对象同步阻断读取、清理缓存和选择、通知当前视图，防止在途成功再次显示旧值。使用响应式状态时可一次原子更新。
+示例复用宿主的权限状态。每个会话及授权代次使用独立且稳定的 `owner`，切菜单和普通刷新不更换它，失效时立即解除绑定。`blockFields` 同步完成上述字段收窄和清理。`suspendRead` 停止读取直至复核成功，下例用 `suspended` 表示该状态，复用已有手动复核入口。先完成阻断与清理再通知视图。
 
 ## React composition example
 
@@ -70,7 +85,7 @@ function ObjectRouteGuard({ route, recordAccess, feedbackProps, navigate }) {
       <button type="button" onClick={navigate}>返回可访问页面</button>
     </ResourceFeedback>;
   }
-  if (route.kind === "unavailable" || route.kind === "not-found") {
+  if (route.kind === "unavailable" || route.kind === "not-found" || (current && recordAccess.kind === "suspended")) {
     return <PageUnavailable onRetry={feedbackProps.onRetry} />;
   }
   if (!current || recordAccess.kind !== "allowed") return <AccessLoadingOrError />;
@@ -91,11 +106,12 @@ Use the host's existing browser/component test stack with isolated permission/Sc
 1. At least one authorized entry, direct URL to a denied object/fixed page: authorized navigation/global identity header remain visible, feedback fills the business content region, business title/search/toolbar/statistics/table headers/forms/dialogs are absent, denied business requests are zero, denied metadata is absent. Test a non-table/card layout too.
 2. Navigation and return actions reach an authorized page; they do not retry the denied destination. Missing administrator contacts keep generic feedback without losing navigation.
 3. Grant then refresh: permission -> Schema -> authorized data request, resolving the original URL. A failed refresh never loads protected data.
-4. Post-load read revocation or a classified read 403: unmount the entire affected business content, remove cached records/counts/selections, and reject late responses without remount/fetch loops; retain authorized navigation/global identity header and access to another allowed destination. The rejecting request itself is not a forbidden subsequent request. Full-page App denial is permitted only when no authorized entry remains.
+4. Post-load object read revocation or an object-wide read 403: unmount the entire affected business content, remove cached records/counts/selections, and reject late responses without remount/fetch loops; retain authorized navigation/global identity header and access to another allowed destination. The rejecting request itself is not a forbidden subsequent request. Full-page App denial is permitted only when no authorized entry remains.
    - 在真实组件中挂起 A 的首读，切到 B 再回 A，第二次读取成功后才交付首读的明确拒绝。分别测 HTTP 403 和 HTTP 200 内的业务 403。A 的行、总数、详情和选择立即消失，后续受保护请求为零。停在 B 时只清 A，切回 A 仍拒读。切换会话或完成新一代授权后，旧拒绝不得影响新内容。
    - 对照静置、整页重载和下一次真实业务请求。静置无信号不增加授权请求。重载后已拒读的对象不得恢复旧数据。保留旧页面授权发起下一次读取时，核对 Service 拒绝后下游数据请求为零，或由权威数据接口直接拒绝。按 [SDK 复查验收](../../make-app-auth/references/request-adapter.md#tests)核对网络响应和应用收到拒绝之间的差异。
 5. No authorized object or fixed page: App-scope feedback, no shell/business route or protected request.
 6. Record-read-only denial retains authorized navigation, not business headers; unknown 403, 401 and service failures are not permission denial. Operation-only refusal keeps the business page and allowed draft, and recovery never replays the mutation.
 7. For Apps with the shared assistant, run the [Agent navigation and 403 scenarios](../../make-ai-assistant/references/testing-and-pitfalls.md#对象权限与全局对话) with the host router and the package entry.
+8. 先显示两列并按其中一列搜索。只撤该字段，保留记录读权。以粒度不明及整对象拒读作对照。检查被撤值、依赖结果和迟到回包均不可见，自动修改条件及重发次数为零。字段复核失败仍阻断，成功后可按新授权查看其余字段，不需重新授予对象读权。
 
 Missing these runtime assertions is a delivery blocker even if a static audit passes. Existing Apps do not inherit this behavior automatically; the generation guidance affects Apps using this Skill version, and older Apps require regeneration or a scoped migration.

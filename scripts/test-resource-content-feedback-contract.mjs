@@ -26,6 +26,10 @@ test('resource denial guidance no longer requires keeping the denied business ta
 
 test('resource composition checks runtime read denial above arbitrary business content', async () => {
   const scoped = await read('make-app-permission/references/scoped-route-feedback.md');
+  const ui = await read('makeui/references/permission-feedback.md');
+  assert.match(ui, /scoped-route-feedback\.md#字段拒读/);
+  assert.doesNotMatch(ui, /or classified read 403: use that same whole-content replacement|Denied route\/read: replaces/);
+  assert.doesNotMatch(await read('make-app-permission/references/ui-permission-runtime.md'), /any current target's classified read denial/);
   const example = scoped.match(/```jsx\n([\s\S]*?)\n```/u)?.[1];
   assert.ok(example, 'a host composition example is discoverable');
   assert.match(example, /recordAccess\.kind === "forbidden"/u);
@@ -37,10 +41,15 @@ test('resource composition checks runtime read denial above arbitrary business c
   assert.match(scoped, /feedbackProps\.denial.*createPermissionHelp\(auth, contextKey, payload\)/u);
 });
 
-test('a late object refusal clears newer rows for its owner and notifies the mounted view', async () => {
+async function readDenialExample() {
   const guide = await read('make-app-permission/references/scoped-route-feedback.md');
   const example = guide.match(/function bindReadDenial\([\s\S]*?\n\}/u)?.[0];
   assert.ok(example, 'expected the host read-denial example');
+  return example;
+}
+
+test('a late object refusal clears newer rows for its owner and notifies the mounted view', async () => {
+  const example = await readDenialExample();
   for (const target of ['A', 'B', 'new access']) {
     const rows = new Map([['A', 1], ['B', 10]]);
     const blocked = new Set();
@@ -53,15 +62,47 @@ test('a late object refusal clears newer rows for its owner and notifies the mou
     };
     const bind = runInNewContext(example + '\nbindReadDenial', { currentAccess: () => owner });
     const first = Promise.withResolvers();
-    const done = first.promise.catch(bind('A'));
+    const done = first.promise.catch(bind('A', () => ({ kind: 'object' })));
     if (target === 'new access') owner = { ...owner };
     rows.set('A', 12); // A second read completes before the first one is refused.
-    first.reject({ reason: 'permission_denied' });
+    first.reject({ scope: 'resource', payload: { reason: 'permission_denied', permissionKey: 'data.record.read' } });
     await done;
     assert.deepEqual(updates, target === 'new access' ? [] : [target === 'A' ? 'denied' : 10]);
     assert.equal(blocked.has('A'), target !== 'new access');
     assert.equal(rows.has('A'), target === 'new access');
     assert.equal(rows.get('B'), 10);
+  }
+});
+
+test('confirmed field loss is scoped, ambiguous evidence suspends reads without asserting an object ban', async () => {
+  const example = await readDenialExample();
+  const payload = { reason: 'permission_denied', permissionKey: 'meta.field.read' };
+  for (const [decision, expected] of [
+    [{ kind: 'field', keys: ['name'] }, ['restrict A.name', 'notify']],
+    [{ kind: 'field', keys: [] }, ['suspend A', 'clear A', 'notify']],
+    [{ kind: 'field', keys: ['name', ' '] }, ['suspend A', 'clear A', 'notify']],
+    [undefined, ['suspend A', 'clear A', 'notify']],
+  ]) {
+    const events = [];
+    let owner = {
+      blockRead: () => assert.fail('no object-wide refusal'),
+      blockFields: (key, fields) => events.push('restrict ' + key + '.' + fields.join(',')),
+      suspendRead: key => events.push('suspend ' + key),
+      clearData: key => events.push('clear ' + key),
+      notify: () => events.push('notify'),
+    };
+    const bind = runInNewContext(example + '\nbindReadDenial', { currentAccess: () => owner });
+    const onDenied = bind('A', (key, body) => {
+      assert.equal(key, 'A');
+      assert.equal(body, payload);
+      return decision;
+    });
+    const event = { scope: 'resource', payload };
+    onDenied(event);
+    assert.deepEqual(events, expected);
+    owner = { ...owner };
+    onDenied(event);
+    assert.deepEqual(events, expected, 'a new access generation must be unaffected');
   }
 });
 
@@ -104,17 +145,22 @@ test('the App shell mounts the assistant outside the object guard', {
   const code = ts.transpileModule(jsx, { fileName: 'router.tsx',
     compilerOptions: { jsx: ts.JsxEmit.React, target: ts.ScriptTarget.ES2022 } }).outputText;
   const guard = runInNewContext(code + '\nObjectRouteGuard', {
-    React: { createElement: type => type }, ObjectPage: 'page', AccessLoadingOrError: 'blocked',
+    React: { createElement: (type, props) => type === 'missing' ? props.onRetry : type },
+    ObjectPage: 'page', AccessLoadingOrError: 'blocked',
     ResourceFeedback: 'denied', AppPermissionFeedback: 'notice', PageUnavailable: 'missing',
   });
+  const onRetry = () => assert.fail('复核必须由用户触发');
   const page = (kind, key, decision = 'allowed', generation = 2) => guard({
-    feedbackProps: {}, route: { kind, entity: { key }, generation },
+    feedbackProps: { onRetry }, route: { kind, entity: { key }, generation },
     recordAccess: { kind: decision, entityKey: 'A', generation: 2 }
   });
   assert.equal(page('allowed', 'A'), 'page');
   assert.equal(page('forbidden', 'A'), 'denied');
   assert.equal(page('allowed', 'A', 'forbidden'), 'denied');
-  assert.equal(page('unavailable', 'A'), 'missing');
+  assert.equal(page('unavailable', 'A'), onRetry);
+  assert.equal(page('allowed', 'A', 'suspended'), onRetry);
+  assert.equal(page('allowed', 'A', 'suspended', 3), 'blocked');
+  assert.equal(page('allowed', 'B', 'suspended'), 'blocked');
   for (const kind of ['pending', 'error', undefined]) assert.equal(page(kind, 'A'), 'blocked');
   assert.equal(page('allowed', 'B'), 'blocked');
   assert.equal(page('allowed', undefined), 'blocked');

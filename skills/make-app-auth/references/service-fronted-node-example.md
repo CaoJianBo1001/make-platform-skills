@@ -32,10 +32,11 @@ export const loadSchema = () => requestWithTrace((traceHeaders) =>
     headers: traceHeaders,
   }));
 
-export const listRecords = (entityKey: string) =>
+export const listRecords = (entityKey: string, signal?: AbortSignal) =>
   requestWithTrace((traceHeaders) =>
     auth.api.get(`/app/entities/${encodeURIComponent(entityKey)}/records`, {
       credentials: 'include',
+      ...(signal ? { signal } : {}),
       headers: traceHeaders,
     }));
 ```

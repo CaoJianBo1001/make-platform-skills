@@ -2,7 +2,7 @@
 name: make-app-permission
 description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.16
+  version: 0.4.17
 ---
 
 # make-app-permission
@@ -23,7 +23,7 @@ This skill owns Make App consumption of configured permission results: navigatio
 
 ## Quick start
 
-新建 Make App 或复用其他项目骨架时，先按[新项目首次验收](references/testing-and-audit.md#新项目首次验收)跑通一个真实入口，再复用到其他页面。
+新建 Make App 或复用其他项目骨架时，先按[新项目首次验收](references/testing-and-audit.md#新项目首次验收)跑通一个真实入口，再复用到其他页面。首次授权和普通业务读取均核对[跨请求主体一致性](references/service-principal-permission.md#跨请求主体一致性)。按[字段拒读](references/scoped-route-feedback.md#字段拒读)区分字段收窄与整对象拒读。
 
 1. Inspect `apps/docs/api.md`, Service/UI schema adapters and types, principal-permission code, providers, router, object pages, create/edit forms, submit builders, refresh flow, and tests.
 2. Read `references/permission-boundaries.md` before selecting scope, permissionKey, schema collection, or field access state.

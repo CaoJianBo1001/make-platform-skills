@@ -102,6 +102,31 @@ function matchesAppScope(scope, tenantId, appKey) {
 
 可信租户和应用已知时，错配立即阻断，不能继续请求 Schema 或业务数据。不能用响应自身或任一授权行构造期望值。按[身份合同](../../make-app-auth/references/service-fronted-mode.md#current-context-consumption)，缺少可选 `appId` 不代表登录失败。若 UI 只能从同一会话由 Service 校验的普通 Schema 确认应用，先核对租户、规范的 App 范围和完整 IAM 数据，仅保留未生效的候选。取得 Schema 后核对应用再一并生效。缺少可信依据或结果冲突时不授权，不额外发起身份请求。
 
+### 跨请求主体一致性
+
+同租户、同应用、同权限行仍可能换人。按平台已确认的合同选用下列一种依据。[启动示例](ui-permission-runtime.md#refresh-generation)中的名称仅表示宿主内部判断，不能新增为 SDK 字段、请求头或 IAM 参数。
+
+- 平台明确提供身份与 IAM 主体的对应关系时，按该合同独立取得 `expectedPrincipal`，与 IAM 原值精确比较。应有的映射缺失、无效或冲突时停止，不得转用其他分支。
+- 没有这种映射时，仅在已核实登录、IAM 和实际业务请求绑定同一会话，且换人必使原绑定失效时，才满足 `continuityVerified`。不能写死为真，也不能以同源 Cookie、相同 scope 或未收到通知作证。
+
+仅有标准 `current-context` 身份字段不足以证明绑定。缺少必要依据时，`blockMissingIdentityProof` 立即阻断受保护读写，清除不可信的授权、数据和在途工作，通过已有错误入口说明缺失的合同。不得要求重新登录、轮询或切菜单补查。已确认主体冲突时优先按换人处理。
+
+普通读取必须关联到页面原先绑定的登录会话。即使本次 Service 身份与 IAM 均为 B，也不能将结果交给仍绑定 A 的页面。Service 按已有可信上下文独立复核，发现错配即停止后续 Data 调用，不能用客户端传值验权。若只有 Service 能发现变化，须验证现有失效信号在发布结果前使 UI 旧绑定失效。保留 IAM 代理原样透传。
+
+已有业务合同能向 UI 提供可信 IAM 主体时，在写缓存和展示前执行下例。`owner` 是发起请求时的授权代次，`iamPrincipal` 来自本次已生效的绑定。必需的证据缺失也要停止。普通列表没有主体字段时按已验证的会话合同处理，不假定有该字段，不从记录创建者推断。
+
+```js
+function acceptReadPrincipal(owner, principal) {
+  if (!owner || owner !== currentAccess()) return false;
+  if ([owner.iamPrincipal, principal].some(id => typeof id !== 'string' || !id.trim())) blockMissingIdentityProof();
+  else if (principal !== owner.iamPrincipal) invalidateSessionAndRequireReentry();
+  else return true;
+  return false;
+}
+```
+
+同代次发现主体冲突时，在查询序号和页面订阅判断之前清除旧身份、权限、Schema、业务缓存和在途工作，交回认证入口。匹配仅说明主体一致，仍按原权限和时效条件消费结果。
+
 ## Response and field access
 
 本节定义经真实接口、权限服务及下游消费源码核实的 IAM 响应合同；字段默认态及多条结果的消费规则见 [本地权限合同](permission-boundaries.md#platform-authority-and-response-formats)。The wire success is a `{code: 200, data: ...}` envelope, not the bare identity returned by auth `current-context`. The following response uses the array shape observed through a real App Service IAM adapter (identifiers replaced):

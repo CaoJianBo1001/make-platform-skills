@@ -61,8 +61,9 @@ The SDK defaults Make backend requests to `credentials: 'include'`. Generated ad
 ```ts
 type TraceHeaders = { traceparent: string; 'X-Log-Id': string };
 
-const makeRequestInit = (traceHeaders: TraceHeaders, extraHeaders = {}) => ({
+const makeRequestInit = (traceHeaders: TraceHeaders, extraHeaders = {}, signal?: AbortSignal) => ({
   credentials: 'include' as const,
+  ...(signal ? { signal } : {}),
   headers: { ...extraHeaders, ...traceHeaders }
 });
 ```
@@ -70,9 +71,9 @@ const makeRequestInit = (traceHeaders: TraceHeaders, extraHeaders = {}) => ({
 Direct gateway mode example:
 
 ```ts
-export async function listRecords(payload: unknown) {
+export async function listRecords(payload: unknown, signal?: AbortSignal) {
   return requestWithTrace((traceHeaders: TraceHeaders) =>
-    auth.api.post('/data/v1/record', payload, makeRequestInit(traceHeaders)));
+    auth.api.post('/data/v1/record', payload, makeRequestInit(traceHeaders, {}, signal)));
 }
 ```
 
@@ -86,11 +87,13 @@ export async function loadSchema() {
     auth.api.get('/app/schema', makeRequestInit(traceHeaders)));
 }
 
-export async function listRecords(entityKey: string) {
+export async function listRecords(entityKey: string, signal?: AbortSignal) {
   return requestWithTrace((traceHeaders: TraceHeaders) =>
-    auth.api.get(`/app/entities/${encodeURIComponent(entityKey)}/records`, makeRequestInit(traceHeaders)));
+    auth.api.get(`/app/entities/${encodeURIComponent(entityKey)}/records`, makeRequestInit(traceHeaders, {}, signal)));
 }
 ```
+
+For [shared list reads](../../make-app-service/references/request-reuse.md#列表在途复用与取消), pass the shared signal when present and omit the property otherwise. Type-check both paths against the installed SDK with `strict` and `exactOptionalPropertyTypes`. Verify cancellation at `fetchImpl` when the last consumer leaves. Preserve any confirmed refusal delivered after cancellation.
 
 Apply the same adapter path to schema/meta, list, get, create, update, delete, file, lookup, user, and department APIs. Do not fix one endpoint while leaving another endpoint on raw fetch or a different helper.
 
@@ -127,12 +130,12 @@ async function handleMakeRequestError(error, { scope, onPermissionDenied, onSess
   throw error;
 }
 
-export async function listRecords(payload, onPermissionDenied) {
+export async function listRecords(payload, onPermissionDenied, signal) {
   return requestWithTrace(async (traceHeaders) => {
     let result;
     try {
       result = await auth.api.post('/data/v1/record', payload,
-        makeRequestInit(traceHeaders, { 'X-Make-Target': 'MakeService.ListResources' }));
+        makeRequestInit(traceHeaders, { 'X-Make-Target': 'MakeService.ListResources' }, signal));
     } catch (error) {
       await handleMakeRequestError(error, { scope: 'resource', onPermissionDenied, onSessionExpired });
       throw error;
@@ -149,6 +152,8 @@ export async function listRecords(payload, onPermissionDenied) {
 ```
 
 Use the host's single error path. `makeBusinessError` preserves the original payload and trace for internal classification and exposes only safe text. If an existing adapter already validates the envelope, classify there once before unwrapping. `onSessionExpired` invalidates current access immediately and hands off to the shared [session recovery](logout-and-401.md) UI. Do not assume the SDK navigated or replay the request. Bind both callbacks to the originating session and request target so a late failure cannot affect a newer session.
+
+For ordinary reads, `scope: 'resource'` alone cannot establish an object-wide denial. Preserve the payload and original query for [field and object refusal handling](../../make-app-permission/references/scoped-route-feedback.md#字段拒读). Never remove a denied filter and resubmit.
 
 Do not call `auth.logout({ redirect: false })` as the default 401 path when `apiAuthRedirect` is enabled. Use logout-before-login only for a diagnosed stale or corrupted App session, not as the normal request adapter behavior.
 

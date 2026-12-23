@@ -2,7 +2,7 @@
 name: make-app-auth
 description: Use when generating, modifying, reviewing, or debugging Make App unified login and authenticated /api/make requests with @qfeius/make-app-auth. Covers unified login, OAuth/ngrok mode, 401/403 handling, logout, current-user/account-drawer auth wiring, current-context identity, Feishu-container logout visibility, cookies, sessions, redirect callbacks, and Make App auth troubleshooting. Preserve authenticated context for the default /api/make/app/principal/permission flow. Does not cover UI layout, account menu placement, page structure, build output, Service API contracts, permission logic, DSL modeling, or canvas-table internals; use makeui for account surfaces and make-app-permission for single-app permission enforcement.
 metadata:
-  version: 0.1.33
+  version: 0.1.34
 ---
 
 # make-app-auth
@@ -81,7 +81,7 @@ Local preview exception: a Service-fronted App may provide a Service-only local 
 - Preserve display identity from authenticated current-context responses, including `name`, `avatar`, and `tenantName`, while keeping it untrusted for server authorization. The mobile account drawer consumes this normalized identity through `makeui`; do not discard `tenantName` merely because desktop UI does not render it.
 - 生成的认证 App 壳层必须在当前用户菜单或宿主既有账户区域提供调用 `auth.logout()` 的退出操作。视觉表面归 `makeui`，本 Skill 负责认证 handler 与退出行为。标准例外是检测到的飞书容器：移动账户表面隐藏退出入口，但不得删除或替换认证 handler。不得通过清理 cookie、重写 Org URL，或在无关页面操作中隐藏退出实现该行为。
 - Keep Feishu-container detection in one pure, tested host helper. Prefer an established host/runtime signal; otherwise check `window.lark`, `window.feishu`, or `window.LarkJSBridge`, then use a case-insensitive `Lark|Feishu` user-agent match only as fallback. Do not infer the container from `tenantName`, deployment environment, screen width, or the mobile package. Pass the resulting boolean to the `makeui` account surface.
-- Generated Apps must handle recoverable unified-login expiry: when SDK init returns `reason: "state_expired"` or `reason: "challenge_expired"`, show a relogin prompt and call `auth.login({ redirect: true })` from user action.
+- For `unauthenticated` with `state_expired` or `challenge_expired`, show the expiry prompt and call `auth.login({ redirect: true })` on user action. Wire the retry button to the failed step (`init` or `login`) and [test the actual clicks](references/sdk-integration.md#tests-to-add-when-touching-auth).
 
 ## Pre-flight Workflow
 
