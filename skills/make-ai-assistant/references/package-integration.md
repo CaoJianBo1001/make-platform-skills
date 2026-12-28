@@ -2,7 +2,11 @@
 
 ## 安装与证据
 
-新项目启用助手时，使用项目包管理器在 UI workspace 精确锁定正式 `@qfei-design/make-ai-assistant@0.4.10`。Service 使用 `assertAgentRequest` 时，在 Service 的 dependencies 同样精确锁定此版本。核对 manifest、lockfile、实际解析结果与发布制品，记录 registry 和 integrity。使用包的公开校验器和正式制品完成验收。
+新项目启用助手时，使用项目包管理器在 UI workspace 精确锁定正式 `@qfei-design/make-ai-assistant@0.4.10`（待含 `/server` 的 `0.4.11+` 正式发布后统一升级至该正式版本）。Service 消费 SDK（`/server` 官方代理或旧版 `/agent` 校验器）时，必须与 UI 保持同一精确版本：
+- **外部依赖模式（如 `tsc`）**：在 Service `dependencies` 中声明同一精确版本；
+- **完整打包模式（如 `esbuild --bundle`）**：允许在 Service `devDependencies` 中声明同一精确版本，但构建命令不得将 `@qfei-design/make-ai-assistant` 设为 external，且打包产物 `dist/server.js` 中不得残留对该包的外部导入。
+
+核对 manifest、lockfile、实际解析结果与发布制品，记录 registry 和 integrity。
 
 存量项目继续按各消费 workspace 的锁文件接入和审计。UI 与 Service 的实际 SDK 版本不一致时先报告差异。用户要求升级时，核对目标 registry 制品与公开合同，并同步更新所有 SDK 消费 workspace 的依赖、锁文件、宿主 API 文档和版本断言。复验实际调用和部署环境。
 
@@ -11,6 +15,7 @@
 | 公开入口 | App 接入使用 |
 | --- | --- |
 | `/agent` | `createAgentClient`、`AgentClient`、`AgentAuthenticatedTransport`、`AgentHttpRequest`、`assertAgentRequest`、`assertAgentResponse`、`AgentApiError`、`AGENT_UPLOAD_LIMIT` |
+| `/server` | Node 服务端专用代理入口（`>=0.4.11`）：`createMakeAgentProxyMiddleware`、`handleMakeAgentProxyRequest`、`APP_PROXY_CONTRACT`、`isAllowedAppProxyOperation`；兼容 Express 4/5，无 React/DOM 依赖 |
 | `/react` | `MakeAppAssistantEntry`、`MakeAppAssistantEntryProps`；低层面板仅在明确需要时使用 |
 | `/make-app` | `createMakeAppAssistantTransport`：已经确认 ID 的低层同步绑定；标准入口无需宿主调用 |
 | 根类型 | `MakeAssistantHostContext`、主题及通用公开类型 |
@@ -41,7 +46,7 @@ const client = createAgentClient({
 
 ## 0.4.10 接入验收
 
-相对 0.4.6，0.4.10 沿用公开入口、Node/React 范围、25 项 App 代理组合及原件 multipart 协议，随包公开合同更新为 [Agent Public API v1](make-app-protocol.md)。使用公开 UI 夹具验收日期触发器、日期时间取消与确认、键盘秒编辑、范围边界和草稿隔离。任务恢复和消息引用按 [流与附件](make-app-stream-and-attachments.md) 验证。宿主继续使用包内控件与认证字节桥。
+相对 0.4.6，0.4.10 沿用公开入口、Node/React 范围及原件 multipart 协议，随包公开合同按 [Agent Public API v1](make-app-protocol.md) 接入。使用公开 UI 夹具验收日期触发器、日期时间取消与确认、键盘秒编辑、范围边界和草稿隔离。任务恢复和消息引用按 [流与附件](make-app-stream-and-attachments.md) 验证。宿主继续使用包内控件与认证字节桥。
 
 ## 既有版本行为
 

@@ -3,37 +3,52 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const read = (name) => fs.readFileSync(path.join(root, name), 'utf8');
-const ops = JSON.parse(
-  read('skills/make-ai-assistant/references/service-operations.json')
+
+// 解耦不变量：Skill 不再内嵌原始 OpenAPI 快照，也不再维护手工复制的 25/36 项操作清单；
+// 权威 App 代理操作投影与运行时实现归 @qfei-design/make-ai-assistant/server 统一拥有。
+assert.equal(
+  fs.existsSync(path.join(root, 'skills/make-ai-assistant/scripts/fixtures/agent-v1')),
+  false,
+  'make-ai-assistant Skill must not bundle raw OpenAPI snapshots under scripts/fixtures/agent-v1/',
 );
-// 预期集合独立于待测路由清单，来自固定的公共数据面资源合同。
-const post = {
-  '/agent': ['GetResource', 'ListResources'],
-  '/agent/input-capabilities': ['GetResource'],
-  '/session': ['CreateResource', 'GetResource', 'ListResources'],
-  '/session/preference': ['UpdateResource'],
-  '/session/message': ['CreateResource', 'GetResource', 'ListResources'],
-  '/session/message/queue': ['ListResources'],
-  '/session/message/cancel': ['CreateResource'],
-  '/session/message/resume': ['CreateResource'],
-  '/session/message/feedback': ['UpdateResource'],
-  '/session/task': ['GetResource', 'ListResources'],
-  '/session/task/stop': ['CreateResource'],
-  '/session/task/steer': ['ListResources'],
-  '/session/run': ['GetResource', 'ListResources'],
-  '/session/run/answer': ['CreateResource'],
-  '/session/request': ['GetResource'],
-  '/content': ['CreateResource'],
-};
-const fixtureSource = JSON.parse(
-  read('skills/make-ai-assistant/scripts/fixtures/agent-v1/source.json'),
+assert.equal(
+  fs.existsSync(path.join(root, 'skills/make-ai-assistant/references/service-operations.json')),
+  false,
+  'make-ai-assistant Skill must not duplicate SDK operation lists in references/service-operations.json',
 );
-assert.equal(ops.sourceCommit, fixtureSource.sourceCommit);
-assert.deepEqual(ops.post, post);
-assert.deepEqual(ops.get, ['/session/stream', '/content']);
-assert.equal(Object.values(ops.post).flat().length + ops.get.length, 25);
+assert.equal(
+  fs.existsSync(path.join(root, 'skills/make-ai-assistant/scripts/prepare-gateway-fixture.mjs')),
+  false,
+  'prepare-gateway-fixture.mjs should be removed once raw OpenAPI snapshots are decoupled from the Skill',
+);
+
+const protocolGuide = read('skills/make-ai-assistant/references/make-app-protocol.md');
+assert.match(
+  protocolGuide,
+  /@qfei-design\/make-ai-assistant\/server/,
+  'make-app-protocol.md must guide hosts to the official /server proxy entrypoint',
+);
+assert.match(
+  protocolGuide,
+  /createMakeAgentProxyMiddleware/,
+  'make-app-protocol.md must reference createMakeAgentProxyMiddleware',
+);
+
+const serviceSkill = read('skills/make-app-service/SKILL.md');
+assert.doesNotMatch(
+  serviceSkill,
+  /service-operations\.json|23 data-plane|25 App route|36 App route|8 control-plane/u,
+  'make-app-service Skill must not hard-code Agent operation counts or duplicated operation manifests',
+);
+assert.match(
+  serviceSkill,
+  /@qfei-design\/make-ai-assistant\/server/,
+  'make-app-service Skill must route Agent proxy setup to @qfei-design/make-ai-assistant/server',
+);
+
 for (const file of [
   'skills/make-ai-assistant/SKILL.md',
   ...[
@@ -52,14 +67,24 @@ for (const file of [
   assert.doesNotMatch(
     read(file),
     /\/api\/make\/app\/ai\/v1|\/make\/app\/ai\/v1|18-operation|18 项操作|agentType\s*===?\s*["'`]app_internal/u,
-    file
+    file,
   );
+
 const serviceContract = read('skills/make-app-service/references/service-api-contracts.md');
 const aiResponseGuide = serviceContract.split('**AI safe-error exception:**')[1]?.split('\n## ')[0];
 assert.ok(aiResponseGuide, 'Service must define the Agent response ownership exception');
-assert.doesNotMatch(aiResponseGuide, /bare JSON|empty 204|\{\s*code\s*,\s*message\b/, 'Service must not prescribe the superseded private Agent wire format');
-const responseOwner = [...aiResponseGuide.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)]
-  .find(([, target]) => target.includes('make-ai-assistant/references/make-app-protocol.md'));
+assert.doesNotMatch(
+  aiResponseGuide,
+  /bare JSON|empty 204|\{\s*code\s*,\s*message\b/,
+  'Service must not prescribe the superseded private Agent wire format',
+);
+const responseOwner = [...aiResponseGuide.matchAll(/\[[^\]]+\]\(([^)]+)\)/g)].find(
+  ([, target]) => target.includes('make-ai-assistant/references/make-app-protocol.md'),
+);
 assert.ok(responseOwner, 'Service must link its AI response exception to the bundled Agent protocol owner');
-assert.ok(fs.existsSync(path.resolve(root, 'skills/make-app-service/references', responseOwner[1].split('#')[0])));
-console.log('make-ai-assistant Agent Public API v1 contract passed');
+assert.ok(
+  fs.existsSync(
+    path.resolve(root, 'skills/make-app-service/references', responseOwner[1].split('#')[0]),
+  ),
+);
+console.log('make-ai-assistant decoupled Agent Public API v1 contract passed');
