@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { hasDirectCiNodeCommand } from '../../../scripts/lib/ci-node-test-command.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const suite = path.join(scriptDir, 'current-context-conformance-suite.mjs');
@@ -15,9 +14,6 @@ assert.ok(appContextCode, 'contract fixtures must reuse the authoritative shared
 const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'make-current-context-contract-'));
 
 try {
-  const workflow = fs.readFileSync(path.resolve(scriptDir, '../../../.github/workflows/skill-metadata-lint.yml'), 'utf8');
-  assert.ok(hasDirectCiNodeCommand(workflow, 'skills/make-app-auth/scripts/test-current-context-conformance-suite.mjs'),
-    'the executable auth contract regression must remain a continuous CI gate');
   const correct = runHost('correct');
   assert.equal(correct.status, 0, correct.output);
   assert.match(correct.output, /24\/24 passed/);

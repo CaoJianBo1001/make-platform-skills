@@ -4,6 +4,7 @@
 
 ## 2026-12-28
 
+- `make-app-permission` 0.4.20 扩展行清零静态证明支持已证明 Context Hook `canUse` 委托与 JSX 条件渲染作用域（同时防守内层参数遮蔽），并在 `principal-filter-signals.mjs` 中补齐只读 Repository 类方法网关透传与 `current-context` / 配置 `MAKE_APP_KEY` 范围的端到端静态核验；`make-app-auth` 0.1.36 将仓根 CI 门禁断言迁至 `scripts/test-auth-app-context.mjs`，确保 `test-current-context-conformance-suite.mjs` 在独立安装目录零外部依赖可运行；`make-app-service` 同步修复指向 `make-ai-assistant/references/make-app-protocol.md#响应与错误边界` 的跨 Skill 锚点；`scripts/test-makecli-schema-delivery.py` 改为通过 profile `meta-server-url` 配置本地回环端点，兼容 `makecli >= 0.5.28` 凭据隔离策略。
 - `make-ai-assistant` 0.5.0 与 `make-app-service` 0.2.43 完成与 Agent 协议细节解耦：移除随 Skill 分发的原始 OpenAPI 快照（`scripts/fixtures/agent-v1/`）及重复维护的 `references/service-operations.json`，Service 代理统一收归官方 `@qfei-design/make-ai-assistant/server`（`createMakeAgentProxyMiddleware`），同时修复审计脚本对 `esbuild --bundle`（`devDependencies`）构建模式的误报。
 - make-app-permission 0.4.19 新增严格只读应用静态核验（`recordWriteMode: "read-only"`，三态反向扫描 UI/Service 写入口，仅 `VERIFIED_READ_ONLY` 豁免 CRUD 存在性检查、`UNPROVEN` 返回 `REVIEW_REQUIRED`、`WRITE_FOUND` 阻断并保留全量检查），同步 `permission-conformance-suite.mjs` 共享 `--config`/`--read-only`（默认 99 项严格超集、只读 45 项）与已证明 Context Hook `canUse` 导航委托；修复字段权限函数提取误命中调用点/TS 接口声明、导航权限常量（`as const`/类型标注/常量别名）与条件渲染（多行 JSX、`&&`/链式三元/条件消费变量）误判，以及严格只读发布门禁示例改用显式测试文件路径防零匹配静默通过。
 

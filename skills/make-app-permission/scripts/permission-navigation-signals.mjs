@@ -946,7 +946,7 @@ function findProvenContextCanUseHooks(contexts) {
   return hooks;
 }
 
-function resolveContextCanUseCalls(context, contexts, provenHooks, at) {
+function resolveContextCanUseBindings(context, contexts, provenHooks, at) {
   const reachable = new Map();
   const addReachable = (localHookName, methodName, ownDeclIndex) => {
     if (!reachable.has(localHookName)) {
@@ -979,7 +979,7 @@ function resolveContextCanUseCalls(context, contexts, provenHooks, at) {
   const scope = scopeAt(context.mask, at);
   const owner = ownerAt(context, at);
   const checkEnd = owner?.end ?? blockEnd(context.source, scope.at(-1));
-  const callNames = [];
+  const bindings = [];
 
   const hookIsUnshadowed = (hookName, useIndex) => {
     const entry = reachable.get(hookName);
@@ -996,7 +996,12 @@ function resolveContextCanUseCalls(context, contexts, provenHooks, at) {
     if (!call || call.args.filter(Boolean).length !== 0 || !hookIsUnshadowed(call.name, decl.index)) continue;
     if (mutated(context, decl.name, decl.end, checkEnd) || parameterShadow(context, decl.name, decl.index, at)) continue;
     for (const methodName of reachable.get(call.name).methods) {
-      callNames.push(`${decl.name}.${methodName}`);
+      bindings.push({
+        callName: `${decl.name}.${methodName}`,
+        authorityKey: `hook:${decl.index}:${decl.name}`,
+        accessExpr: `${decl.name}.access`,
+        ownerVar: decl.name,
+      });
     }
   }
 
@@ -1011,18 +1016,37 @@ function resolveContextCanUseCalls(context, contexts, provenHooks, at) {
     if (!call || call.args.filter(Boolean).length !== 0 || !hookIsUnshadowed(call.name, match.index)) continue;
     const allowedMethods = reachable.get(call.name).methods;
     const braceInner = context.source.slice(match.index + match[0].indexOf('{') + 1, match.index + match[0].indexOf('}'));
+    const entries = [];
     for (const part of braceInner.split(',')) {
       const trimmed = part.trim();
       if (!trimmed || trimmed.includes('=')) continue;
       const pieces = trimmed.split(':').map(s => s.trim()).filter(Boolean);
       if (pieces.length < 1 || pieces.length > 2 || !pieces.every(isIdentifier)) continue;
       const [prop, alias = prop] = pieces;
+      entries.push([prop, alias]);
+    }
+    const accessPair = entries.find(([prop, alias]) =>
+      prop === 'access' && !mutated(context, alias, rhsEnd, checkEnd) && !parameterShadow(context, alias, match.index, at));
+    for (const [prop, alias] of entries) {
       if (!allowedMethods.has(prop)) continue;
       if (mutated(context, alias, rhsEnd, checkEnd) || parameterShadow(context, alias, match.index, at)) continue;
-      callNames.push(alias);
+      bindings.push({
+        callName: alias,
+        authorityKey: `hook-destructured:${match.index}`,
+        accessExpr: accessPair ? accessPair[1] : null,
+        ownerVar: alias,
+      });
     }
   }
-  return [...new Set(callNames)];
+  const unique = new Map();
+  for (const item of bindings) {
+    if (!unique.has(item.callName)) unique.set(item.callName, item);
+  }
+  return [...unique.values()];
+}
+
+function resolveContextCanUseCalls(context, contexts, provenHooks, at) {
+  return resolveContextCanUseBindings(context, contexts, provenHooks, at).map(item => item.callName);
 }
 
 function forwardedProps(context, definition, navigation) {
@@ -1226,9 +1250,8 @@ function workspaceGate(context, tag, contextCanUse = []) {
     (target[1] === key || (target[1] === 'encodeURIComponent(' + key + ')' && !shadowed(context.mask, 'encodeURIComponent')));
 }
 
-export function navigationEvidence(entries) {
-  const unverified = [];
-  const contexts = entries.map(entry => {
+function buildNavigationContexts(entries) {
+  return entries.map(entry => {
     const view = entry.surfaces ?? rowSurfaces(stripComments(entry.source));
     const ctx = {
       ...view,
@@ -1238,6 +1261,21 @@ export function navigationEvidence(entries) {
     ctx.functions = functions(ctx);
     return ctx;
   });
+}
+
+export function createContextCanUseResolver(entries) {
+  const contexts = buildNavigationContexts(entries);
+  const provenHooks = findProvenContextCanUseHooks(contexts);
+  return (fileIndex, at) => {
+    const context = contexts[fileIndex];
+    if (!context || !provenHooks.length) return [];
+    return resolveContextCanUseBindings(context, contexts, provenHooks, at);
+  };
+}
+
+export function navigationEvidence(entries) {
+  const unverified = [];
+  const contexts = buildNavigationContexts(entries);
   const provenHooks = findProvenContextCanUseHooks(contexts);
   // Check every caller of a forwarding component. Its internal JSX consumes
   // parameters and is accounted for at each call site, never as a second root.

@@ -45,7 +45,7 @@ code:
   documented Service-generated error.
 
 **AI safe-error exception:** The response contract is owned by the bundled
-[Agent Public API v1 protocol](../../make-ai-assistant/references/make-app-protocol.md#响应).
+[Agent Public API v1 protocol](../../make-ai-assistant/references/make-app-protocol.md#响应与错误边界).
 Follow that contract for JSON success/error envelopes, numeric business codes,
 extensible error reasons, public-field sanitization, SSE and download bytes.
 Preserve HTTP status separately from the business code. After SSE headers or

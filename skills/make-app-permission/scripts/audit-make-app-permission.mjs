@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.19
+// make-app-permission contract version: 0.4.20
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,8 +8,8 @@ import { principalFilterSignals } from './principal-filter-signals.mjs';
 import { verifyFilterEvidence } from './principal-filter-conformance.mjs';
 import { runFixedServiceConformance } from './fixed-service-conformance.mjs';
 import { accessReloadRisks, normalizeRefreshAlias, runtimeEvidence } from './permission-runtime-signals.mjs';
-import { blockEnd, importedSource, matchesTableEntity, mutated, rowBinding, sameBinding, scopeAt } from './permission-source-bindings.mjs';
-import { navigationEvidence } from './permission-navigation-signals.mjs';
+import { blockEnd, containsScope, importedSource, importedTypeSource, matchesTableEntity, mutated, rowBinding, sameBinding, scopeAt } from './permission-source-bindings.mjs';
+import { createContextCanUseResolver, navigationEvidence } from './permission-navigation-signals.mjs';
 import { rowOwnerLookup, shadowed } from './permission-row-surfaces.mjs';
 import { auditCreatePayloads, defaultCreateCalls } from './create-payload-signals.mjs';
 import { auditScopedRouteFeedback } from './scoped-route-feedback-audit.mjs';
@@ -92,7 +92,11 @@ const createCalls = [...defaultCreateCalls.filter(call=>!config.createCalls?.som
 const payloads = auditCreatePayloads(uiSources,createCalls);
 const serviceSources = rawService.map(stripComments);
 const findings = serviceSources.flatMap((source,index) => principalFilterSignals(source,
-  name=>importedSource(serviceSources,serviceFiles,source,name))
+  name=>importedSource(serviceSources,serviceFiles,source,name),
+  {
+    resolveTypeImport: name => importedTypeSource(serviceSources, serviceFiles, source, name),
+    serviceSources,
+  })
   .map(signal => ({ ...signal, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
 const candidate = findings.length === 1 && findings[0].kind === 'literal' ? findings[0] : null;
 
@@ -1348,6 +1352,9 @@ function hasRecordReadGatedTableHeaders(text) {
 
 function checkRowSites() {
   const ownersFor = rowOwnerLookup(surfaces, uiRuntimeFiles);
+  const resolveContextCanUse = createContextCanUseResolver(
+    uiRuntimeFiles.map((file, i) => ({ file, source: uiSources[i], surfaces: surfaces[i] })),
+  );
   const location=(index,line)=>path.relative(root,uiRuntimeFiles[index])+':'+line;
   for (const [index,tables] of pending.entries()) {
     const {source: text, timelines} = surfaces[index];
@@ -1356,7 +1363,7 @@ function checkRowSites() {
       reviews.push('timeline_access_requires_review: '+site(tag)+': verify this timeline locator, Service authorization, reset and late response isolation');
     }
     if (!tables.length) continue;
-    for (const tag of unprovenRowSites(surfaces[index],tables)) {
+    for (const tag of unprovenRowSites(surfaces[index],tables,index,resolveContextCanUse)) {
       const {owners=[], unresolved=[]}=ownersFor(index,tag) ?? {};
       const locations = sites => sites.map(owner=>location(owner.index,owner.line)).join(', ');
       if (owners.length && !unresolved.length) {
@@ -1369,36 +1376,84 @@ function checkRowSites() {
   }
 }
 
-function unprovenRowSites({source: text, writes: mask, declarations: bindings}, tables) {
+function unprovenRowSites({source: text, writes: mask, declarations: bindings}, tables, fileIndex, resolveContextCanUse = () => []) {
   if (shadowed(mask,'canUseEntityOperation')) return tables;
   const verified = tag => {
     // The local row expression alone cannot prove a virtual source's lifecycle.
     if (tag.props.has('virtualSource')) return false;
     const rows = rowBinding(tag);
     if (!rows) return false;
-    const scope = scopeAt(mask,tag.index).at(-1);
-    const end = blockEnd(text, scope);
-    const local = bindings.filter(item=>item.end < tag.index && scopeAt(mask,item.index).at(-1) === scope);
-    const metadata = local.map(item=>parseCall(item.expression)).filter(call=>
-      call?.name==='canUseEntityOperation' && call.args.length===3 && /^(?:META_ENTITY_READ|(['"])meta\.entity\.read\1)$/.test(call.args[2]));
+    const tagScope = scopeAt(mask,tag.index);
+    const scope = tagScope.at(-1);
+    const endAt = at => blockEnd(text, scopeAt(mask, at).at(-1));
+    const paramShadowedBeforeTag = (varName, declIndex) => {
+      const declScopeLen = scopeAt(mask, declIndex).length;
+      const re = new RegExp(String.raw`\b${escapePattern(varName)}\b`);
+      if (tagScope.slice(declScopeLen).some(open => {
+        const header = mask.slice(Math.max(0, open - 200), open);
+        const sig = header.match(/\(([^()]*)\)\s*(?::[^;{}=]+)?(?:=>\s*)?$/)?.[1]
+          ?? header.match(/\b([\w$]+)\s*=>\s*$/)?.[1];
+        return Boolean(sig && re.test(sig));
+      })) return true;
+      // Also guard expression-bodied arrows inside JSX blocks: items.map(canRead => <RecordTable ... />)
+      const between = mask.slice(declIndex, tag.index);
+      for (const m of between.matchAll(/(?:\(([^()]*)\)|\b([\w$]+))\s*=>\s*(?!\{)/g)) {
+        const sig = m[1] ?? m[2];
+        if (sig && re.test(sig)) {
+          const arrowStart = declIndex + m.index + m[0].length;
+          if (tag.index >= arrowStart && containsScope(scopeAt(mask, declIndex + m.index), tagScope)) return true;
+        }
+      }
+      return false;
+    };
+    const enclosingLocal = bindings.filter(item=>item.end < tag.index
+      && containsScope(scopeAt(mask,item.index), tagScope)
+      && !paramShadowedBeforeTag(item.name, item.index));
+    const latestByName = new Map();
+    for (const item of enclosingLocal) latestByName.set(item.name, item);
+    const local = [...latestByName.values()];
+    const extractOpCall = (expression, start, allowedOp) => {
+      const call = parseCall(expression);
+      if (!call) return null;
+      if (call.name === 'canUseEntityOperation' && call.args.length === 3 && allowedOp.test(call.args[2])) {
+        return { access: call.args[0], entity: call.args[1], authorityKey: `access:${unwrap(call.args[0])}`, isHook: false };
+      }
+      if (call.args.length === 2 && allowedOp.test(call.args[1])) {
+        const match = resolveContextCanUse(fileIndex, start).find(
+          binding => binding.callName === call.name
+            && !mutated({mask}, binding.ownerVar, start, endAt(start))
+            && !paramShadowedBeforeTag(binding.ownerVar, start),
+        );
+        if (match) {
+          return { access: match.accessExpr, entity: call.args[0], authorityKey: match.authorityKey, isHook: true };
+        }
+      }
+      return null;
+    };
+    const metadata = local
+      .map(item => extractOpCall(item.expression, item.index, /^(?:META_ENTITY_READ|(['"])meta\.entity\.read\1)$/))
+      .filter(Boolean);
     const stable = (value, start) => {
       const root = unwrap(value).match(/^([\w$]+)(?:\s*\.\s*[\w$]+)*$/)?.[1];
-      return root ? !mutated({mask}, root, start, end) : /^(['"])[\w$-]+\1$/.test(value);
+      return root ? !mutated({mask}, root, start, endAt(start)) && !paramShadowedBeforeTag(root, start) : /^(['"])[\w$-]+\1$/.test(value);
     };
     const readOperation = (expression, start) => {
-      const call = parseCall(expression);
-      if (call?.name!=='canUseEntityOperation' || call.args.length!==3
-        || !/^(?:DATA_RECORD_READ|(['"])data\.record\.read\1)$/.test(call.args[2])) return false;
-      const [access,entity]=call.args;
-      if (!stable(access, start) || !stable(entity, start) || !matchesTableEntity(tag,entity)) return false;
-      if (tag.props.has('access') && !sameBinding(tag.props.get('access'),access)) return false;
+      const op = extractOpCall(expression, start, /^(?:DATA_RECORD_READ|(['"])data\.record\.read\1)$/);
+      if (!op) return false;
+      if (!op.isHook && !stable(op.access, start)) return false;
+      if (!stable(op.entity, start) || !matchesTableEntity(tag, op.entity)) return false;
+      if (tag.props.has('access') && (!op.access || !sameBinding(tag.props.get('access'), op.access))) return false;
       if (!metadata.length) return true;
       const relevant = tag.props.has('entityKey') || tag.props.has('objectKey')
-        ? metadata.filter(meta=>sameBinding(meta.args[1],entity)) : metadata;
-      return relevant.length>0 && relevant.every(meta=>sameBinding(meta.args[0],access) && sameBinding(meta.args[1],entity));
+        ? metadata.filter(meta => sameBinding(meta.entity, op.entity)) : metadata;
+      return relevant.length > 0 && relevant.every(meta => sameBinding(meta.entity, op.entity) && (
+        op.isHook && meta.isHook
+          ? meta.authorityKey === op.authorityKey
+          : Boolean(meta.access && op.access && sameBinding(meta.access, op.access))
+      ));
     };
     const gates = local.filter(item=>requiresGate(item.expression, atom=>readOperation(atom, item.index))
-      && !mutated({mask},item.name,item.end,end));
+      && !mutated({mask},item.name,item.end,endAt(item.index)));
     const requiresRead = (condition, start) => requiresGate(condition, atom =>
       readOperation(atom, start) || gates.some(item=>item.name === atom && item.end <= start));
     const rowStore = value => {
@@ -1430,7 +1485,7 @@ function unprovenRowSites({source: text, writes: mask, declarations: bindings}, 
     if (!property) {
       const definitions = local.filter(item=>item.name === name);
       return definitions.length === 1 && guarded(definitions[0].expression, definitions[0].index)
-        && !mutated({mask},name,definitions[0].end,end);
+        && !mutated({mask},name,definitions[0].end,endAt(definitions[0].index));
     }
     // A React state setter schedules another render. It cannot change the
     // rows captured by this one. Only a directly cleared store remains here.
@@ -1440,7 +1495,7 @@ function unprovenRowSites({source: text, writes: mask, declarations: bindings}, 
       const match=pattern.exec(mask.slice(gate.end,tag.index));
       if (!match) return false;
       const start=gate.end+match.index;
-      return scopeAt(mask,start).at(-1)===scope && !mutated({mask},name,start+match[0].length,end);
+      return containsScope(scopeAt(mask,start), tagScope) && !mutated({mask},name,start+match[0].length,endAt(start));
     });
   };
   return tables.filter(tag=>!verified(tag));
