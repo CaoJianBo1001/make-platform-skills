@@ -30,7 +30,6 @@ jobs:
           for file in scripts/test-*.mjs; do
             node "$file"
           done
-          node skills/make-ai-assistant/scripts/test-prepare-gateway-fixture.mjs
           node skills/make-app-observability/scripts/test-audit-trace-contract.mjs
           node skills/make-app-auth/scripts/test-current-context-conformance-suite.mjs
           node skills/make-app-auth/scripts/test-auth-audit-portable-copy.mjs

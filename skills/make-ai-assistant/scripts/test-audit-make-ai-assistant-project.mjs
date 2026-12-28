@@ -75,7 +75,7 @@ function fixture(project, code = source, options = {}) {
   }
   const pkg = path.join(ui, 'node_modules/@qfei-design/make-ai-assistant');
   const exports = Object.fromEntries(
-    ['agent', 'make-app', 'react'].map((n) => [
+    ['agent', 'make-app', 'react', 'server'].map((n) => [
       './' + n,
       { types: './' + n + '.d.ts', default: './' + n + '.mjs' },
     ]),
@@ -101,6 +101,10 @@ function fixture(project, code = source, options = {}) {
     'export const createMakeAppAssistantTransport=()=>({});',
   );
   write(
+    path.join(pkg, 'server.mjs'),
+    'export const createMakeAgentProxyMiddleware=()=>()=>{};',
+  );
+  write(
     path.join(pkg, 'react.mjs'),
     'export const MakeAppAssistantEntry = ' +
       (options.component ?? '()=>null') +
@@ -115,6 +119,10 @@ function fixture(project, code = source, options = {}) {
   write(
     path.join(pkg, 'make-app.d.ts'),
     'export declare function createMakeAppAssistantTransport():unknown;',
+  );
+  write(
+    path.join(pkg, 'server.d.ts'),
+    'export declare function createMakeAgentProxyMiddleware(): unknown;',
   );
   write(
     path.join(pkg, 'react.d.ts'),
@@ -135,7 +143,7 @@ function check(project, error, script = audit, args = []) {
   } else {
     assert.equal(result.status, 0, output);
     assert.match(output, /STATIC PREFLIGHT PASS/);
-    assert.match(output, /25.*executable/);
+    assert.match(output, /Service proxy wiring.*executable tests/);
   }
   cases++;
   return output;
@@ -844,6 +852,62 @@ try {
     source +
       "import type {Client} from '@qfei-design/make-ai-assistant/client';",
   );
+  serviceDependency(
+    'server-subpath-standalone-consumer',
+    "import {createMakeAgentProxyMiddleware} from '@qfei-design/make-ai-assistant/server';export const mw=createMakeAgentProxyMiddleware;",
+    { dependencies: sdkDependency },
+    undefined,
+    { noParser: true },
+  );
+  serviceDependency(
+    'esbuild-bundled-service-devdependency',
+    "import {createMakeAgentProxyMiddleware} from '@qfei-design/make-ai-assistant/server';export const mw=createMakeAgentProxyMiddleware;",
+    {
+      devDependencies: sdkDependency,
+      scripts: {
+        build:
+          'esbuild src/server.ts --bundle --platform=node --outfile=dist/server.js --external:express',
+      },
+    },
+    undefined,
+    { noParser: true },
+  );
+  serviceDependency(
+    'esbuild-external-sdk-still-rejected',
+    "import {createMakeAgentProxyMiddleware} from '@qfei-design/make-ai-assistant/server';export const mw=createMakeAgentProxyMiddleware;",
+    {
+      devDependencies: sdkDependency,
+      scripts: {
+        build:
+          'esbuild src/server.ts --bundle --platform=node --outfile=dist/server.js --external:@qfei-design/make-ai-assistant',
+      },
+    },
+    'consumer_runtime_dependency_missing',
+    { noParser: true },
+  );
+  {
+    const leaked = path.join(temp, 'esbuild-leaked-bundle-rejected');
+    fixture(
+      leaked,
+      "import {createMakeAgentProxyMiddleware} from '@qfei-design/make-ai-assistant/server';export const mw=createMakeAgentProxyMiddleware;",
+      { workspace: 'apps/service', noParser: true },
+    );
+    write(
+      path.join(leaked, 'apps/service/package.json'),
+      JSON.stringify({
+        devDependencies: sdkDependency,
+        scripts: {
+          build:
+            'esbuild src/server.ts --bundle --platform=node --outfile=dist/server.js --external:express',
+        },
+      }),
+    );
+    write(
+      path.join(leaked, 'apps/service/dist/server.js'),
+      'import { createMakeAgentProxyMiddleware } from "@qfei-design/make-ai-assistant/server";\nconsole.log(createMakeAgentProxyMiddleware);\n',
+    );
+    check(leaked, 'bundled_runtime_dependency_leaked');
+  }
   console.log(
     'make-ai-assistant project audit tests: PASS (' + cases + ' cases)',
   );

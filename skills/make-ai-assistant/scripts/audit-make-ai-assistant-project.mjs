@@ -106,7 +106,7 @@ const sourceOwners = new Map(
 const consumers = new Map();
 const packageReference = /["'`]@qfei-design\/make-ai-assistant(?=[\/"'`$])/;
 const currentPublicReference =
-  /["'`]@qfei-design\/make-ai-assistant\/(?:agent|react|make-app)["'`]/;
+  /["'`]@qfei-design\/make-ai-assistant\/(?:agent|react|make-app|server)["'`]/;
 for (const entry of production) {
   if (!packageReference.test(entry.text)) continue;
   const owner = sourceOwners.get(entry.file);
@@ -153,6 +153,9 @@ for (const owner of consumers.values()) {
   const hasReactReference = usage
     ? usage.reactReference
     : /["'`]@qfei-design\/make-ai-assistant\/react["'`]/.test(code);
+  const hasServerReference = usage
+    ? usage.serverReference
+    : /["'`]@qfei-design\/make-ai-assistant\/server["'`]/.test(code);
   if (
     ![
       owner.value.dependencies,
@@ -175,11 +178,20 @@ for (const owner of consumers.values()) {
     );
   const ui = hasReactReference && !usage?.onlyReactTypes;
   if (!runtimeDependency && !usage?.onlyTypes) {
-    fail(
-      'consumer_runtime_dependency_missing',
-      relative +
-        ': runtime imports require dependencies; dev/peer-only declarations need proven explicit type-only usage',
-    );
+    const bundleCheck = checkBundledServiceDevDependency(owner, ui);
+    if (bundleCheck === 'leaked') {
+      fail(
+        'bundled_runtime_dependency_leaked',
+        relative +
+          ': built bundle still contains an external @qfei-design/make-ai-assistant import; bundle it or move to dependencies',
+      );
+    } else if (bundleCheck !== 'ok') {
+      fail(
+        'consumer_runtime_dependency_missing',
+        relative +
+          ': runtime imports require dependencies (or a verified esbuild --bundle Service build in devDependencies); dev/peer-only declarations otherwise need proven explicit type-only usage',
+      );
+    }
   }
   if (ui) {
     if (parser) {
@@ -204,7 +216,12 @@ for (const owner of consumers.values()) {
       if (!pattern.test(code)) fail(reason, relative);
   }
   let packageRoot;
-  for (const subpath of ['agent', 'make-app', ...(ui ? ['react'] : [])]) {
+  for (const subpath of [
+    'agent',
+    'make-app',
+    ...(ui ? ['react'] : []),
+    ...(hasServerReference ? ['server'] : []),
+  ]) {
     let resolved;
     try {
       resolved = require.resolve('@qfei-design/make-ai-assistant/' + subpath);
@@ -220,7 +237,9 @@ for (const owner of consumers.values()) {
           ? ['createAgentClient', 'assertAgentRequest']
           : subpath === 'make-app'
             ? ['createMakeAppAssistantTransport']
-            : ['MakeAppAssistantEntry'];
+            : subpath === 'server'
+              ? ['createMakeAgentProxyMiddleware']
+              : ['MakeAppAssistantEntry'];
       for (const name of needed)
         if (
           subpath === 'react'
@@ -232,7 +251,9 @@ for (const owner of consumers.values()) {
               ? 'package_react_missing'
               : subpath === 'agent'
                 ? 'package_client_missing'
-                : 'package_factory_missing',
+                : subpath === 'server'
+                  ? 'package_server_proxy_missing'
+                  : 'package_factory_missing',
             relative + ' ' + name,
           );
     } catch (error) {
@@ -276,6 +297,9 @@ for (const owner of consumers.values()) {
     ...(ui
       ? [['react', ['MakeAppAssistantEntry', 'MakeAppAssistantEntryProps']]]
       : []),
+    ...(hasServerReference
+      ? [['server', ['createMakeAgentProxyMiddleware']]]
+      : []),
   ]) {
     const target = typesTarget(manifest.exports?.['./' + subpath]);
     const declaration = target
@@ -300,7 +324,7 @@ for (const owner of consumers.values()) {
 if (!currentConsumer)
   fail(
     'package_missing',
-    'no current public /agent, /react or /make-app consumer',
+    'no current public /agent, /react, /make-app or /server consumer',
   );
 for (const { relative, text } of production) {
   if (
@@ -313,7 +337,7 @@ for (const { relative, text } of production) {
     fail('hardcoded_assistant_origin', relative);
   if (/\/agent\/v1\/v1\b/.test(text)) fail('invalid_agent_base_path', relative);
   if (
-    /(?:process\.env|import\.meta\.env)[^\n;]{0,120}(?:AGENT|agentId)|\b(?:config|runtimeConfig|publicConfig)\??\.agentId\b|\bagentId\s*[:=]\s*["'`][^"'`]+["'`]/i.test(
+    /(?:process\.env|import\.meta\.env)\s*(?:\.|\[["'`])(?:[A-Z0-9_]*AGENT_(?:ID|KEY)|agentId)\b|\b(?:config|runtimeConfig|publicConfig)\??\.agentId\b|\bagentId\s*[:=]\s*["'`][^"'`]+["'`]/i.test(
       text,
     )
   )
@@ -337,7 +361,7 @@ if (failures.length) {
   process.exitCode = 1;
 } else
   console.log(
-    'make-ai-assistant project audit: STATIC PREFLIGHT PASS; 25 Service operations require executable host tests; lifecycle, auth, streaming and deployed model behavior remain unverified',
+    'make-ai-assistant project audit: STATIC PREFLIGHT PASS; verify Service proxy wiring, lifecycle, auth, streaming and deployed model behavior with executable tests',
   );
 for (const warning of warnings) console.log('REVIEW: ' + warning);
 
@@ -411,6 +435,9 @@ function packageUsage(ts, sources) {
   const reactReferences = [...references].filter(
     (node) => node.text === '@qfei-design/make-ai-assistant/react',
   );
+  const serverReferences = [...references].filter(
+    (node) => node.text === '@qfei-design/make-ai-assistant/server',
+  );
   return {
     referenceCount: references.size,
     currentPublic: [...references].some((node) =>
@@ -418,14 +445,52 @@ function packageUsage(ts, sources) {
         '@qfei-design/make-ai-assistant/agent',
         '@qfei-design/make-ai-assistant/react',
         '@qfei-design/make-ai-assistant/make-app',
+        '@qfei-design/make-ai-assistant/server',
       ].includes(node.text),
     ),
     reactReference: reactReferences.length > 0,
+    serverReference: serverReferences.length > 0,
     onlyTypes: references.size > 0 && references.size === typeReferences.size,
     onlyReactTypes:
       reactReferences.length > 0 &&
       reactReferences.every((node) => typeReferences.has(node)),
   };
+}
+
+// 完整打包模式（esbuild --bundle）允许纯 Service 将 SDK 声明在 devDependencies，
+// 前提是不把 @qfei-design/make-ai-assistant 标为 external，且已生成产物中无残留外部导入。
+function checkBundledServiceDevDependency(owner, ui) {
+  if (ui) return 'unsupported';
+  if (!owner.value.devDependencies?.['@qfei-design/make-ai-assistant']) {
+    return 'unsupported';
+  }
+  const buildScript = String(owner.value.scripts?.build ?? '');
+  if (!/\besbuild\b/.test(buildScript) || !/--bundle\b/.test(buildScript)) {
+    return 'unsupported';
+  }
+  if (
+    /--external[:=]["']?(?:@qfei-design\/make-ai-assistant|@qfei-design\/\*|\*)/u.test(
+      buildScript,
+    )
+  ) {
+    return 'unsupported';
+  }
+  const outfileMatch = buildScript.match(/--outfile(?:=|\s+)["']?([^\s"']+)/u);
+  const candidateOutfile = path.resolve(
+    path.dirname(owner.file),
+    outfileMatch?.[1] ?? 'dist/server.js',
+  );
+  if (fs.existsSync(candidateOutfile)) {
+    const built = fs.readFileSync(candidateOutfile, 'utf8');
+    if (
+      /(?:from\s*|require\(|import\()\s*["']@qfei-design\/make-ai-assistant(?:\/[^"']*)?["']/u.test(
+        built,
+      )
+    ) {
+      return 'leaked';
+    }
+  }
+  return 'ok';
 }
 
 function publicBindings(ts, files) {

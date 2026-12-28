@@ -2,7 +2,7 @@
 name: make-app-service
 description: "Use when generating, refactoring, reviewing, or debugging Make App apps/service APIs and UI-Service contracts, including server-side aggregation for dashboards, charts and 统计/汇总. Covers route design, apps/docs/api.md, layered structure, Make adapters, direct Make response passthrough, schema fields/createFields and defaultValue, opt-in record drafts, CRUD, record-write-permission and records/bulk, list filter/sort/groupFilter parsing, record groups, Entity Preset, candidate/lookup/file proxies, runtime config, login-context forwarding, AbortSignal propagation, validation, logging, and tests. Always coordinate /api/make/app/principal/permission through make-app-permission. Use make-app-actions for action semantics, make-app-sort for sorting, make-app-filter for filtering, and make-app-group for grouping. Does not own UI layout, auth, permission policy, build/runtime, DSL, Make CLI deployment, or CanvasTable internals."
 metadata:
-  version: 0.2.36
+  version: 0.2.37
 ---
 
 # make-app-service
@@ -97,7 +97,7 @@ Generated or refactored Make App Service code should provide these capabilities 
 - public health/config: `/api/health`, `/api/config` for published UI access; `/health` may exist as local or k8s-probe compatibility
 - runtime schema: `/api/make/app/schema`, `/api/make/app/entities/:entityKey/fields`
 - default single-app permissions: `/api/make/app/principal/permission` through `make-app-permission`
-- Agent routes when requested: use `make-ai-assistant/references/service-operations.json` for 23 data-plane operations plus Agent Get/List. Allowlist method/path/X-Make-Target together; exclude the other 8 control-plane operations. Standard App entry uses restricted webchat List only, without an extra management Get.
+- Agent routes when requested: mount the official proxy from `@qfei-design/make-ai-assistant/server` (or preserve the existing narrow explicit proxy on pre-`/server` lockfiles) per `make-ai-assistant/references/make-app-protocol.md` and `../make-ai-assistant/references/package-integration.md`. Never hard-code platform operation counts or open wildcard passthrough to `/make/agent/v1/**`.
 - records: list, get, create, update, delete, cell update
 - record actions when the list is writable: row-write permission precheck and one-request batch field update through `make-app-actions`
 - current-user Entity Preset: get and sparse filter/sort update when filtering or sorting is enabled
@@ -196,6 +196,6 @@ Lookup relation update routes are optional and should be generated only when the
 - With `make-app-filter`: this skill implements and tests Preset/records routes and Make adapters; `make-app-filter` owns package filter behavior, hydration, and save timing.
 - With `make-app-group`: this skill implements and tests Preset group, record-groups, records groupFilter, and Make adapters; `make-app-group` owns groupable rules, groupFilter composition, grouped data timing, and CanvasTable grouped-flow coordination.
 - With `make-app-actions`: this skill implements and tests `record-write-permission`, `records/bulk`, strict target parsing, Make adapters, and error mapping; `make-app-actions` owns selection intent, action timing, permission-key choice, frozen snapshots, and UI feedback.
-- With `make-ai-assistant`: implement the 25 App route/action combinations, proxy configuration, public request validation, safe logs/errors and executable route tests; the AI Skill/package owns discovery, Agent DTOs, state, stream and attachment semantics.
+- With `make-ai-assistant`: mount the official Service proxy middleware (or keep the locked explicit proxy), wire trusted `appKey`/gateway origin/auth/Trace forwarding, and run host boundary tests; the AI package owns the App operation projection, Agent DTO validation, state, dual SSE streaming, multipart, OAuth cookie path rewriting, and attachment semantics.
 - With `make-app-auth`: this skill may preserve Service-fronted app route shape, but auth proxy and session behavior stay in auth.
 - With `make-app-runtime`: this skill writes Service source and tests; runtime build/start/port checks stay in runtime.
