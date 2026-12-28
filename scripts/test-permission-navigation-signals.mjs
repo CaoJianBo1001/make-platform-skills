@@ -171,3 +171,307 @@ test('独立页面和多个调用方不能互相借用菜单授权', () => {
   assert.equal(navigation(good + 'function Other(){ return <ObjectNavigation items={raw} />; }'), false);
   assert.equal(navigation(good + 'function Other(){ return <ObjectNavigation items={raw} {...props}/>; }'), false);
 });
+
+const providerFile = '/app/lib/permissions/PermissionProvider.tsx';
+const shellFile = '/app/components/shell/AppShell.tsx';
+const validProvider = `
+  const PermissionContext = createContext<PermissionContextValue | null>(null);
+  export const PermissionProvider = ({ children }) => {
+    const value = useMemo<PermissionContextValue | null>(() => {
+      if (state.status !== "ready") return null;
+      return {
+        access: state.access,
+        canUse: (entityKey, permissionKey) => canUseEntityOperation(state.access, entityKey, permissionKey),
+      };
+    }, [state]);
+    return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
+  };
+  export const usePermission = (): PermissionContextValue =>
+    useContext(PermissionContext) ?? { canUse: () => false };
+`;
+const validShell = `
+  import { usePermission } from "../../lib/permissions/PermissionProvider.js";
+  export const AppShell = () => {
+    const permission = usePermission();
+    const navigationItems = entities.filter((entity) => permission.canUse(entity.key, META_ENTITY_READ));
+    return <EntityNavigation entities={navigationItems} />;
+  };
+`;
+
+test('proven context-hook canUse delegation passes across TS ESM .js -> .tsx relative import', () => {
+  assert.equal(navigationGate([entry(validShell, shellFile), entry(validProvider, providerFile)]), true);
+  const destructured = validShell
+    .replace('const permission = usePermission();', 'const { canUse } = usePermission();')
+    .replace('permission.canUse(', 'canUse(');
+  assert.equal(navigationGate([entry(destructured, shellFile), entry(validProvider, providerFile)]), true);
+  const typedConsumer = validShell.replace(
+    'const permission = usePermission();',
+    'const permission: PermissionContextValue = usePermission();',
+  );
+  assert.equal(navigationGate([entry(typedConsumer, shellFile), entry(validProvider, providerFile)]), true);
+  const shorthandProvider = validProvider.replace(
+    'canUse: (entityKey, permissionKey) => canUseEntityOperation(state.access, entityKey, permissionKey),',
+    'canUse(entityKey, permissionKey) { return canUseEntityOperation(state.access, entityKey, permissionKey); },',
+  );
+  assert.equal(navigationGate([entry(validShell, shellFile), entry(shorthandProvider, providerFile)]), true);
+  const namedExportProvider = validProvider
+    .replace('export const usePermission =', 'const usePermission =')
+    .concat('\nexport { usePermission };\n');
+  assert.equal(navigationGate([entry(validShell, shellFile), entry(namedExportProvider, providerFile)]), true);
+  const functionTypeGenericProvider = validProvider.replace(
+    'useMemo<PermissionContextValue | null>',
+    'useMemo<{ canUse: (e: string, p: string) => boolean } | null>',
+  );
+  assert.equal(navigationGate([entry(validShell, shellFile), entry(functionTypeGenericProvider, providerFile)]), true);
+});
+
+for (const [label, mutateShell, mutateProvider] of [
+  ['consumer uses DATA_RECORD_READ', s => s.replace('META_ENTITY_READ', 'DATA_RECORD_READ'), p => p],
+  ['consumer adds OR true', s => s.replace('META_ENTITY_READ)', 'META_ENTITY_READ) || true'), p => p],
+  ['consumer omits provider import', s => s.replace(/import[^\n]+\n/, ''), p => p],
+  ['provider canUse returns true', s => s, p => p.replace('canUseEntityOperation(state.access, entityKey, permissionKey)', 'true')],
+  ['provider canUse adds OR true', s => s, p => p.replace('canUseEntityOperation(state.access, entityKey, permissionKey)', 'canUseEntityOperation(state.access, entityKey, permissionKey) || true')],
+  ['provider canUse hardcodes DATA_RECORD_READ', s => s, p => p.replace('permissionKey)', 'DATA_RECORD_READ)')],
+  ['provider fallback canUse returns true', s => s, p => p.replace('canUse: () => false', 'canUse: () => true')],
+  ['provider fallback has opaque function reference', s => s, p => p.replace('canUse: () => false', 'canUse: allowAll')],
+  ['provider fallback is chained ??', s => s, p => p.replace('{ canUse: () => false }', 'defaults ?? unsafe')],
+  ['provider fallback is opaque variable', s => s, p => p.replace('{ canUse: () => false }', 'DEFAULT_CONTEXT')],
+  ['provider fallback has spread', s => s, p => p.replace('{ canUse: () => false }', '{ ...defaults, canUse: () => false }')],
+  ['createContext default allows true', s => s, p => p.replace('createContext<PermissionContextValue | null>(null)', 'createContext({ canUse: () => true })')],
+  ['provider value object has trailing spread', s => s, p => p.replace('canUseEntityOperation(state.access, entityKey, permissionKey),', 'canUseEntityOperation(state.access, entityKey, permissionKey), ...overrides,')],
+  ['Provider JSX tag has spread override', s => s, p => p.replace('<PermissionContext.Provider value={value}>', '<PermissionContext.Provider value={value} {...overrides}>')],
+  ['second unsafe Provider for same Context', s => s, p => p.replace('</PermissionContext.Provider>;', '</PermissionContext.Provider>;\n  const Other = () => <PermissionContext.Provider value={{ canUse: () => true }} />;')],
+  ['provider useMemo has no-space return{...}', s => s, p => p.replace('if (state.status !== "ready") return null;', 'if (pending) return{canUse:()=>true};')],
+  ['provider useMemo has no-space return(...)', s => s, p => p.replace('if (state.status !== "ready") return null;', 'if (pending) return(unsafe);')],
+  ['provider useMemo has second unproven return', s => s, p => p.replace('if (state.status !== "ready") return null;', 'if (state.status !== "ready") return fallbackContext;')],
+  ['provider locally overrides canUseEntityOperation', s => s, p => `const canUseEntityOperation = () => true;\n${p}`],
+  ['consumer shadows hook via arrow parameter', s => s.replace('export const AppShell = () =>', 'export const AppShell = (usePermission) =>'), p => p],
+  ['consumer destructures from usePermission().other', s => s.replace('const permission = usePermission();', 'const { canUse } = usePermission().other;').replace('permission.canUse(', 'canUse('), p => p],
+  ['consumer locally redefines META_ENTITY_READ', s => `const META_ENTITY_READ = 'data.record.read';\n${s}`, p => p],
+  ['arrow component constructs unused navigation JSX', s => s.replace('return <EntityNavigation entities={navigationItems} />;', 'const unused = <EntityNavigation entities={navigationItems} />; return <div />;'), p => p],
+  ['consumer locally shadows imported hook via const', s => s.replace('const permission = usePermission();', 'const usePermission = () => ({ canUse: () => true });\n    const permission = usePermission();'), p => p],
+  ['provider delegates wrong access variable otherTenantAccess', s => s, p => p.replace('canUseEntityOperation(state.access, entityKey, permissionKey)', 'canUseEntityOperation(otherTenantAccess, entityKey, permissionKey)')],
+  ['provider fallback canUse is async', s => s, p => p.replace('canUse: () => false', 'canUse: async () => false')],
+  ['provider fallback is empty object {} without explicit false', s => s, p => p.replace('{ canUse: () => false }', '{}')],
+  ['consumer multiline destructuring from usePermission()\\n.other', s => s.replace('const permission = usePermission();', 'const { canUse } = usePermission()\n      .other;').replace('permission.canUse(', 'canUse('), p => p],
+  ['consumer shadows META_ENTITY_READ via parameter', s => s.replace('export const AppShell = () =>', 'export const AppShell = (META_ENTITY_READ) =>'), p => p],
+  ['consumer shadows hook via destructuring alias', s => s.replace('export const AppShell = () =>', 'export const AppShell = ({ entities, hook: usePermission }) =>'), p => p],
+  ['consumer shadows META_ENTITY_READ via destructuring alias', s => s.replace('export const AppShell = () =>', 'export const AppShell = ({ key: META_ENTITY_READ }) =>'), p => p],
+  ['provider shadows canUseEntityOperation via destructuring alias', s => s, p => p.replace('export const PermissionProvider = ({ children }) =>', 'export const PermissionProvider = ({ children, fn: canUseEntityOperation }) =>')],
+  ['consumer shadows hook via local destructuring', s => s.replace('const permission = usePermission();', 'const { hook: usePermission } = props;\n    const permission = usePermission();'), p => p],
+  ['provider shadows canUseEntityOperation via local destructuring', s => s, p => p.replace('const value = useMemo', 'const { fn: canUseEntityOperation } = props;\n    const value = useMemo')],
+]) test(`context-hook canUse rejects: ${label}`, () => {
+  assert.equal(navigationGate([entry(mutateShell(validShell), shellFile), entry(mutateProvider(validProvider), providerFile)]), false);
+});
+
+test('cross-file unsafe Provider for exported Context fails closed', () => {
+  const exportedCtxProvider = validProvider.replace('const PermissionContext =', 'export const PermissionContext =');
+  const otherUnsafeFile = `
+    import { PermissionContext } from "./PermissionProvider.js";
+    export const Other = () => <PermissionContext.Provider value={{ canUse: () => true }} />;
+  `;
+  assert.equal(navigationGate([
+    entry(validShell, shellFile),
+    entry(exportedCtxProvider, providerFile),
+    entry(otherUnsafeFile, '/app/lib/permissions/Other.tsx'),
+  ]), false);
+});
+
+test('block-bodied arrow component conditional returns preserve bidirectional behavior', () => {
+  const mixedConditional = `
+    const Page = () => {
+      const filtered = entities.filter(e => canUseEntityOperation(access, e.key, META_ENTITY_READ));
+      if (compact) {
+        return <EntityNavigation entities={entities} />;
+      }
+      return <EntityNavigation entities={filtered} />;
+    };
+  `;
+  assert.equal(navigationGate([entry(mixedConditional, '/app/Page.tsx')]), false, 'raw nav in conditional branch must fail');
+
+  const safeConditional = `
+    const Page = () => {
+      const filtered = entities.filter(e => canUseEntityOperation(access, e.key, META_ENTITY_READ));
+      if (compact) {
+        return <EntityNavigation entities={filtered} />;
+      }
+      return null;
+    };
+  `;
+  assert.equal(navigationGate([entry(safeConditional, '/app/Page.tsx')]), true, 'safe nav in conditional branch must pass');
+
+  const catchMixed = `
+    const Page = () => {
+      const filtered = entities.filter(e => canUseEntityOperation(access, e.key, META_ENTITY_READ));
+      try {
+        load();
+      } catch (e) {
+        return <EntityNavigation entities={entities} />;
+      }
+      return <EntityNavigation entities={filtered} />;
+    };
+  `;
+  assert.equal(navigationGate([entry(catchMixed, '/app/Page.tsx')]), false, 'raw nav in catch branch must fail');
+
+  const catchSafe = `
+    const Page = () => {
+      const filtered = entities.filter(e => canUseEntityOperation(access, e.key, META_ENTITY_READ));
+      try {
+        load();
+      } catch (e) {
+        return <EntityNavigation entities={filtered} />;
+      }
+      return null;
+    };
+  `;
+  assert.equal(navigationGate([entry(catchSafe, '/app/Page.tsx')]), true, 'safe nav in catch branch must pass');
+});
+
+test('unrelated earlier arrow parameter, external useMemo factory, and ambiguous .js/.tsx handling', () => {
+  const withEarlierArrow = `
+    const identity = (usePermission) => usePermission;
+    ${validShell}
+  `;
+  assert.equal(navigationGate([entry(withEarlierArrow, shellFile), entry(validProvider, providerFile)]), true);
+
+  const externalFactoryProvider = `
+    const PermissionContext = createContext<PermissionContextValue | null>(null);
+    export const PermissionProvider = ({ children }) => {
+      const factory = () => {
+        if (state.status !== "ready") return null;
+        return {
+          access: state.access,
+          canUse: (entityKey, permissionKey) => canUseEntityOperation(state.access, entityKey, permissionKey),
+        };
+      };
+      const value = useMemo<{ canUse: (e: string, p: string) => boolean } | null>(factory, [state]);
+      return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
+    };
+    export const usePermission = (): PermissionContextValue =>
+      useContext(PermissionContext) ?? { canUse: () => false };
+  `;
+  assert.equal(navigationGate([entry(validShell, shellFile), entry(externalFactoryProvider, providerFile)]), true);
+
+  const ambiguousJs = validProvider;
+  const unsafeTsx = validProvider.replace('canUseEntityOperation(state.access, entityKey, permissionKey)', 'true');
+  assert.equal(navigationGate([
+    entry(validShell, shellFile),
+    entry(ambiguousJs, '/app/lib/permissions/PermissionProvider.js'),
+    entry(unsafeTsx, '/app/lib/permissions/PermissionProvider.tsx'),
+  ]), false, 'ambiguous sibling .js and .tsx must fail closed');
+});
+
+// Major #2 regressions: navigation permission constants & conditional rendering.
+test('Major #2: META_ENTITY_READ TS constants, aliases, and object lookups pass while spoofed constants fail', () => {
+  for (const [label, decl, keyExpr, expected] of [
+    ['as const', "export const META_ENTITY_READ = 'meta.entity.read' as const;", 'META_ENTITY_READ', true],
+    ['typed const', "export const META_ENTITY_READ: PermissionKey = 'meta.entity.read';", 'META_ENTITY_READ', true],
+    ['satisfies', "export const META_ENTITY_READ = 'meta.entity.read' satisfies PermissionKey;", 'META_ENTITY_READ', true],
+    ['template literal', 'export const META_ENTITY_READ = `meta.entity.read`;', 'META_ENTITY_READ', true],
+    ['inline as const', '', "'meta.entity.read' as const", true],
+    ['local const alias chain', "const KEY = 'meta.entity.read' as const;\nconst META_ENTITY_READ = KEY;", 'META_ENTITY_READ', true],
+    ['custom local const name', "const ENTITY_READ_KEY = 'meta.entity.read' as const;", 'ENTITY_READ_KEY', true],
+    ['const object member lookup', "const PERMISSION_KEYS = { META_ENTITY_READ: 'meta.entity.read' } as const;", 'PERMISSION_KEYS.META_ENTITY_READ', true],
+    ['const object destructuring', "const PERMISSION_KEYS = { META_ENTITY_READ: 'meta.entity.read' } as const;\nconst { META_ENTITY_READ } = PERMISSION_KEYS;", 'META_ENTITY_READ', true],
+    ['spoofed as const', "export const META_ENTITY_READ = 'data.record.read' as const;", 'META_ENTITY_READ', false],
+    ['mutable let', "let META_ENTITY_READ = 'meta.entity.read';", 'META_ENTITY_READ', false],
+    ['spoofed object member', "const PERMISSION_KEYS = { META_ENTITY_READ: 'data.record.read' } as const;", 'PERMISSION_KEYS.META_ENTITY_READ', false],
+    ['destructured unknown props', 'const { META_ENTITY_READ } = props;', 'META_ENTITY_READ', false],
+  ]) {
+    const source = `
+      ${decl}
+      export const AppShell = () => {
+        const filtered = objects.filter((item: Entity) => canUseEntityOperation(access, item.entityKey, ${keyExpr}));
+        return <ObjectNavigation items={filtered} />;
+      };
+    `;
+    assert.equal(navigationGate([entry(source, '/app/AppShell.tsx')]), expected, label);
+  }
+
+  // Module-level const declared below component
+  const hoistedGood = `
+    export function AppShell() {
+      const filtered = objects.filter(item => canUseEntityOperation(access, item.entityKey, META_ENTITY_READ));
+      return <ObjectNavigation items={filtered} />;
+    }
+    const META_ENTITY_READ = 'meta.entity.read' as const;
+  `;
+  assert.equal(navigationGate([entry(hoistedGood, '/app/HoistedGood.tsx')]), true);
+  assert.equal(navigationGate([entry(hoistedGood.replace('meta.entity.read', 'data.record.read'), '/app/HoistedBad.tsx')]), false);
+});
+
+test('Major #2: conditional rendering slots, logical &&, chained ternaries, let slots, and multiline JSX work symmetrically', () => {
+  for (const [label, body, expected] of [
+    [
+      'logical && slot in arrow component',
+      'const nav = ready && <ObjectNavigation items={filtered} />;\nreturn <Layout>{nav}</Layout>;',
+      true,
+    ],
+    [
+      'logical && slot with raw collection fails',
+      'const nav = ready && <ObjectNavigation items={objects} />;\nreturn <Layout>{nav}</Layout>;',
+      false,
+    ],
+    [
+      'conditional JSX slot rendered via {ready && nav}',
+      'const nav = <ObjectNavigation items={filtered} />;\nreturn <Layout>{ready && nav}</Layout>;',
+      true,
+    ],
+    [
+      'conditional JSX slot returned via ternary',
+      'const nav = <ObjectNavigation items={filtered} />;\nreturn ready ? nav : null;',
+      true,
+    ],
+    [
+      'chained ternary JSX slot',
+      'const nav = mobile ? <MobileSidebar items={filtered} /> : compact ? <CompactMenu items={filtered} /> : <ObjectNavigation items={filtered} />;\nreturn <Layout>{nav}</Layout>;',
+      true,
+    ],
+    [
+      'chained ternary JSX slot with one raw branch fails',
+      'const nav = mobile ? <MobileSidebar items={filtered} /> : compact ? <CompactMenu items={objects} /> : <ObjectNavigation items={filtered} />;\nreturn <Layout>{nav}</Layout>;',
+      false,
+    ],
+    [
+      'multiline unparenthesized return JSX',
+      'return <Layout\n  className="shell"\n>\n  <ObjectNavigation\n    items={filtered}\n  />\n</Layout>;',
+      true,
+    ],
+    [
+      'multiline unparenthesized return JSX with raw fails',
+      'return <Layout\n  className="shell"\n>\n  <ObjectNavigation\n    items={objects}\n  />\n</Layout>;',
+      false,
+    ],
+    [
+      'multiline JSX local const slot without parens',
+      'const nav = <ObjectNavigation\n  items={filtered}\n/>;\nreturn <Layout>{nav}</Layout>;',
+      true,
+    ],
+    [
+      'let conditional slot in if branch',
+      'let nav = null;\nif (ready) {\n  nav = <ObjectNavigation items={filtered} />;\n}\nreturn <Layout>{nav}</Layout>;',
+      true,
+    ],
+    [
+      'let conditional slot with raw collection fails',
+      'let nav = null;\nif (ready) {\n  nav = <ObjectNavigation items={objects} />;\n}\nreturn <Layout>{nav}</Layout>;',
+      false,
+    ],
+    [
+      'slot only tested as condition (not rendered) cannot authorize',
+      'const nav = <ObjectNavigation items={filtered} />;\nreturn <div>{nav ? "ok" : "no"}</div>;',
+      false,
+    ],
+  ]) {
+    for (const wrapperKind of ['arrow', 'function']) {
+      const header = wrapperKind === 'arrow' ? 'export const AppShell = () => {' : 'export function AppShell() {';
+      const source = `
+        ${header}
+          const filtered = objects.filter(item => canUseEntityOperation(access, item.entityKey, META_ENTITY_READ));
+          ${body}
+        }
+      `;
+      assert.equal(navigationGate([entry(source, '/app/ConditionalShell.tsx')]), expected, `${wrapperKind}: ${label}`);
+    }
+  }
+});

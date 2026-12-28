@@ -2,6 +2,10 @@
 
 按记录日期倒序排列。条目包含开发、验证和发布过程，记录日期不代表发布日期。当前使用方法见 [README](README.md) 和各 Skill 的 `SKILL.md`。
 
+## 2026-12-28
+
+- make-app-permission 0.4.19 新增严格只读应用静态核验（`recordWriteMode: "read-only"`，三态反向扫描 UI/Service 写入口，仅 `VERIFIED_READ_ONLY` 豁免 CRUD 存在性检查、`UNPROVEN` 返回 `REVIEW_REQUIRED`、`WRITE_FOUND` 阻断并保留全量检查），同步 `permission-conformance-suite.mjs` 共享 `--config`/`--read-only`（默认 99 项严格超集、只读 45 项）与已证明 Context Hook `canUse` 导航委托；修复字段权限函数提取误命中调用点/TS 接口声明、导航权限常量（`as const`/类型标注/常量别名）与条件渲染（多行 JSX、`&&`/链式三元/条件消费变量）误判，以及严格只读发布门禁示例改用显式测试文件路径防零匹配静默通过。
+
 ## 2026-12-23
 
 - 统一新项目的认证启动和重新登录示例，按当前租户、应用、对象及授权代次核实读取范围，补齐业务拒绝和请求复用验收。保留 Service 独立复核、审批授权及静态审计原判定，区分受控用例与真实租户验证。
