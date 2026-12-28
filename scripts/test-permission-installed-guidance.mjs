@@ -179,6 +179,7 @@ test('只能交接完整目录。复制后删除任一反馈、过滤或运行�
     const run = () => spawnSync(process.execPath, [path.join(tools, 'audit-make-app-permission.mjs'), '--help'], {cwd:host, encoding:'utf8'});
     assert.equal(run().status, 0);
     for (const name of ['administrator-feedback-audit.mjs', 'administrator-feedback-conformance-suite.mjs',
+      'permission-audit-config.mjs', 'readonly-write-surface-audit.mjs',
       'permission-source-bindings.mjs', 'permission-guard-signals.mjs', 'permission-list-signals.mjs', 'permission-row-surfaces.mjs',
       'principal-filter-signals.mjs', 'principal-filter-conformance.mjs','fixed-service-conformance.mjs']) {
       const file = path.join(tools, name);
@@ -208,13 +209,16 @@ test('仓库入口与权限验收保持相同的拒绝反馈、刷新和静态�
   }
 });
 
-test('权限 0.4.18 同包交接固定页面、过滤与严格警告，CI 执行两组专项测试', () => {
+test('权限 0.4.19 同包交接严格只读核验、固定页面、过滤与严格警告，CI 执行专项测试', () => {
   const entry = read('SKILL.md');
-  assert.match(entry, /version: 0\.4\.18\b/);
+  assert.match(entry, /version: 0\.4\.19\b/);
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');
   assert.match(workflow,/node --test skills\/make-app-permission\/scripts\/test-fixed-service-conformance.mjs/);
+  assert.match(workflow,/node skills\/make-app-permission\/scripts\/test-readonly-write-surface-audit.mjs/);
+  assert.doesNotMatch(guide, /--filter\s+@app\/service\s+test\s+--\s+readonly-write-reject/);
+  assert.match(guide, /--dir apps\/service exec node --test test\/readonly-write-reject\.test\.mjs/);
   for (const text of [entry,guide]) assert.match(text,/fixed-service-verification\.md/);
   for (const text of [entry,guide]) {
     assert.match(text, /service-principal-permission\.md#跨请求主体一致性/);

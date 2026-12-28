@@ -141,13 +141,29 @@ Directory and symbol names are host choices, not permission requirements. Symbol
 
 `createCalls` identifies actual UI write boundaries, not trusted payload builders. Each entry has a call `name` (identifier or dotted member), zero-based payload `argument`, and optional DTO `property` such as `data`. Defaults are `createRecord` argument 0 and `createMakeEntityRecord` argument 0/property `data`; a configured name replaces that default signature, other names add boundaries. For `createRecordForApproval(entityKey, payload, relations, key)`, configure `{ "name": "createRecordForApproval", "argument": 1 }`. Unknown options, duplicate names, invalid indices and configured names with no actual call fail; no check can be skipped by configuration. A project with no recognized create call cannot pass by merely defining a builder elsewhere.
 
+For a strictly read-only Make App (zero business-record creation, update, bulk update, deletion, or record-attachment write paths in both UI and Service), declare `"recordWriteMode": "read-only"` in `--config <json-file>` instead of inventing dead write stubs or bypassing the audit:
+
+```json
+{
+  "recordWriteMode": "read-only"
+}
+```
+
+`"recordWriteMode"` accepts `"read-write"` (default) or `"read-only"`, and `"read-only"` cannot be combined with `createCalls` (exit 2). This is not a check-skip option and operates in three states over **raw** (pre-symbol-alias) non-empty UI and Service runtime sources (`readonly-write-surface-audit.mjs`):
+
+- `WRITE_FOUND` (exit 1 `FAIL`): any business-record, approval-mutation, or record-attachment write surface is detected in UI or Service (record/approval write routes including sub-routers, Make Data/Workflow write targets or methods, adapter/repository write calls and aliased imports, HTTP write requests, active JSX/CanvasTable edit props or events, and static/dynamic runtime `@qfei-design/make-app-actions` imports). The audit emits `read_only_host_has_write_surface` with file/line diagnostics and retains all CRUD write checks.
+- `UNPROVEN` (exit 2 `REVIEW_REQUIRED`): no definite write was matched, but an unresolved write candidate exists on a tracked boundary (such as an unresolved route/HTTP URL, unresolved options/Make target on `/data/v1`, or unresolved JSX spread on a record table). The audit suspends CRUD write-existence failures during review so the candidate diagnostics remain distinct, exits nonzero (`2`), and never auto-passes (`read_only_write_surface_unproven`).
+- `VERIFIED_READ_ONLY` (exit 0 `PASS` when all read-side checks also pass): all covered UI and Service boundaries are verified write-free (`ui=0, service=0`) after explicitly distinguishing non-record surfaces per call (Auth/OAuth, IAM `/principal/permission`, Make Agent `/agent/v1`, Entity Preset `/preset/v1/entity`, BPM read-only queries, Analytics/read queries, and TypeScript type-only declarations/imports).
+
+Empty or unreadable UI/Service runtime sources fail closed (`no_ui_source`, `no_service_source`, `source_file_unreadable`) and can never obtain read-only mode. Even under `VERIFIED_READ_ONLY`, all IAM proxy, `meta.entity.read` route/navigation, `meta.field.read`, `data.record.read` gating and row-clearing, Schema refresh, administrator feedback, `fieldAccess` array-semantics, and anti-footgun checks (such as rejecting any legacy `canUpdateEntityField` calling `meta.field.update` or `canCreateEntityField` missing `data.record.create`, across function/arrow/object/class definitions) remain mandatory.
+
 优先配置真正的业务创建入口。只在已核实共享传输签名时，新增自定义 `createCalls` 项才可指定 `methodArgument`。例如 `sendRequest(path, method, body, signal)` 使用 `{"name":"sendRequest","argument":2,"methodArgument":1}`。两个下标从零开始且不同，不允许为默认创建函数配置方法下标。仅明确的 GET/HEAD 字面量且载荷缺省或可识别为 `undefined` 才排除。带载荷、动态方法、展开参数及未知写入继续检查。不得按路径猜测读写，必须用实际请求验证配置，证明夹带未授权字段会失败。只剩读请求仍缺少创建证据。
 
 `create calls` 列出识别数 `checked`、局部过滤证据数 `filtered`、来源未证明数 `unproven` 和待复核数 `review`。`checked=0` 报 `create_call_not_recognized`，先核对目录和创建接口配置；`create_payload_unverified_call` 列出已识别调用的文件、行号和载荷参数。跨回调 `prepare → create` 仍不追踪，无法证明时保留 FAIL（退出码 1）；不能直接断言业务授权缺失，也不能据此通过验收，需结合下述生产调用链测试复核。
 
 The audit additionally recognizes generation-based context refresh (permission → fresh Schema → atomic context publication), navigation filtered from that context's Schema, whole-content permission guards and row-clearing enabled hooks consumed by the table. The refreshing effect's dependency array may contain other members alongside its generation key, in any order; an unrelated effect cannot supply that dependency. It checks necessary boolean conditions, including parentheses and guarded alternatives: `true || readable`, inverted permissions and OR between independent required permissions cannot establish a gate. The hook's actual enabled argument must consume the gate; mentioning it in another argument does not count. A nullable context wrapper is recognized only with the corresponding context's guarded generation provider; production tests still verify actual mounting and identity changes.
 
-按[逐表回归](#从授权判断验证到最终输入)核对实际呈现。导航支持直接 visible/enabled、当前项过滤和一层函数组件透传（同文件或相对命名导入）。未使用的 JSX、被改写的集合和其他安全菜单均不能作证。共享列表沿页面、委托 Hook 和列表 Hook 的相对命名导入验证。整体卸载时核对实际挂载的 Provider、路由表、同对象守卫和子树清理。保留独立新建资格，不为通过扫描增减授权门槛。
+按[逐表回归](#从授权判断验证到最终输入)核对实际呈现。导航支持直接 visible/enabled、当前项过滤、一层函数组件透传（同文件或相对命名导入），以及同文件或相对命名导入的已证明 Context Hook 两参包装调用（例如 `permission.canUse(entity.key, META_ENTITY_READ)`，前提是该 Context 的全部 Provider 均无展开覆盖且直接委托 `canUseEntityOperation(..., entityKey, permissionKey)`、`createContext` 初始值与单层 `??` 兜底均显式返回 `false`、且调用端 Hook 未被遮蔽或二次取值）。未使用的 JSX、被改写的集合和其他安全菜单均不能作证。共享列表沿页面、委托 Hook 和列表 Hook 的相对命名导入验证。整体卸载时核对实际挂载的 Provider、路由表、同对象守卫和子树清理。保留独立新建资格，不为通过扫描增减授权门槛。
 
 - `delete_surface_unverified` 表示未识别到删除能力。核对 UI、批量入口及 Service 路由，用负例确认没有转发删除请求。发现删除实现仍须证明 `data.record.delete` 和提交授权。没有对应能力不得新增按钮、授权或伪造入口。缺证继续失败，不能自动豁免。
 
@@ -193,6 +209,8 @@ node "<skill-dir>/scripts/permission-conformance-suite.mjs" "<adapter-module>"
 ```
 
 For TypeScript adapters, invoke the command with the project's existing TypeScript runner. The adapter must delegate to production App code rather than duplicate permission logic. Test operation gates, current-App/entity isolation, response validation, field visibility, editability, submit filtering, refresh and host field capabilities. Fixture behavior is not authority for a backend aggregation rule or a client-side resource priority.
+
+For a verified strictly read-only host (passed `audit-make-app-permission.mjs` with `"recordWriteMode": "read-only"` and `VERIFIED_READ_ONLY` `ui=0, service=0`) that omits write helpers (`canCreateEntityField`, `canUpdateEntityField`, `isCreateCapableField`, `isEditCapableField`), pass the same `--config <json-file>` (or standalone `--read-only`) to `permission-conformance-suite.mjs` with a thin adapter exporting `normalizeAccess`, `canUseEntityOperation`, and `canReadEntityField`. Keep `principal-response-conformance-suite.mjs` mandatory. Do not register explicit `app.post`/`patch`/`delete` stub handlers on business-record write paths; instead omit all business-record write routes so Service's default 404 (or framework 405 Method Not Allowed) rejects write requests, and replace `write-permission-conformance-suite.mjs` with Service/UI negative tests asserting 404/405 and zero upstream write calls across `POST`/`PUT`/`PATCH`/`DELETE` for records, bulk, cells, lookup-relations, record files, and applicable approval mutations. Wire both `audit-make-app-permission.mjs --config` and `permission-conformance-suite.mjs --config` to the same checked-in config file in the host's single test/publish gate so both derive read-only mode from one contract.
 
 ## UI 提交与 Service 写入边界契约
 
@@ -265,6 +283,20 @@ node tools/make-app-permission/audit-make-app-permission.mjs . \
 只读范围按对象核对 UI 和 Service 的写入入口，逐个验证未提供的操作在 Service 被拒且下游写请求为 0。保留原始 `FAIL`，不得通过缩小扫描目录或补造权限消除诊断。
 
 - Make the host's default test, CI workflow, or publish verification invoke the audit, pure-model conformance, UI/Service write conformance and UI wire-response conformance. A change record stating that two projects passed once is acceptance evidence, not a continuing gate.
+- For a verified strictly read-only host, commit one shared config file (for example `tools/make-app-permission/config.json` containing `{"recordWriteMode":"read-only"}`) and wire all four read-only gate checks in `package.json` so `verify:publish` runs them together from that single config. Target the concrete negative test file directly (for example via `--dir apps/service exec node --test <file>` or the host's TypeScript test runner without `--passWithNoTests`) so a missing directory, renamed package, or missing/empty negative test file exits nonzero — never use an unguarded `--filter <pkg> test -- <pattern>` that can exit 0 when zero packages or zero tests match:
+
+```json
+{
+  "scripts": {
+    "permission:audit": "node tools/make-app-permission/audit-make-app-permission.mjs . --config tools/make-app-permission/config.json --feedback-adapter test/adapters/administrator-feedback.mjs",
+    "permission:conformance": "node tools/make-app-permission/permission-conformance-suite.mjs test/adapters/permission-model.mjs --project-root . --config tools/make-app-permission/config.json",
+    "permission:wire": "node tools/make-app-permission/principal-response-conformance-suite.mjs test/adapters/principal-response.mjs",
+    "permission:readonly-reject": "corepack pnpm --dir apps/service exec node --test test/readonly-write-reject.test.mjs",
+    "permission:gate": "corepack pnpm run permission:audit && corepack pnpm run permission:conformance && corepack pnpm run permission:wire && corepack pnpm run permission:readonly-reject"
+  }
+}
+```
+
 - Add a host contract test that asserts the gate commands still exist and that the vendored/current runners contain the multi-state-array audit and behavior cases.
 - Treat source-to-installed-Skill comparison as a local install/release verification. Generic CI must not require a developer home-directory copy.
 

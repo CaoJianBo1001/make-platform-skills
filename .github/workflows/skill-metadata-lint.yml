@@ -39,6 +39,7 @@ jobs:
           node skills/make-app-permission/scripts/test-permission-conformance-suite.mjs
           node skills/make-app-permission/scripts/test-write-permission-conformance-suite.mjs
           node skills/make-app-permission/scripts/test-audit-make-app-permission.mjs
+          node skills/make-app-permission/scripts/test-readonly-write-surface-audit.mjs
           node --test skills/make-app-permission/scripts/test-permission-runtime-signals.mjs
           node --test skills/make-app-permission/scripts/test-create-payload-signals.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs
