@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.21
+// make-app-permission contract version: 0.4.22
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -93,10 +93,12 @@ let createSummary;
 const createCalls = [...defaultCreateCalls.filter(call=>!config.createCalls?.some(configured=>configured.name === call.name)),...(config.createCalls ?? [])];
 const payloads = auditCreatePayloads(uiSources,createCalls);
 const serviceSources = rawService.map(stripComments);
+const boundTargets = [];
 const findings = serviceSources.flatMap((source,index) => principalFilterSignals(source,
   name=>importedSource(serviceSources,serviceFiles,source,name),
   {
     resolveTypeImport: name => importedTypeSource(serviceSources, serviceFiles, source, name),
+    observeTarget: bound => boundTargets.push(bound),
     serviceSources,
   })
   .map(signal => ({ ...signal, sourceIndex:index, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
@@ -105,6 +107,9 @@ const candidate = findings.length === 1 && findings[0].kind === 'literal' ? find
 checkSourceRoots();
 checkReadOnlyWriteSurface();
 const proof = await checkFixedService();
+// Only the checks that can consume fixed-page evidence are dependent.
+// The preflight failure always remains in failures and blocks the audit.
+const dependent = proof.coverageBlocked ? [] : failures;
 checkServiceContract();
 await checkPrincipalFilters();
 checkUiContract();
@@ -260,9 +265,13 @@ async function checkFixedService() {
     console.log('record deletion: '+(result.noDelete ? 'absent in source and mounted routes, DELETE rejected' : 'static checks required'));
     return result;
   } catch (error) {
-    failures.push(error instanceof RouteCoverageError
-      ? 'fixed_service_conformance_failed: fixed route coverage unproven; behavior checks not run. Remaining static diagnostics still apply.'
-      : 'fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
+    if(error instanceof RouteCoverageError) {
+      const site=error.cause?.site;
+      const where=site ? ' ('+path.relative(root,site.file)+':'+site.line+')' : '';
+      failures.push('fixed_service_conformance_failed: fixed route coverage unproven; behavior checks not run'+where);
+      return {coverageBlocked:true};
+    }
+    failures.push('fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
     return {};
   }
 }
@@ -333,8 +342,9 @@ function checkServiceContract() {
   if (!/\/api\/make\b/.test(serviceText) || !/(makeIamGatewayScope|IAM_SCOPE|gatewayScope|api\/make)/.test(serviceText)) {
     warnings.push('iam_api_make_scope_not_obvious: could not find an explicit /api/make scope for IAM upstream');
   }
-  if (!proof.gateway && (!/MakeService\.GetResource/.test(serviceText) || !/X-Make-Target/i.test(serviceText))) {
-    failures.push('iam_target_header_missing: Service must send X-Make-Target: MakeService.GetResource');
+  const joined = boundTargets.length > 0 && boundTargets.every(Boolean);
+  if (!proof.gateway && ((!joined && !/MakeService\.GetResource/.test(serviceText)) || !/X-Make-Target/i.test(serviceText))) {
+    dependent.push('iam_target_header_missing: verify X-Make-Target: MakeService.GetResource on the actual IAM request');
   }
   if (!/meta\/app/.test(serviceText) || !/appKey/.test(serviceText)) {
     failures.push('app_scope_missing: Service must build scope make://<tenantId>/meta/app/<appKey>');
@@ -477,7 +487,7 @@ function checkUiContract() {
   for (const key of waiveWriteExistence ? ['read'] : ['read', 'create', 'update', 'delete']) {
     if (key === 'delete' && proof.noDelete) continue;
     if (!new RegExp(`data\\.record\\.${key}`).test(uiRuntimeText)) {
-      failures.push(`operation_key_missing_${key}: UI permission model must include data.record.${key}`);
+      (key==='delete' ? dependent : failures).push(`operation_key_missing_${key}: UI permission model must include data.record.${key}`);
     }
   }
   if (!/meta\.entity\.read/.test(uiRuntimeText)) {
@@ -532,7 +542,7 @@ function checkUiContract() {
     failures.push('create_field_permission_uses_wrong_field_dimension: metadata field operations do not grant record creation');
   }
   if (!waiveWriteExistence && !proof.createFields && !/createFields/.test(uiRuntimeText)) {
-    failures.push('create_fields_contract_missing: UI schema and create form must preserve and consume createFields');
+    dependent.push('create_fields_contract_missing: UI schema and create form must preserve and consume createFields');
   }
   if (/createFields\s*(?:\?\?\s*|\|\|\s*)(?:[^;\n]*\.)?fields\b/.test(uiRuntimeText)) {
     failures.push('create_fields_fallback_to_visible_fields: missing createFields must produce an empty create form');
@@ -575,10 +585,10 @@ function checkUiContract() {
       site.props.join(', ') + ' through to rendered entries; a separate filtered collection cannot prove meta.entity.read for this menu');
   }
   if (!proof.routes && !hasRouteGuardSignal(uiRuntimeText)) {
-    failures.push('route_guard_missing: UI must block direct URL access to schema-missing objects and unauthorized fixed routes');
+    dependent.push('route_guard_missing: UI must block direct URL access to schema-missing objects and unauthorized fixed routes');
   }
   if (!proof.routes && !hasEntityRouteGuardSignal(uiRuntimeText)) {
-    failures.push('entity_route_not_gated_by_meta_entity_read: dynamic entity routes must require meta.entity.read');
+    dependent.push('entity_route_not_gated_by_meta_entity_read: dynamic entity routes must require meta.entity.read');
   }
   if (navigation.missingGates.length || (!navigation.unverified.length && !navigation.verified
     && (navigation.hasEntries || (!proof.navigation && !signals.navigation)))) {
@@ -593,7 +603,7 @@ function checkUiContract() {
     failures.push('table_headers_tied_to_record_read: authorized columns must derive from meta.field.read; replace denied business content rather than emptying its columns');
   }
   if (!signals.rows && !pending.some(tags=>tags.length) && !proof.revoke) {
-    failures.push('record_rows_not_cleared_on_read_revoke: denied data.record.read must render an empty row set and clear cached record values');
+    dependent.push('record_rows_not_cleared_on_read_revoke: denied data.record.read must render an empty row set and clear cached record values');
   }
   checkRowSites();
   if (!waiveWriteExistence) {
@@ -605,7 +615,7 @@ function checkUiContract() {
     }
     const deleteControl = /(onDelete|deleteRecord|canDelete)/.test(uiRuntimeText);
     if (!deleteControl && !/['"]DELETE['"]|\bDeleteResource\b/.test(uiRuntimeText + '\n' + serviceText)) {
-      if (!proof.noDelete) failures.push('delete_surface_unverified: no recognized delete operation; verify UI and Service absence with negative tests, do not add a delete action or grant just for audit');
+      if (!proof.noDelete) dependent.push('delete_surface_unverified: no recognized delete operation; verify UI and Service absence with negative tests, do not add a delete action or grant just for audit');
     } else if (!deleteControl || !/DATA_RECORD_DELETE|data\.record\.delete/.test(uiRuntimeText)) {
       failures.push('delete_gate_missing: verify the delete entry and submission require data.record.delete');
     }
@@ -621,10 +631,10 @@ function checkUiContract() {
     if (!payloads.checked) {
       failures.push('create_call_not_recognized: no production create call was recognized; check source roots and configure createCalls for the actual create boundary before reviewing payload filtering');
     } else if (payloads.failures.length && !proof.createSite) {
-      failures.push('create_payload_filter_not_obvious: the recognized create calls include payloads whose allowlisted source could not be proved locally');
+      dependent.push('create_payload_filter_not_obvious: the recognized create calls include payloads whose allowlisted source could not be proved locally');
       for (const call of payloads.failures) {
         const line = uiSources[call.fileIndex].slice(0,call.index).split('\n').length;
-        failures.push(`create_payload_unverified_call: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}:${line}: ${call.name}: payload argument[${call.argument}] (${call.origin})${call.property ? ` property ${call.property}` : ''} source unproven; raw inputs, imported builders and cross-callback sources require production-call evidence; this is not proof of an authorization defect`);
+        dependent.push(`create_payload_unverified_call: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}:${line}: ${call.name}: payload argument[${call.argument}] (${call.origin})${call.property ? ` property ${call.property}` : ''} source unproven; raw inputs, imported builders and cross-callback sources require production-call evidence; this is not proof of an authorization defect`);
       }
     }
     for (const call of payloads.reviews) reviews.push(`create_payload_branch_requires_review: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}: ${call.name} consumes a filtered payload plus an unproven branch or transform; verify its production inputs and outgoing fields with host tests`);
@@ -637,7 +647,7 @@ function checkUiContract() {
     && !signals.refresh
     && !/(?:refreshSchema|reloadSchema|invalidateSchema|clearSchema)\s*\(|(?:schemaGeneration|accessGeneration|permissionGeneration)\s*(?:\+\+|[+]?=|:)/.test(uiRuntimeText)
   ) {
-    failures.push('permission_refresh_does_not_refresh_schema: permission refresh must invalidate or reload permission-trimmed schema');
+    dependent.push('permission_refresh_does_not_refresh_schema: permission refresh must invalidate or reload permission-trimmed schema');
   }
 }
 
@@ -1689,6 +1699,10 @@ function printResult() {
     console.log('status: FAIL');
     console.log('\nFailures:');
     for (const failure of failures) console.log(`- ${failure}`);
+    if (proof.coverageBlocked && dependent.length) {
+      console.log('\nDependent static diagnostics (still blocking):');
+      for (const issue of dependent) console.log(`- ${issue}`);
+    }
   } else if (reviews.length > 0) {
     console.log('status: REVIEW_REQUIRED');
   } else {

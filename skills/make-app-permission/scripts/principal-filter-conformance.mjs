@@ -169,12 +169,16 @@ async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions,
 }
 
 async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, status, payload, tamper, actorId) {
+  const scopeOnly = !Object.hasOwn(expected,'filter');
+  const [, , tenantId, , , appKey] = expected.scope.split('/');
   const input = tamper ? {scope:'make://other/meta/app/Other', permissionKeys:['data.record.delete'],
     expression:'invalid', filter:{expression:'invalid'}} : {};
+  if (tamper && scopeOnly) Object.assign(input,{tenantId:tenantId+'0',appKey:appKey+'Other'});
   const cookie = 'session=audit-test-only';
   const app = new URL(appOrigin);
   const protocol = app.protocol.slice(0, -1);
   const headers = {...input, cookie, host:app.host};
+  if (tamper && scopeOnly) Object.assign(headers,{'x-tenant-id':input.tenantId,'x-make-app-key':input.appKey});
   const observed = [];
   // A parser that rebuilds a compact response must fail the byte comparison.
   const outgoing = JSON.stringify(payload, null, 2) + '\n';
@@ -188,10 +192,14 @@ async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, s
   assert.equal(observed.length, 1);
   const request = observed[0];
   const endpoint = gatewayOrigin + '/api/make/iam/v1/principal/permission';
-  const appKey = expected.scope.split('/').at(-1);
   const query = new URLSearchParams({appKey}).toString();
-  assert.ok(request.url === endpoint || request.url === endpoint+'?'+query, 'incorrect IAM endpoint or App');
-  if (request.headers.has('X-Make-App-Key')) assert.equal(request.headers.get('X-Make-App-Key'), appKey);
+  if (scopeOnly) {
+    assert.equal(request.url,endpoint+'?'+query,'scope-only IAM must bind the configured App');
+    const tenant = request.headers.get('X-Tenant-Id');
+    if (tenant !== null) assert.equal(tenant, tenantId, 'X-Tenant-Id must match the trusted tenant');
+    assert.match(request.headers.get('Content-Type') ?? '',/^application\/json(?:;\s*charset=utf-8)?$/i);
+  } else assert.ok(request.url === endpoint || request.url === endpoint+'?'+query, 'incorrect IAM endpoint or App');
+  if (scopeOnly || request.headers.has('X-Make-App-Key')) assert.equal(request.headers.get('X-Make-App-Key'), appKey);
   assert.equal(request.method, 'POST');
   assert.equal(request.headers.get('Cookie'), cookie);
   assert.equal(request.headers.get('X-Forwarded-Host'), app.host);
@@ -204,7 +212,7 @@ async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, s
 }
 
 async function exerciseRoutes(exerciseRoute, target, expression, success, actorId) {
-  const body = {scope:target.scope, filter:{expression}};
+  const body = expression===undefined ? {scope:target.scope} : {scope:target.scope, filter:{expression}};
   await checkRoute(exerciseRoute, target, body, 200, success, false, actorId);
   for (const [status, payload] of [
     [200, success],
@@ -213,6 +221,15 @@ async function exerciseRoutes(exerciseRoute, target, expression, success, actorI
     [403, {code:403, msg:'denied'}],
     [503, {code:503, msg:'unavailable'}],
   ]) await checkRoute(exerciseRoute, target, body, status, payload, true, actorId);
+}
+
+// Independent evidence for a custom transport. It cannot clear a source
+// finding or establish equivalence for a permission filter.
+export async function verifyScopeRoute(exerciseRoute, target) {
+  const pinned=structuredClone(target);
+  checkOrigins(pinned);
+  const success={code:200,data:{scope:pinned.scope,principal:'user:fixture',permissions:[]}};
+  await exerciseRoutes(exerciseRoute,pinned,undefined,success,'fixture');
 }
 
 // Route observation is independent of paired decision evidence. A successful

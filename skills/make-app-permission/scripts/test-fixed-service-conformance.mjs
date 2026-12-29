@@ -185,3 +185,53 @@ test('unrelated file function arguments in a router module do not register pages
     "const path = getFile(); const info = encodeURI(path);",
   ])verifyRouteCoverage([router+helper],['/one']);
 });
+
+test('仅识别可证明的路由比较，拒绝冒名、遮蔽、计算表达式和未覆盖选项',async()=>{
+  const {verifyRouteCoverage}=await import('./fixed-service-conformance.mjs');
+  const router="const routes=[{path:'/box'},{path:'/people'}];";
+  const move="import {useBlocker} from 'react-router'; useBlocker(({currentLocation,nextLocation})=>currentLocation.pathname !== nextLocation.pathname);";
+  const select="const target=ok?'/box':'/people'; const keep=location.pathname===target;";
+  const verify=source=>verifyRouteCoverage([router,source],['/box','/people']);
+  verify(move+select);
+  for(const source of [
+    move.replace('react-router','other'), move.replace(' useBlocker(', ' function alternate(useBlocker){useBlocker(')+'}',
+    move.replace('!== nextLocation','!== other'), move.replace('nextLocation.pathname','nextLocation.pathname+extra'),
+    move+'if (pathname===dynamic.pathname) enter();', move+"if (pathname==='/extra') enter();",
+    select.replace("'/people'","'/private'"),select.replace("'/people'",'config.path'),
+    select.replace('const target','let target'),select.replace('===target','===target+id'),
+    select.replace('const keep','const keep=target=>target && location.pathname===target; const other'),
+    select.replace('const keep','function go(target){const keep')+'}',
+    select.replace('const keep','for(const target of routes) if(location.pathname===target) enter();const keep'),
+    select.replace('const keep=location.pathname===target;','function go(target,active=location.pathname===target){}'),
+  ]) assert.throws(()=>verify(source),undefined,source);
+});
+
+test('固定记录地址按调用处的绑定和实际跳转核对',async t=>{
+  const {verifyRouteCoverage}=await import('./fixed-service-conformance.mjs');
+  const builder="const url=(id:string)=>'/items/'+encodeURIComponent(id);";
+  const setup="import {useNavigate} from 'react-router-dom'; function useEditor(){const next=useNavigate();";
+  const body="const path=url(id);if(view.path===path)return;view.path=path;";
+  const base=setup+builder+'function change(){'+body;
+  const go='void next({pathname:path},{replace:true});';
+  const verify=(middle='',end=go,prefix=base)=>verifyRouteCoverage([prefix+middle+end+'}}'],['/items/1']);
+  for(const code of ['function change(){'+builder+body+go+'}', 'function change(){'+body+go+'}'+builder])
+    verifyRouteCoverage([setup+code+'}'],['/items/1']);
+  const saved='const pos=offset();if(active) remember(pos);';
+  await t.test('无关函数的同名参数不遮蔽地址或跳转',()=>{
+    verify(saved,go,'function format(url:string,next,useNavigate){return url.trim();}'+base);
+  });
+  for(const middle of ['',saved]) {
+    verify(middle);
+    for(const extra of [',search:location.search,hash:location.hash',',search:""',',search,hash,'])
+      await t.test((middle?'保存状态后':'直接')+extra,()=>verify(middle,go.replace('pathname:path','pathname:path'+extra)));
+    for(const src of [base.replace('react-router-dom','fake'),base.replace('useEditor()','useEditor(useNavigate)'),
+      base.replace('change()','change(url)'),base.replace('change()','change(next)')])
+      assert.throws(()=>verify(middle,go,src));
+    assert.throws(()=>verify(middle,go.replace('next','report'),'function report(value){}'+base));
+  }
+  for(const change of ['path=other;', 'view.path=other;', 'if(ok)return;', 'send(path);','navigate(other);','if(ready) ']) {
+    assert.throws(()=>verify(change),undefined,change);
+  }
+  for(const field of ['pathname:other','pathname:path,...extra','pathname:path,pathname:other','pathname:path,[key]:other'])
+    assert.throws(()=>verify('',go.replace('pathname:path',field)));
+});

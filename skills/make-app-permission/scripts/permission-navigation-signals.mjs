@@ -1295,7 +1295,7 @@ export function navigationEvidence(entries) {
       }
       const owner = ownerAt(context, tag.index);
       if (owner && !owner.rendered.includes(tag)) continue;
-      let proof;
+      let proof, sites;
       if (isNavigation(tag.name)) {
         if (!tag.uncertain && ![...tag.props.keys()].some(prop => collectionProps.has(prop) || ['visible', 'enabled'].includes(prop))) continue;
         const collections = [...tag.props].filter(([prop]) => collectionProps.has(prop));
@@ -1318,13 +1318,19 @@ export function navigationEvidence(entries) {
         for (const consumer of consumed) forwarded.add(consumer);
         const props = forwardedProps(target.context, target.definition, consumed);
         proof = !tag.uncertain && props.length > 0 && props.every(prop => collectionProof(context, tag.props.get(prop), tag.index, contextCanUse));
+        // Without proven forwarding, locate the menu itself. Rendering the
+        // wrapper does not imply rendering its conditional navigation.
+        if (!props.length) sites = consumed.map(consumer => [consumer, target.context]);
       }
       evidence.set(tag, Boolean(proof));
-      if (!proof) missing.set(tag, { file: context.file, line: context.source.slice(0, tag.index).split('\n').length });
+      if (!proof) missing.set(tag, sites ?? [[tag, context]]);
     }
   }
   const roots = [...evidence.keys()].filter(tag => !forwarded.has(tag));
   const verified = !unverified.length && roots.length > 0 && roots.every(tag => evidence.get(tag));
-  const missingGates = roots.filter(tag => missing.has(tag)).map(tag => missing.get(tag));
+  const locations = new Map(roots.flatMap(tag => missing.get(tag) ?? []));
+  const missingGates = Array.from(locations, ([tag, context]) => ({
+    file: context.file, line: context.source.slice(0, tag.index).split('\n').length,
+  }));
   return { verified, unverified, hasEntries: evidence.size > 0, missingGates };
 }

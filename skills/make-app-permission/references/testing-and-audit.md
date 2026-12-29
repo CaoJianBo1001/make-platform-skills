@@ -269,6 +269,15 @@ The loader returns a validated `{principal,scope,permissions}` DTO on success. P
 node tools/make-app-permission/audit-make-app-permission.mjs .
 ```
 
+交接时记录可信来源提交、Skill 版本及完整 `scripts/` 摘要。配置、适配器和锁文件放在工具目录外。对同版不同来源、缺文件或依赖漂移，先用可信工具比对，再运行宿主门禁。旧项目按原锁定来源核验，不能用待测副本自己算的摘要作期望。
+
+```bash
+node "<skill-dir>/scripts/check-installed-skill-sync.mjs" --scripts-sha256 "<skill-dir>/scripts"
+node "<skill-dir>/scripts/check-installed-skill-sync.mjs" --scripts-sha256 tools/make-app-permission "<expected-sha256>"
+```
+
+第一条只生成来源摘要。第二条传入已锁定的摘要，匹配返回 0、差异返回 1、参数或读取错误返回 2。缺少可信基线不能声明同版一致。升级后重跑宿主审计，保留升级前后的原始结果。
+
 默认目录覆盖全部权限代码时无需创建配置。使用非默认共享权限目录时须传入 `--config`，使用公共权限提示时须传入[反馈适配器](#administrator-feedback-gate)。两者同时适用时，在同一条命令中保留两项参数。以下示例的 `test/permission-audit.json` 同时覆盖一个默认目录和一个自定义目录。
 
 ```json
@@ -283,13 +292,13 @@ node tools/make-app-permission/audit-make-app-permission.mjs . \
 只读范围按对象核对 UI 和 Service 的写入入口，逐个验证未提供的操作在 Service 被拒且下游写请求为 0。保留原始 `FAIL`，不得通过缩小扫描目录或补造权限消除诊断。
 
 - Make the host's default test, CI workflow, or publish verification invoke the audit, pure-model conformance, UI/Service write conformance and UI wire-response conformance. A change record stating that two projects passed once is acceptance evidence, not a continuing gate.
-- For a verified strictly read-only host, commit one shared config file (for example `tools/make-app-permission/config.json` containing `{"recordWriteMode":"read-only"}`) and wire all four read-only gate checks in `package.json` so `verify:publish` runs them together from that single config. Target the concrete negative test file directly (for example via `--dir apps/service exec node --test <file>` or the host's TypeScript test runner without `--passWithNoTests`) so a missing directory, renamed package, or missing/empty negative test file exits nonzero — never use an unguarded `--filter <pkg> test -- <pattern>` that can exit 0 when zero packages or zero tests match:
+- For a verified strictly read-only host, commit one shared config file (for example `test/permission-audit.json` containing `{"recordWriteMode":"read-only"}`) and wire all four read-only gate checks in `package.json` so `verify:publish` runs them together from that single config. Target the concrete negative test file directly (for example via `--dir apps/service exec node --test <file>` or the host's TypeScript test runner without `--passWithNoTests`) so a missing directory, renamed package, or missing/empty negative test file exits nonzero — never use an unguarded `--filter <pkg> test -- <pattern>` that can exit 0 when zero packages or zero tests match:
 
 ```json
 {
   "scripts": {
-    "permission:audit": "node tools/make-app-permission/audit-make-app-permission.mjs . --config tools/make-app-permission/config.json --feedback-adapter test/adapters/administrator-feedback.mjs",
-    "permission:conformance": "node tools/make-app-permission/permission-conformance-suite.mjs test/adapters/permission-model.mjs --project-root . --config tools/make-app-permission/config.json",
+    "permission:audit": "node tools/make-app-permission/audit-make-app-permission.mjs . --config test/permission-audit.json --feedback-adapter test/adapters/administrator-feedback.mjs",
+    "permission:conformance": "node tools/make-app-permission/permission-conformance-suite.mjs test/adapters/permission-model.mjs --project-root . --config test/permission-audit.json",
     "permission:wire": "node tools/make-app-permission/principal-response-conformance-suite.mjs test/adapters/principal-response.mjs",
     "permission:readonly-reject": "corepack pnpm --dir apps/service exec node --test test/readonly-write-reject.test.mjs",
     "permission:gate": "corepack pnpm run permission:audit && corepack pnpm run permission:conformance && corepack pnpm run permission:wire && corepack pnpm run permission:readonly-reject"

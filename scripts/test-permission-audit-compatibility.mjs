@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import test from 'node:test';
 import { feedbackFixture, filteredRequestFixture, goodFiles } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 import { fixedHostSource as harness } from './lib/permission-fixed-host.mjs';
+import { verifyScopeRoute } from '../skills/make-app-permission/scripts/principal-filter-conformance.mjs';
 import { direct, expect, fixture, pageFile, serviceFile } from './lib/permission-audit-fixture.mjs';
 
 test('参数解析拒绝重复值、选项冒充模块和未授权配置',t=>{
@@ -983,4 +984,91 @@ for (const [label, overrides, code] of [
 ]) test('Repository 静态 IAM 传输与范围核验 ' + label, t => {
   const result = fixture(t, repoFiles(overrides))('--strict-warnings');
   expect(result, code, iamDiagnostic[code]);
+});
+
+const blocker = `import {useBlocker} from 'react-router-dom';
+  const blocked=useBlocker(({currentLocation,nextLocation})=>dirty || Boolean(
+    currentLocation.pathname!==nextLocation.pathname && pending));`;
+const keepQuery = `function retain(){
+  const destination = showList ? '/list' : '/teams';
+  const previous = state.parent;
+  return new URLSearchParams(previous && previous.mask?.pathname===destination ? previous.mask.search : undefined);
+}`;
+test('固定页的离开确认与封闭地址比较不应中断真实行为检查', t=>{
+  const router=fixedRouter+blocker+keepQuery;
+  expect(fixed(t,{router})(...cli),0,/fixed-service conformance: .*passed/);
+  for(const fault of ['target','stale','hidden-navigation']) {
+    const result=fixed(t,{router,fault})(...cli);
+    expect(result,1,/fixed_service_conformance_failed/);
+    assert.doesNotMatch(result.text,/coverage unproven/);
+  }
+});
+test('未知路径保留前置阻断，明确区分连带项与独立失败', t=>{
+  const result=fixed(t,{router:fixedRouter+'\nif (location.pathname===settings.pathname) enter();',
+    page:fixedPage+'\n<Menu items={unfiltered}/>'})(...cli);
+  expect(result,1,/fixed route coverage unproven; behavior checks not run/);
+  assert.match(result.text,/AppRouter\.jsx:2/);
+  const [independent,dependent]=result.text.split('Dependent static diagnostics (still blocking):');
+  assert.match(independent,/entity_navigation_not_gated_by_meta_entity_read/);
+  assert.match(dependent,/create_payload_unverified_call/);
+  assert.doesNotMatch(dependent,/entity_navigation_not_gated_by_meta_entity_read/);
+});
+
+const joinedTarget=`
+  export function mount(app,client) {
+    app.get('/api/make/app/principal/permission',req=>client.load(req));
+  }
+  export class Client {
+    send(path,method,body,target,type){
+      const url=new URL(this.config.origin+'/api/make'+path);
+      url.searchParams.set('appKey',process.env.MAKE_APP_KEY);
+      const {req}=this;
+      const headers=new Headers({Cookie:req.headers.cookie,'X-Forwarded-Host':req.headers.host,
+        'X-Forwarded-Proto':'https','X-Make-Source':'app','X-Make-App-Key':process.env.MAKE_APP_KEY});
+      headers.set('X-Make-Target','MakeService.' + target);
+      headers.set('Content-Type',type);
+      return this.fetchImpl(url.href,{method,headers,body,signal:this.signal,redirect:'manual'});
+    }
+    post(path,operation,payload) {
+      return this.send(path,'POST',JSON.stringify(payload),operation,'application/json');
+    }
+    load(req) {
+      const appKey = process.env.MAKE_APP_KEY;
+      return this.post('/iam/v1/principal/permission','GetResource',{
+        scope:'make://'+req.verifiedIdentity.tenantId+'/meta/app/'+appKey
+      });
+    }
+  }`;
+test('同一发送链证明拼接目标头，可信范围单独核验',async t=>{
+  const check=source=>fixture(t,{[serviceFile]:source+direct.slice(direct.indexOf('export function normalizeEntitySchema'))})('--strict-warnings');
+  const {Client,mount}=await import('data:text/javascript,'+encodeURIComponent(joinedTarget.replaceAll('process.env.MAKE_APP_KEY',"'Store'")));
+  const origin='https://gateway.invalid';
+  await verifyScopeRoute((input,send)=>{
+    const req={...input,verifiedIdentity:{tenantId:'21'}};
+    const client=Object.assign(new Client(),{req,config:{origin},fetchImpl:send});
+    let handler;
+    mount({get(_,fn){handler=fn;}},client);
+    return handler(req);
+  },{scope:'make://21/meta/app/Store',appOrigin:'https://ui.invalid',gatewayOrigin:origin});
+  expect(check(joinedTarget),0);
+  const unresolved=check(joinedTarget.replace('req.verifiedIdentity','identity'));
+  expect(unresolved,2,/permission_filter_requires_review.*scope/);
+  assert.doesNotMatch(unresolved.text,/iam_target_header_missing/);
+  expect(check(joinedTarget.replace('appKey = process.env.MAKE_APP_KEY','appKey = req.query.appKey')),1,/untrusted_permission_filter/);
+  for(const broken of [
+    joinedTarget.replace("'GetResource'","'ListResources'"),
+    joinedTarget.replace("'MakeService.'","'Other.'"),
+    joinedTarget.replace('return this.fetchImpl', "headers.set('X-Make-Target',other);return this.fetchImpl"),
+    joinedTarget.replace('JSON.stringify(payload)','JSON.stringify(other)'),
+    joinedTarget+"\ncustom('/iam/v1/principal/permission',unknown,{scope});",
+  ])expect(check(broken),1,/iam_target_header_missing/);
+});
+
+test('随包的审计入口、取证及工具锁定说明须对应同版',()=>{
+  const read=file=>fs.readFileSync(new URL('../skills/make-app-permission/'+file,import.meta.url),'utf8');
+  const version=read('SKILL.md').match(/^  version: (.+)$/m)[1];
+  assert.equal(read('scripts/audit-make-app-permission.mjs').match(/^\/\/ make-app-permission contract version: (.+)$/m)[1],version);
+  assert.match(read('references/testing-and-audit.md'),/--scripts-sha256 .*<expected-sha256>/);
+  assert.match(read('references/fixed-service-verification.md'),/Dependent static diagnostics.*阻断/);
+  assert.match(read('references/principal-filter-verification.md'),/verifyScopeRoute.*复核/);
 });

@@ -39,6 +39,32 @@ try {
   assert.notEqual(missing.status, 0);
   assert.match(missing.output, /source_only: SKILL\.md/);
 
+  // 相同版本和入口不能证明依赖相同。完整目录摘要保留相对路径，忽略安装位置。
+  const tools = path.join(installed, 'host tools');
+  const original = path.join(source, 'scripts');
+  const entry = 'audit-make-app-permission.mjs';
+  write(path.join(original, entry), '// make-app-permission contract version: 0.1.0\n');
+  write(path.join(original, 'lib', 'access.mjs'), 'export const version = 1;\n');
+  fs.cpSync(original, tools, {recursive: true});
+  const recorded = run('--scripts-sha256', original);
+  assert.equal(recorded.status, 0, recorded.output);
+  const expected = recorded.output.trim();
+  // 固定跨版本口径，按相对路径排序，逐项拼接 UTF-8 路径、NUL 和文件 SHA-256 原始字节。
+  assert.equal(expected, 'a6ca34506890534f5ffb8ba00ecebffd0e58a07c23ca1e08800677575f166c6a');
+  assert.equal(run('--scripts-sha256', tools, expected).status, 0);
+  write(path.join(tools, 'fixtures', 'extra.json'), '{}');
+  assert.equal(run('--scripts-sha256', tools, expected).status, 1);
+  fs.rmSync(path.join(tools, 'fixtures', 'extra.json'));
+  const dependency = path.join(tools, 'lib', 'access.mjs');
+  write(dependency, 'export const version = 2;\n');
+  assert.equal(run('--scripts-sha256', tools, expected).status, 1);
+  fs.copyFileSync(path.join(original, 'lib', 'access.mjs'), dependency);
+  fs.renameSync(dependency, path.join(tools, 'access.mjs'));
+  assert.equal(run('--scripts-sha256', tools, expected).status, 1);
+  assert.equal(run('--scripts-sha256', original, '').status, 2);
+  fs.rmSync(path.join(tools, entry));
+  assert.equal(run('--scripts-sha256', tools).status, 2);
+
   console.log('installed-skill-sync tests: PASS');
 } finally {
   fs.rmSync(tempRoot, { force: true, recursive: true });
@@ -49,8 +75,8 @@ function write(file, content) {
   fs.writeFileSync(file, content, 'utf8');
 }
 
-function run(sourceRoot, installedRoot) {
-  const result = spawnSync(process.execPath, [checker, sourceRoot, installedRoot], {
+function run(...args) {
+  const result = spawnSync(process.execPath, [checker, ...args], {
     encoding: 'utf8',
   });
   return {
