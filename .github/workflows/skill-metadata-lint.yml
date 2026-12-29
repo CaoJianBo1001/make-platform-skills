@@ -39,6 +39,15 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      - name: Set up Node.js for the standalone analytics check
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.13.0'
+          package-manager-cache: false
+
+      - name: Check analytics CLI compatibility
+        run: node scripts/test-analytics-maintenance-contract.mjs
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
@@ -83,12 +92,19 @@ jobs:
           source scripts/ci/observe.sh schema @qfeius/makecli
           npm exec --yes --ignore-scripts --package=@qfeius/makecli@0.5.25 -- python3 scripts/ci/record-unittest.py scripts/test-makecli-schema-delivery.py -v
 
-      - name: Execute analytics Skill examples against released 0.1.9
+      - name: Execute analytics Skill examples against released 0.1.10
+        run: |
+          source scripts/ci/observe.sh analytics-0.1.10 @qfei-design/make-app-analytics typescript
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+            --package=@qfei-design/make-app-analytics@0.1.10 --package=typescript@5.9.3 --package=react@19.2.9 --package=react-dom@19.2.9 \
+            -- node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-analytics-release-examples.mjs --installed
+
+      - name: Check analytics compatibility with 0.1.9
         run: |
           source scripts/ci/observe.sh analytics @qfei-design/make-app-analytics
-          npm exec --yes --ignore-scripts \
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
             --package=@qfei-design/make-app-analytics@0.1.9 --package=react@19.2.9 --package=react-dom@19.2.9 \
-            -- node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-analytics-release-examples.mjs --installed
+            -- node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-analytics-release-examples.mjs --installed --legacy-019
 
       - name: Compile and render the distributed Ant Design foundation
         run: |

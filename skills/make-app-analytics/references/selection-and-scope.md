@@ -13,7 +13,7 @@
 ## 有边界的数据核对
 
 - 从可读 Schema 字段选维度。直接聚合分组看 `capabilities.aggregable`，不以列表 `groupable` 替代。业务 DateTime 是特例，保持 `aggregable=false`，在同一个 `group` 项中指定 `granularity` 后可作为时间维度。sum/avg 等指标按函数和字段类型判断，不要求指标字段 `aggregable=true`。参见 [Data API 合同](../../makedsl/references/DataAPIDesign.md#聚合统计-record-数据)。
-- DateTime 统计优先复用正式分析包0.1.9的 [DateTime 合同](datetime.md)：UI／Service同版，公开校验器和查询均须实际验证。0.1.8及旧版先升级，不因旧限制生成一条宿主专用直查／通用计算链。原本直接使用Data API的场景仍按 [App Service 接入](../../make-app-service/references/make-data-adapter.md#aggregate-statistics) 执行，不据此推断所有旧制品都支持。
+- DateTime 统计复用自 0.1.9 提供的 [DateTime 合同](datetime.md)：UI／Service同版，公开校验器和查询均须实际验证。0.1.8及旧版先升级，不因旧限制生成一条宿主专用直查／通用计算链。原本直接使用Data API的场景仍按 [App Service 接入](../../make-app-service/references/make-data-adapter.md#aggregate-statistics) 执行，不据此推断所有旧制品都支持。
 - 优先请求本次问题的全局指标和受限分组，核对 `pagination.total`、空分组、日期跨度和实际分类数；样例页或前 N 组不能代替整体分布。
 - 严重缺失的分类不默认做业务占比；全零、负值、只有一个时间点或极端数值会改变适合的展示。质量提示来自查证结果，不将某个验证集的异常写成所有项目常驻提示。
 - 保留 Lookup 的分组记录 ID，同名标签不合并；Lookup 的过滤值、展示值和分组身份按原合同分别处理。
@@ -63,15 +63,30 @@
 
 区间条件由宿主声明，优先使用后端已支持的等价查询。少量区间可分别带完整共同范围执行条件count，再由公共包映射为一张图；不能声称后端提供了未声明的range/CASE分组，也不能将计算出来的区间伪装成真实Schema字段。金额区间还须继承单币种过滤或已确认的固定币种合同。
 
-以下为合成业务示例；amount、currency及币种值须映射实际Schema。单币种查询可在正式0.1.9执行，区间图的新接口门槛另见[接入合同](integration-contract.md#计数分布与轴文字的候选能力)。
+以下为合成业务示例；amount、currency及币种值须映射实际Schema。单币种查询可在 0.1.9 执行。以下 `amountDistribution` 供 0.1.10 [计数分布](integration-contract.md#计数分布与轴文字)使用，来源键对应三个已授权的完整全局计数。组件自带数量标签，低层图形映射可使用 `countDisplay`。
 
-<!-- analytics-monetary-example -->
-```js
+<!-- analytics-distribution-example -->
+```ts
+import type { CountDistributionSpec } from '@qfei-design/make-app-analytics';
+import type { ChartDisplayOptions } from '@qfei-design/make-app-analytics/echarts';
+
 export const amountBands = [
   { key: 'low', label: '[0,1000)', lower: 0, upper: 1000 },
   { key: 'middle', label: '[1000,5000)', lower: 1000, upper: 5000 },
   { key: 'high', label: '[5000,+∞)', lower: 5000, upper: null },
 ];
+export const amountDistribution: CountDistributionSpec = {
+  id: 'amount_bands', disjoint: true,
+  description: '同一 CNY 范围，区间左闭右开，排除空值和负数',
+  buckets: amountBands.map(({ key, label }) => ({ key, label, source: key, metric: 'records' })),
+};
+export const countDisplay: ChartDisplayOptions = { valueAxisTitle: '记录数', showValueLabels: true, categoryLabels: 'all' };
+```
+
+以下单币种注册可独立使用，0.1.9 不导入上面的展示类型。
+
+<!-- analytics-monetary-example -->
+```js
 export const monetaryRegistration = code => ({
   definition: {
     schemaVersion: 1, id: `amount_${code}`, definitionVersion: '1',

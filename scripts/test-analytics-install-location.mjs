@@ -17,8 +17,8 @@ try {
     );
     return { root, bin: join(modules, '.bin') };
   };
-  const old = await install('old', '0.1.8');
-  const release = await install('npm-exec', '0.1.9');
+  const old = await install('old', '0.1.9');
+  const release = await install('npm-exec', '0.1.10');
   assert.equal(
     await resolveAnalyticsInstall(
       [globalBin, old.bin, release.bin].join(delimiter),
@@ -28,9 +28,10 @@ try {
   );
   await assert.rejects(
     resolveAnalyticsInstall([globalBin, old.bin].join(delimiter)),
-    /0\.1\.9/,
+    /0\.1\.10/,
     '缺少正式制品必须失败，不能误报运行时通过',
   );
+  assert.equal(await resolveAnalyticsInstall([release.bin, old.bin].join(delimiter), '0.1.9'), old.root);
   await writeFile(join(release.root, 'package.json'), '{broken');
   await assert.rejects(resolveAnalyticsInstall(release.bin), SyntaxError);
   console.info('analytics isolated install location: PASS');

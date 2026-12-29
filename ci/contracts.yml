@@ -189,6 +189,20 @@
         ]
       }
     },
+    "analytics-0.1.10": {
+      "files": [
+        "scripts/test-analytics-release-examples.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-app-analytics": "0.1.10",
+        "typescript": "5.9.3"
+      },
+      "cases": {
+        "scripts/test-analytics-release-examples.mjs": [
+          "released analytics examples use installed package APIs"
+        ]
+      }
+    },
     "foundation": {
       "files": [
         "scripts/test-makeui-antd-foundation.mjs",
