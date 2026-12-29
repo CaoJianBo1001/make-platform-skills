@@ -2,6 +2,18 @@
 
 本仓库在 [原工作流](../.github/workflows/skill-metadata-lint.yml) 增加实跑记录、分发校验和双版本复验。试点分支为 `beta`。仓库中的程序可以在 GitHub 托管 Runner 上运行，AI 服务、审核人和必过检查由组织单独启用。首轮引入清单时先观察。
 
+## 自动合并到 beta
+
+[自动合并工作流](../.github/workflows/auto-merge-beta.yml) 仅在主仓 `qfeius/make-platform-skills` 默认分支 `main` 部署后生效。普通 PR 无需作者有主仓写权限。外部 fork 可能需要先获准运行 CI。
+
+1. 管理员在 `beta` 启用 Ruleset，强制 PR、普通审批人数为 0、分支必须保持最新。要求 GitHub Actions 的 `Validate skill metadata` 和 `quality-gate` 通过，禁止强推、删除和绕过。为[保护路径](../scripts/ci/review/paths.mjs)配置有 Write 权限的维护团队，至少 1 人批准，新提交撤销旧审批。按顺序复制以下命令的输出到 Required reviewers。
+   ```sh
+   node --input-type=module -e "import {reviewerPaths} from './scripts/ci/review/paths.mjs'; console.log(reviewerPaths.join('\n'))"
+   ```
+2. 开启 Actions，默认权限保持只读。仅合并任务的 `GITHUB_TOKEN` 需要 `contents: write`，两个任务都需 `actions: read`、`pull-requests: read`。无需个人令牌或开启 Allow auto-merge。两个任务只运行主仓默认分支的代码。
+3. 最新 PR 的四项 CI 全部成功后，工作流核对报告、源提交、当前 beta 和预合并结果。普通 PR 自动合并。改动 CI、评审规则或实测登记文件时等独立审批。每 15 分钟定时复查，可能延迟。草稿、冲突、规则未满足或提交变化时停止，原因见 Actions → Auto-merge beta。若 beta 已前进，先同步分支再跑完整 CI。
+4. 本地运行 `node --test scripts/ci/tests/auto-merge-beta.test.mjs`。上线前在隔离仓按测试仓的标识和工作流 ID 配置测试副本，验证普通 fork 自动合并、失败与过期结果不合并、敏感改动获批后才合并。核对 PR 和 beta 提交。内置令牌合并不会再触发 push 工作流。需暂停时禁用 Auto-merge beta，保留原 CI。
+
 ## 提交人自评
 
 按[安装和更新说明](../README.md#安装和更新评审-skill)取得可信版本，在个人 Codex 中输入 `$qfei-review-skills 评审 PR #180`，替换实际编号或直接使用完整 PR 链接。按[应用回归和自评说明](poc-regression.md)核对本轮自动报告。CI 本身不调用个人模型或读取本机 POC。

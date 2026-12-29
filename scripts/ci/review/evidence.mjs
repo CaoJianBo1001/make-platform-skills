@@ -1,3 +1,4 @@
+import { changesReviewer } from './paths.mjs';
 import { hasCurrentChecklist, unverifiedRules, unverifiedGeneralRules } from './skills.mjs';
 import {
   classify as compareStatuses,
@@ -194,30 +195,6 @@ function classify(item, records) {
       return 'clear';
   }
   return 'pending';
-}
-
-// Pinned in the approved service release. Never load the candidate workflow
-// or its manifest to decide which changes require independent review.
-const platformEntries = new Set([
-  '.github/workflows/skill-metadata-lint.yml',
-  'ci/contracts.yml',
-  // The approved service protects both registries and their acceptance tests.
-  'ci/platform-evidence.json',
-  'ci/poc-evidence.json',
-  'scripts/ci/tests/platform-evidence.test.mjs',
-  'scripts/ci/tests/poc-evidence.test.mjs',
-  'scripts/lint-skill-metadata.mjs',
-  'scripts/check-installed-skill-links.mjs',
-]);
-
-function changesReviewer(path) {
-  if (!path) return false;
-  return (
-    platformEntries.has(path) ||
-    path.startsWith('skills/' + skillPolicy.engine + '/') ||
-    path.startsWith('ci/review-rules/') ||
-    (path.startsWith('scripts/ci/') && !path.startsWith('scripts/ci/tests/') && !/\.mdx?$/i.test(path))
-  );
 }
 
 // The adapter supplies independently verified records, not an unvalidated artifact from the PR.

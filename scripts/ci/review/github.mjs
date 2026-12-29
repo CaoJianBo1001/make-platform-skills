@@ -4,7 +4,7 @@ const sameRepo = (repo, config) => repo?.id === config.repositoryId && repo.full
 const runPath = '.github/workflows/skill-metadata-lint.yml';
 const checkName = 'AI Review';
 
-function eligible(run, config) {
+export function eligible(run, config) {
   return (
     run?.name === 'Skill Metadata Lint' &&
     run.path === runPath &&

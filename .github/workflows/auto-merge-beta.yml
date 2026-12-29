@@ -1,0 +1,73 @@
+name: Auto-merge beta
+
+on:
+  workflow_run:
+    workflows: [Skill Metadata Lint]
+    types: [completed]
+  # Re-check late approvals without granting a fork's review event write access.
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+
+permissions: {}
+
+jobs:
+  plan:
+    if: >-
+      github.repository == 'qfeius/make-platform-skills' &&
+      github.repository_id == '1198309171' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'schedule' ||
+        (github.event.workflow_run.workflow_id == 309790385 &&
+         github.event.workflow_run.event == 'pull_request' &&
+         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      candidates: ${{ steps.verify.outputs.candidates }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - id: verify
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/ci/auto-merge-runner.mjs plan
+
+  merge:
+    needs: plan
+    if: needs.plan.outputs.candidates != '' && needs.plan.outputs.candidates != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+      pull-requests: read
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: ${{ fromJSON(needs.plan.outputs.candidates) }}
+    concurrency:
+      group: auto-merge-beta-${{ matrix.candidate.pr }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BETA_CANDIDATE: ${{ toJSON(matrix.candidate) }}
+        run: node scripts/ci/auto-merge-runner.mjs merge
