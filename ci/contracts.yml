@@ -1,0 +1,411 @@
+{
+  "version": 1,
+  "releaseChannels": ["main", "beta"],
+  "comparison": {
+    "confirmedReadOnlyVariants": [
+      "permission.readonly.preset.options",
+      "permission.readonly.cache.member",
+      "permission.readonly.foundation.make-tabs",
+      "permission.readonly.tabs.namespace",
+      "permission.readonly.state.alias"
+    ]
+  },
+  "platformEvidence": {
+    "runtime": "326984db2a9ad2e8717425ed262b5dce56c59ce52abc61ffbd34abec91e63f7c",
+    "config": "5bac54caa65e4678ac3dfc1f9978f25cabeb1e59d3a63b8afbc90768f56b17d0",
+    "release": "804d34c01e0af72d8111b1dae3c1d29edb2769fed9b7b8a957c43ba1184000de",
+    "readonly": "07978ce52bd6c7562b5a14b46a76178aeab47b059d9cb11da085b14e9991287f"
+  },
+  "owners": {
+    "contracts": "Skill 仓库维护者",
+    "checks": "平台 CI 团队",
+    "approval": "仓库管理员"
+  },
+  "distribution": {
+    "requiredUnits": [
+      "canvas-table-integration",
+      "make-ai-assistant",
+      "make-app-actions",
+      "make-app-analytics",
+      "make-app-approval",
+      "make-app-auth",
+      "make-app-filter",
+      "make-app-group",
+      "make-app-observability",
+      "make-app-permission",
+      "make-app-runtime",
+      "make-app-service",
+      "make-app-sort",
+      "make-env-setup",
+      "make-integration",
+      "makecli",
+      "makedsl",
+      "makeui",
+      "qfei-review-skills"
+    ],
+    "requiredAssets": [
+      "skills/makeui/references/date-format-contract.md",
+      "skills/makeui/references/numeric-display-contract.md",
+      "skills/makeui/scripts/date-field-acceptance.mjs",
+      "skills/makeui/scripts/date-field-acceptance.d.mts",
+      "skills/makeui/scripts/numeric-field-acceptance.mjs",
+      "skills/makeui/scripts/numeric-field-acceptance.d.mts",
+      "skills/qfei-review-skills/agents/openai.yaml",
+      "skills/qfei-review-skills/scripts/check-installed-skill-links.mjs",
+      "skills/qfei-review-skills/scripts/check_ci_snapshot.mjs",
+      "skills/qfei-review-skills/scripts/ci/check-distribution.mjs",
+      "skills/qfei-review-skills/scripts/ci/comparison-rules.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/checker.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/installation.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/manifest.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/organization.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/policy.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/releases.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/routing.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/scan.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/scope.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/vendor/js-yaml-4.3.3.mjs",
+      "skills/qfei-review-skills/scripts/ci/skill-review/vendor/js-yaml-LICENSE",
+      "skills/qfei-review-skills/scripts/ci/skill-review/versioning.mjs",
+      "skills/qfei-review-skills/scripts/pr_context.mjs",
+      "skills/qfei-review-skills/scripts/review_skill.mjs"
+    ],
+    "dependencies": {
+      "makedsl": [
+        "makeui"
+      ],
+      "canvas-table-integration": [
+        "makeui"
+      ]
+    }
+  },
+  "matrices": {
+    "contracts": {
+      "files": [
+        "skills/make-app-observability/scripts/test-audit-trace-contract.mjs",
+        "skills/make-app-auth/scripts/test-current-context-conformance-suite.mjs",
+        "skills/make-app-auth/scripts/test-auth-audit-portable-copy.mjs",
+        "skills/make-app-permission/scripts/test-permission-registry.mjs",
+        "skills/make-app-permission/scripts/test-platform-permission-contract.mjs",
+        "skills/make-app-permission/scripts/test-permission-conformance-suite.mjs",
+        "skills/make-app-permission/scripts/test-write-permission-conformance-suite.mjs",
+        "skills/make-app-permission/scripts/test-audit-make-app-permission.mjs",
+        "skills/make-app-permission/scripts/test-permission-runtime-signals.mjs",
+        "skills/make-app-permission/scripts/test-create-payload-signals.mjs",
+        "skills/make-app-permission/scripts/test-scoped-route-feedback.mjs",
+        "skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs",
+        "skills/make-app-permission/scripts/test-administrator-feedback-conformance-suite.mjs",
+        "skills/make-app-permission/scripts/test-installed-skill-sync.mjs",
+        "skills/makeui/scripts/test-component-structure-contract.mjs",
+        "skills/makeui/scripts/test-current-user-contract.mjs",
+        "skills/makeui/scripts/test-empty-field-surface-contract.mjs",
+        "skills/qfei-review-skills/scripts/test_platform.mjs",
+        "skills/qfei-review-skills/scripts/test_pr_context.mjs",
+        "skills/qfei-review-skills/scripts/test_review_skill.mjs"
+      ],
+      "cases": {
+        "skills/qfei-review-skills/scripts/test_platform.mjs": [
+          "installation name, invocation and rule version agree through a symlink",
+          "preserve cross-directory related units, valid multiline description and interpreter commands",
+          "differentiate metadata deletion, YAML migration and a code example even without Git",
+          "full repository comparison detects an unchanged caller, with precise historical attribution",
+          "a target symlink works without following nested links or accepting a longer agent invocation",
+          "the portable CI mirror check detects drift, including changed policy text",
+          "collapse unavailable peers without losing any reference location",
+          "distinguish mechanical comparison with and without a baseline distribution policy",
+          "single package checks its entire distribution, handles warnings and enforces only on explicit --check",
+          "the default single-package Git baseline includes working changes to resources outside the entry",
+          "unversioned generic Skills do not opt in to Make enforcement",
+          "a temporary snapshot directory cannot hide the published identity",
+          "a removed entry with remaining files cannot pass --check, complete removals remain distribution decisions",
+          "安装版与双版本比较使用真实的 YAML 调用名、安装清单和链接",
+          "独立评审在新增声明当轮指出候选未交付的资产",
+          "只安装本 Skill 也能独立复核平台仓库，规则版本与入口一致",
+          "a clean install ships the full organization policy alongside the 13 Skill rules",
+          "按变更职责下发分阶段验收和历史归因规则并核实未改调用方"
+        ],
+        "skills/qfei-review-skills/scripts/test_pr_context.mjs": [
+          "number needs an unambiguous repository, explicit URL keeps its own target",
+          "read-only scope verification works offline for a failed run and keeps POC separate from verdict",
+          "do not mix old attempts, unrelated forks, different parents, omitted reports or duplicate observations",
+          "fork without run PR links needs a unique independent match",
+          "the installed entry routes self-review to a read-only, evidence-aware process",
+          "verify POC IDs against the same plan, reporting absent or partial coverage in older runs",
+          "detect missing control and inconsistent POC outcomes even if the report says pass",
+          "self-review derives evidence and version applicability from the trusted rules",
+          "self-review rejects forged version exemptions and mislabeled examples",
+          "self-review verifies both raw positive controls before relying on a versioned example",
+          "平台对照独立核对证据范围和历史差异",
+          "平台计划缺项或诊断不一致不能冒充完整覆盖"
+        ],
+        "skills/qfei-review-skills/scripts/test_review_skill.mjs": [
+          "接受完整单元和有效引用",
+          "拒绝入口缺失",
+          "识别元数据和断链问题",
+          "识别已发布版本字段丢失",
+          "允许版本字段兼容迁移",
+          "识别未交接的职责重叠",
+          "命令行返回可解析的评审报告"
+        ]
+      }
+    },
+    "schema": {
+      "files": [
+        "scripts/test-makecli-schema-delivery.py"
+      ],
+      "cases": {
+        "scripts/test-makecli-schema-delivery.py": [
+          "DeliverySchema::test_reviewed_and_written_depth",
+          "DeliverySchema::test_symlink_input_matches_native_file_selection",
+          "DeliverySchema::test_entity_and_relation_rename",
+          "DeliverySchema::test_yaml_null_and_quoted_display_names",
+          "DeliverySchema::test_model_during_overview_outage",
+          "DeliverySchema::test_rename_preserves_field_diff_and_requires_readable_original",
+          "DeliverySchema::test_meta_rejection_during_outage"
+        ]
+      },
+      "packages": {
+        "@qfeius/makecli": "0.5.25"
+      }
+    },
+    "analytics": {
+      "files": [
+        "scripts/test-analytics-release-examples.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-app-analytics": "0.1.9"
+      },
+      "cases": {
+        "scripts/test-analytics-release-examples.mjs": [
+          "released analytics examples use installed package APIs"
+        ]
+      }
+    },
+    "foundation": {
+      "files": [
+        "scripts/test-makeui-antd-foundation.mjs",
+        "scripts/test-makeui-import-design-plan.mjs"
+      ],
+      "cases": {
+        "scripts/test-makeui-antd-foundation.mjs": [
+          "a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection",
+          "a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection::StrictMode verifies live foundation DOM contracts"
+        ],
+        "scripts/test-makeui-import-design-plan.mjs": [
+          "installed importer and AntD adapter declarations compile in strict Node16 and NodeNext hosts"
+        ]
+      },
+      "packages": {
+        "react": "19.3.0",
+        "antd": "6.7.2"
+      }
+    },
+    "browser": {
+      "files": [
+        "scripts/test-makeui-local-drawer-browser.mjs",
+        "scripts/test-makeui-representative-page-browser.mjs",
+        "scripts/test-approval-list-presentation.mjs"
+      ],
+      "packages": {
+        "playwright": "1.62.1",
+        "@qfei-design/make-app-approval": "0.2.17"
+      },
+      "cases": {
+        "scripts/test-makeui-local-drawer-browser.mjs": [
+          "record detail uses real browser layout and identity text"
+        ],
+        "scripts/test-makeui-representative-page-browser.mjs": [
+          "representative pages measure real layout and reject geometry regressions in Chromium"
+        ],
+        "scripts/test-approval-list-presentation.mjs": [
+          "正式审批与移动包实点筛选上下边缘，取消不提交，选择和清空各回调一次"
+        ]
+      }
+    },
+    "vite-5.4.21": {
+      "files": [
+        "scripts/test-makeui-vite-illustration.mjs"
+      ],
+      "packages": {
+        "vite": "5.4.21"
+      },
+      "cases": {
+        "scripts/test-makeui-vite-illustration.mjs": [
+          "Vite production build uses the pinned project image offline from the deployed asset base"
+        ]
+      }
+    },
+    "vite-8.3.0": {
+      "files": [
+        "scripts/test-makeui-vite-illustration.mjs"
+      ],
+      "packages": {
+        "vite": "8.3.0"
+      },
+      "cases": {
+        "scripts/test-makeui-vite-illustration.mjs": [
+          "Vite production build uses the pinned project image offline from the deployed asset base"
+        ]
+      }
+    },
+    "react18": {
+      "files": [
+        "scripts/test-makeui-antd-foundation.mjs"
+      ],
+      "cases": {
+        "scripts/test-makeui-antd-foundation.mjs": [
+          "a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection",
+          "a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection::StrictMode verifies live foundation DOM contracts"
+        ]
+      },
+      "packages": {
+        "react": "18.2.0"
+      }
+    },
+    "records": {
+      "files": [
+        "scripts/test-makeui-generated-page-acceptance.mjs",
+        "scripts/test-makeui-record-surface-acceptance.mjs",
+        "scripts/test-makeui-mobile-brand-switch-acceptance.mjs",
+        "scripts/test-makeui-record-page-patterns.mjs",
+        "scripts/test-makeui-record-search.mjs",
+        "scripts/test-host-mobile-record-value.mjs",
+        "scripts/test-makeui-field-label-association.mjs",
+        "scripts/test-mobile-date-format-guidance-contract.mjs",
+        "skills/makeui/assets/record-page-patterns/ordinary-record-update.test.mjs",
+        "skills/makeui/assets/record-page-patterns/responsive-record-edit-acceptance.test.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-app-mobile": "0.1.16"
+      }
+    },
+    "feedback": {
+      "files": [
+        "scripts/test-resource-content-feedback-contract.mjs",
+        "skills/make-app-observability/scripts/test-audit-error-outlets.mjs",
+        "skills/makeui/scripts/test-verify-feedback-package-surface.mjs",
+        "skills/makeui/scripts/test-feedback-sdk-types.mjs",
+        "skills/makeui/scripts/test-mobile-form-acceptance-dom.mjs"
+      ],
+      "packages": {
+        "typescript": "5.9.3"
+      },
+      "cases": {
+        "scripts/test-resource-content-feedback-contract.mjs": [
+          "the App shell mounts the assistant outside the object guard"
+        ]
+      }
+    },
+    "auth": {
+      "files": [
+        "skills/make-ai-assistant/scripts/test-load-agent-compiler.mjs",
+        "skills/make-ai-assistant/scripts/test-audit-make-ai-assistant-project.mjs",
+        "skills/make-app-auth/scripts/test-audit-auth-contract.mjs",
+        "skills/make-app-auth/scripts/test-service-fronted-doc-examples.mjs"
+      ],
+      "packages": {
+        "typescript": "5.9.3"
+      }
+    },
+    "native": {
+      "files": [
+        "skills/make-ai-assistant/scripts/test-load-agent-compiler.mjs",
+        "skills/make-ai-assistant/scripts/test-audit-make-ai-assistant-project.mjs",
+        "skills/make-ai-assistant/scripts/verify-host-example.mjs",
+        "skills/make-app-auth/scripts/test-audit-auth-contract.mjs",
+        "skills/make-app-observability/scripts/test-audit-error-outlets.mjs"
+      ],
+      "packages": {
+        "typescript": "7.0.2"
+      }
+    },
+    "legacy": {
+      "files": [
+        "skills/make-app-observability/scripts/test-audit-error-outlets.mjs"
+      ],
+      "packages": {
+        "typescript": "4.8.4"
+      },
+      "cases": {
+        "skills/make-app-observability/scripts/test-audit-error-outlets.mjs": [
+          "保留唯一全局出口、明确常驻内嵌卡和本地字符串提示",
+          "catch 中将请求异常降级到字符串 Toast 会阻断",
+          "JSON 本地解析失败保留原校验提示，不判为请求异常",
+          "缺少 satisfies API 时普通请求仍按审计失败处理而非崩溃",
+          "缺少 satisfies API 时合法本地解析保持通过"
+        ]
+      }
+    },
+    "agent": {
+      "files": [
+        "skills/make-ai-assistant/scripts/verify-agent-package.mjs",
+        "skills/make-ai-assistant/scripts/test-verify-agent-package.mjs",
+        "skills/make-ai-assistant/scripts/verify-agent-default-contract.mjs",
+        "skills/make-ai-assistant/scripts/verify-host-example.mjs",
+        "skills/make-ai-assistant/scripts/verify-agent-ui.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-ai-assistant": "0.4.10"
+      }
+    },
+    "agent18": {
+      "files": [
+        "skills/make-ai-assistant/scripts/verify-agent-ui.mjs"
+      ],
+      "packages": {
+        "react": "18.2.0",
+        "@qfei-design/make-ai-assistant": "0.4.10"
+      }
+    },
+    "terminal": {
+      "files": [
+        "skills/make-ai-assistant/scripts/verify-agent-terminal-notice.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-ai-assistant": "0.4.10"
+      }
+    },
+    "locked": {
+      "files": [
+        "skills/make-ai-assistant/scripts/verify-agent-package.mjs",
+        "skills/make-ai-assistant/scripts/verify-agent-terminal-notice.mjs",
+        "skills/make-ai-assistant/scripts/verify-host-example.mjs",
+        "skills/make-ai-assistant/scripts/verify-agent-ui.mjs"
+      ],
+      "packages": {
+        "@qfei-design/make-ai-assistant": "0.4.6"
+      }
+    },
+    "theme": {
+      "files": [
+        "scripts/test-makeui-public-theme.mjs"
+      ],
+      "packages": {
+        "typescript": "5.9.3",
+        "@qfei-design/canvas-table": "1.3.8",
+        "@qfei-design/make-app-approval": "0.2.17",
+        "antd": "6.7.2",
+        "react": "19.3.0",
+        "react-dom": "19.3.0",
+        "@types/react": "19.3.0",
+        "@types/react-dom": "19.3.0"
+      },
+      "cases": {
+        "scripts/test-makeui-public-theme.mjs": [
+          "复制后的自身公开声明可独立编译并拒绝未知token及未门禁API",
+          "真实Canvas公开声明能力常量及全字段类型",
+          "真实Approval公开声明能力常量及全字段类型"
+        ]
+      }
+    }
+  },
+  "waivers": [],
+  "conditional": [
+    {
+      "file": "scripts/test-analytics-week-example.mjs",
+      "owner": "分析组件维护者",
+      "condition": "MAKE_ANALYTICS_WEEK_PACKAGE_ROOT",
+      "reason": "仅在提供周展示候选制品时验收运行时，无制品时只验证示例配置。"
+    }
+  ]
+}

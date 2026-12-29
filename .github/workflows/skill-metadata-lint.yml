@@ -2,10 +2,31 @@ name: Skill Metadata Lint
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
   push:
 
 permissions:
   contents: read
+
+# Selected before any candidate step in the three independent jobs.
+env:
+  SELECT_CI_RUNNER: |
+    set -euo pipefail
+    base="$(node -p 'const e = require(process.env.GITHUB_EVENT_PATH); e.pull_request?.base.sha ?? e.before')"
+    if [[ "$base" =~ ^0{40}$ ]]; then base="$(git rev-parse HEAD^1)"; fi
+    [[ "$base" =~ ^[0-9a-f]{40}$ ]]
+    launcher="$RUNNER_TEMP/platform-ci/run.sh"
+    mkdir "$RUNNER_TEMP/platform-ci"
+    approved="$(git ls-tree "$base" -- ci/contracts.yml scripts/ci/run.sh scripts/ci/run.mjs skills/qfei-review-skills)"
+    if [[ -z "$approved" ]]; then
+      echo "::notice::CI bootstrap observation only. No approved target launcher yet."
+      cp scripts/ci/run.sh "$launcher"
+    else
+      git cat-file -e "$base:ci/contracts.yml"
+      git cat-file -e "$base:scripts/ci/run.mjs"
+      git show "$base:scripts/ci/run.sh" > "$launcher"
+      test -s "$launcher"
+    fi
 
 jobs:
   skill-metadata:
@@ -14,6 +35,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
       - name: Set up Node.js
         uses: actions/setup-node@v6
@@ -26,6 +50,7 @@ jobs:
 
       - name: Run skill contract tests
         run: |
+          source scripts/ci/observe.sh contracts
           set -euo pipefail
           for file in scripts/test-*.mjs; do
             node "$file"
@@ -43,18 +68,29 @@ jobs:
           node --test skills/make-app-permission/scripts/test-scoped-route-feedback.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-conformance-suite.mjs
+          node skills/make-app-permission/scripts/test-installed-skill-sync.mjs
+          node skills/makeui/scripts/test-component-structure-contract.mjs
+          node skills/makeui/scripts/test-current-user-contract.mjs
+          node skills/makeui/scripts/test-empty-field-surface-contract.mjs
+          node --test-reporter=./scripts/ci/case-reporter.mjs skills/qfei-review-skills/scripts/test_platform.mjs
+          node --test-reporter=./scripts/ci/case-reporter.mjs skills/qfei-review-skills/scripts/test_pr_context.mjs
+          node --test-reporter=./scripts/ci/case-reporter.mjs skills/qfei-review-skills/scripts/test_review_skill.mjs
 
       - name: Run schema delivery examples against released makecli
-        run: npm exec --yes --ignore-scripts --package=@qfeius/makecli@0.5.25 -- python3 scripts/test-makecli-schema-delivery.py -v
+        run: |
+          source scripts/ci/observe.sh schema @qfeius/makecli
+          npm exec --yes --ignore-scripts --package=@qfeius/makecli@0.5.25 -- python3 scripts/ci/record-unittest.py scripts/test-makecli-schema-delivery.py -v
 
       - name: Execute analytics Skill examples against released 0.1.9
         run: |
+          source scripts/ci/observe.sh analytics @qfei-design/make-app-analytics
           npm exec --yes --ignore-scripts \
             --package=@qfei-design/make-app-analytics@0.1.9 --package=react@19.2.9 --package=react-dom@19.2.9 \
-            -- node scripts/test-analytics-release-examples.mjs --installed
+            -- node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-analytics-release-examples.mjs --installed
 
       - name: Compile and render the distributed Ant Design foundation
         run: |
+          source scripts/ci/observe.sh foundation react antd
           npm exec --yes --ignore-scripts \
             --package=typescript@5.9.3 --package=esbuild@0.28.2 \
             --package=antd@6.7.2 --package=dayjs@1.11.20 --package=lucide-react@1.47.0 \
@@ -62,14 +98,15 @@ jobs:
             --package=@types/react@19.3.0 --package=@types/react-dom@19.3.0 \
             --package=jsdom@29.1.1 -- sh -ec '
             makeui_foundation_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
-            node scripts/test-makeui-antd-foundation.mjs \
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-antd-foundation.mjs \
               --dependencies="$makeui_foundation_dependencies" \
               --dom-dependencies="$makeui_foundation_dependencies"
-            node scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-import-design-plan.mjs --dependencies="$makeui_foundation_dependencies"
           '
 
       - name: Check representative-page layout and record Drawer behavior in Chromium
         run: |
+          source scripts/ci/observe.sh browser playwright @qfei-design/make-app-approval
           npm exec --yes --ignore-scripts \
             --package=esbuild@0.28.2 --package=playwright@1.62.1 \
             --package=@qfei-design/make-app-approval@0.2.17 --package=@qfei-design/make-app-mobile@0.1.16 \
@@ -77,23 +114,25 @@ jobs:
             --package=react@19.3.0 --package=react-dom@19.3.0 -- sh -ec '
             makeui_browser_dependencies="$(dirname "$(dirname "$(command -v playwright)")")"
             playwright install --with-deps chromium
-            node scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
-            node scripts/test-makeui-representative-page-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
-            node scripts/test-approval-list-presentation.mjs --dependencies="$makeui_browser_dependencies"
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-local-drawer-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-representative-page-browser.mjs --dependencies="$makeui_browser_dependencies" --browser
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-approval-list-presentation.mjs --dependencies="$makeui_browser_dependencies"
           '
 
       - name: Build and run pinned MakeDesign illustration with Vite 5 and 8
         run: |
           for makeui_vite_version in 5.4.21 8.3.0; do
+            source scripts/ci/observe.sh "vite-$makeui_vite_version" vite
             npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
               --package="vite@$makeui_vite_version" --package=jsdom@29.1.1 -- sh -ec '
               makeui_vite_dependencies="$(dirname "$(dirname "$(command -v vite)")")"
-              node --experimental-vm-modules scripts/test-makeui-vite-illustration.mjs --dependencies="$makeui_vite_dependencies"
+              node --experimental-vm-modules --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-vite-illustration.mjs --dependencies="$makeui_vite_dependencies"
             '
           done
 
       - name: Check Ant Design foundation with React 18 StrictMode
         run: |
+          source scripts/ci/observe.sh react18 react
           npm exec --yes --ignore-scripts \
             --package=typescript@5.9.3 --package=esbuild@0.28.2 \
             --package=antd@6.7.2 --package=dayjs@1.11.20 --package=lucide-react@1.47.0 \
@@ -101,13 +140,14 @@ jobs:
             --package=@types/react@18.2.79 --package=@types/react-dom@18.2.25 \
             --package=jsdom@29.1.1 -- sh -ec '
             makeui_foundation_peer_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
-            node scripts/test-makeui-antd-foundation.mjs \
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-antd-foundation.mjs \
               --dependencies="$makeui_foundation_peer_dependencies" \
               --dom-dependencies="$makeui_foundation_peer_dependencies"
           '
 
       - name: Exercise controlled record-page examples and mobile acceptance guards
         run: |
+          source scripts/ci/observe.sh records @qfei-design/make-app-mobile
           npm exec --yes --ignore-scripts \
             --package=typescript@5.9.3 --package=esbuild@0.28.2 \
             --package=antd@6.7.2 --package=dayjs@1.11.20 --package=lucide-react@1.47.0 \
@@ -130,10 +170,11 @@ jobs:
 
       - name: Check feedback package and SDK compatibility
         run: |
+          source scripts/ci/observe.sh feedback typescript
           npm exec --yes --ignore-scripts --package=typescript@5.9.3 \
             --package=react@19.2.8 --package=react-dom@19.2.8 --package=jsdom@29.1.1 -- sh -ec '
             export MAKE_FEEDBACK_TEST_DEPENDENCIES="$(dirname "$(dirname "$(command -v tsc)")")"
-            node --test --test-name-pattern="App shell mounts" scripts/test-resource-content-feedback-contract.mjs
+            node --test --test-name-pattern="App shell mounts" --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-resource-content-feedback-contract.mjs
             node --test skills/make-app-observability/scripts/test-audit-error-outlets.mjs
             node --test skills/makeui/scripts/test-verify-feedback-package-surface.mjs
             node skills/makeui/scripts/test-feedback-sdk-types.mjs "$(command -v tsc)"
@@ -142,6 +183,7 @@ jobs:
 
       - name: Check Agent and auth source-binding audits
         run: |
+          source scripts/ci/observe.sh auth typescript
           npm exec --yes --ignore-scripts --package=typescript@5.9.3 -- sh -ec '
             skill_audit_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
             node skills/make-ai-assistant/scripts/test-load-agent-compiler.mjs "$skill_audit_dependencies"
@@ -152,6 +194,7 @@ jobs:
 
       - name: Check Agent tooling with native TypeScript 7
         run: |
+          source scripts/ci/observe.sh native typescript
           npm exec --yes --ignore-scripts --omit=optional --registry=https://registry.npmjs.org/ \
             --package=typescript@7.0.2 --package=@typescript/typescript6@6.0.2 \
             --package=@qfei-design/make-ai-assistant@0.4.10 \
@@ -167,13 +210,15 @@ jobs:
 
       - name: Check error outlet audit with legacy TypeScript
         run: |
+          source scripts/ci/observe.sh legacy typescript
           npm exec --yes --ignore-scripts --package=typescript@4.8.4 -- sh -ec '
             export MAKE_FEEDBACK_TEST_DEPENDENCIES="$(dirname "$(dirname "$(command -v tsc)")")"
-            node --test --test-name-pattern="保留唯一全局出口|catch 中将请求异常|JSON 本地解析|缺少 satisfies API" skills/make-app-observability/scripts/test-audit-error-outlets.mjs
+            node --test --test-name-pattern="保留唯一全局出口|catch 中将请求异常|JSON 本地解析|缺少 satisfies API" --test-reporter=./scripts/ci/case-reporter.mjs skills/make-app-observability/scripts/test-audit-error-outlets.mjs
           '
 
       - name: Check official Agent package and documented host example
         run: |
+          source scripts/ci/observe.sh agent @qfei-design/make-ai-assistant
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
             --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 \
             --package=jsdom@29.1.1 \
@@ -189,6 +234,7 @@ jobs:
 
       - name: Check Agent UI with minimum React peer version
         run: |
+          source scripts/ci/observe.sh agent18 react @qfei-design/make-ai-assistant
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
             --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 \
             --package=jsdom@29.1.1 --package=react@18.2.0 --package=react-dom@18.2.0 -- sh -ec '
@@ -199,6 +245,7 @@ jobs:
       - name: Check official Agent terminal notice contract
         if: ${{ !cancelled() }}
         run: |
+          source scripts/ci/observe.sh terminal @qfei-design/make-ai-assistant
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
             --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.10 -- sh -ec '
             agent_notice_dependencies="$(dirname "$(dirname "$(command -v tsc)")")"
@@ -207,6 +254,7 @@ jobs:
 
       - name: Check locked Agent 0.4.6 compatibility
         run: |
+          source scripts/ci/observe.sh locked @qfei-design/make-ai-assistant
           npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
             --package=typescript@5.9.3 --package=@qfei-design/make-ai-assistant@0.4.6 \
             --package=jsdom@29.1.1 \
@@ -218,3 +266,108 @@ jobs:
             node skills/make-ai-assistant/scripts/verify-host-example.mjs "$agent_locked_dependencies"
             node skills/make-ai-assistant/scripts/verify-agent-ui.mjs "$agent_locked_dependencies"
           '
+
+      - name: Compile public theme contracts against released package declarations
+        run: |
+          source scripts/ci/observe.sh theme typescript @qfei-design/canvas-table @qfei-design/make-app-approval antd react react-dom @types/react @types/react-dom
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+            --package=typescript@5.9.3 --package=@qfei-design/canvas-table@1.3.8 \
+            --package=antd@6.7.2 --package=react@19.3.0 --package=react-dom@19.3.0 \
+            --package=@types/react@19.3.0 --package=@types/react-dom@19.3.0 \
+            --package=@qfei-design/make-app-approval@0.2.17 -- sh -ec '
+            deps="$(dirname "$(dirname "$(command -v tsc)")")"
+            node --test-reporter=./scripts/ci/case-reporter.mjs scripts/test-makeui-public-theme.mjs \
+              --dependencies="$deps" --canvas-types="$deps/@qfei-design/canvas-table/dist/types/index.d.ts" \
+              --approval-types="$deps/@qfei-design/make-app-approval/dist/index.d.ts"
+          '
+
+      - name: Collect entry and test evidence
+        if: ${{ always() }}
+        run: bash scripts/ci/run.sh collect
+      - name: Preserve execution evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-ci-execution-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-artifacts/execution.json
+          if-no-files-found: error
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify distribution, version history and qfei-review-skills on both revisions
+        run: |
+          ${{ env.SELECT_CI_RUNNER }}
+          bash "$RUNNER_TEMP/platform-ci/run.sh" coverage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-ci-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-artifacts/*.json
+          if-no-files-found: error
+      - name: Test the CI implementation and review adapter with pinned dependencies
+        run: bash scripts/ci/with-platform-tools.sh node --test scripts/ci/tests/*.test.mjs
+
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Compare distributed contracts, production builds and workspace test commands
+        run: |
+          ${{ env.SELECT_CI_RUNNER }}
+          bash "$RUNNER_TEMP/platform-ci/run.sh" compare
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-ci-comparison-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-artifacts/comparison.json
+          if-no-files-found: error
+
+  quality-gate:
+    name: quality-gate
+    needs: [skill-metadata, coverage, compare]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: platform-ci-*-${{ github.run_attempt }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ci-artifacts
+      - name: Verify evidence for the current run
+        if: ${{ always() }}
+        env:
+          CI_METADATA_STATUS: ${{ needs.skill-metadata.result }}
+          CI_COVERAGE_STATUS: ${{ needs.coverage.result }}
+          CI_COMPARE_STATUS: ${{ needs.compare.result }}
+        run: |
+          ${{ env.SELECT_CI_RUNNER }}
+          bash "$RUNNER_TEMP/platform-ci/run.sh" gate
+      - name: Preserve the review inputs even for a failed gate
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-ci-report-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ci-artifacts/*.json
+          if-no-files-found: error

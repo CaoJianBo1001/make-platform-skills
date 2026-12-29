@@ -5,19 +5,14 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
+import {documentedNodeCommands} from './ci/probes/document-commands.mjs';
 import {correctAdapterSource} from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
 
 const source = path.resolve(process.argv[2] ?? fileURLToPath(new URL('../skills/make-app-permission/', import.meta.url)));
 const runners = new Set(['audit-make-app-permission.mjs', 'permission-conformance-suite.mjs',
   'write-permission-conformance-suite.mjs', 'principal-response-conformance-suite.mjs']);
 const read = file => fs.readFileSync(path.join(source, file), 'utf8');
-const commands = document => [
-  ...[...document.matchAll(/```(?:bash|sh)\n([\s\S]*?)\n```/g)]
-    .flatMap(match => match[1].replace(/\\\r?\n\s*/g, ' ').split('\n')),
-  ...[...document.replace(/```[\s\S]*?```/g, '').matchAll(/`([^`\n]+)`/g)].map(match => match[1]),
-].map(line => line.trim()).filter(line => line.startsWith('node '))
-  .map(line => ({line, args: line.match(/"[^"]*"|'[^']*'|\S+/g).slice(1)
-    .map(token => token.replace(/^(["'])(.*)\1$/, '$2'))}))
+const commands = document => documentedNodeCommands(document)
   .filter(command => runners.has(path.basename(command.args[0])));
 
 const installedWorkspace = check => {
@@ -68,7 +63,11 @@ const execute = (command, fixture) => {
 for (const file of ['SKILL.md', 'references/testing-and-audit.md']) {
   test(`${file} 的文档命令可在仅安装 Skill 的含空格目录执行`, () => {
     const entries = commands(read(file));
-    for (const runner of runners) assert.ok(entries.some(entry => path.basename(entry.args[0]) === runner), `遗漏验证入口：${runner}`);
+    for (const runner of runners) {
+      // A project copy is a different entry point and cannot cover an omitted installed command.
+      const installed = entries.some(({args, quoted}) => args[0] === '<skill-dir>/scripts/' + runner && quoted[0]);
+      assert.ok(installed, '遗漏验证入口 ' + runner);
+    }
     installedWorkspace(fixture => entries.forEach(entry => execute(entry, fixture)));
   });
 }

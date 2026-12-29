@@ -138,6 +138,56 @@ try {
   ].join('\n'));
   assert.match(runChecker(), /installed Make platform skills sync: PASS/);
 
+  // 依赖中的悬空文件不能因为有同名目录项而被当作真实文件。
+  const peer = 'extra-provider';
+  writeSkill(installedRoot, peer, 'source');
+  const peerEntry = path.join(installedRoot, peer, 'SKILL.md');
+  const linkFile = path.join(installedRoot, 'make-app-analytics', linkReference);
+  const validLinks = fs.readFileSync(linkFile, 'utf8');
+  fs.symlinkSync('absent.md', path.join(installedRoot, peer, 'broken.md'));
+  writeMatchingFile('make-app-analytics', linkReference, '[失效依赖](../../extra-provider/broken.md)\n');
+  assert.match(runChecker({ expectFailure: true }), /missing_link_target/);
+  fs.unlinkSync(path.join(installedRoot, peer, 'broken.md'));
+  writeMatchingFile('make-app-analytics', linkReference, validLinks);
+
+  // makecli 可能为每个 Agent 建立指向公共安装目录的顶层链接。
+  const linked = path.join(tempRoot, 'agent skills');
+  fs.mkdirSync(linked);
+  const linkSkill = name => fs.symlinkSync(
+    path.relative(linked, path.join(installedRoot, name)), path.join(linked, name), 'dir',
+  );
+  for (const name of skillNames) linkSkill(name);
+  const checkLinked = (expectFailure = false) => runChecker({ installed: linked, expectFailure });
+  assert.match(checkLinked(), /installed Make platform skills sync: PASS/);
+
+  // 即使本机路径不区分大小写，快照也不能把拼写错误的安装名自动纠正。
+  const dsl = path.join(linked, 'makedsl');
+  const wrongCase = path.join(linked, 'MakeDSL');
+  fs.renameSync(dsl, wrongCase);
+  assert.match(checkLinked(true), /makedsl/);
+  fs.renameSync(wrongCase, dsl);
+
+  // 关联 Skill 可以不在本次同步名单内，但必须出现在当前 Agent 的安装目录。
+  writeMatchingFile('make-app-analytics', linkReference, '[外部依赖](../../extra-provider/SKILL.md#extra-provider)\n');
+  assert.match(checkLinked(true), /missing_link_target/);
+  linkSkill(peer);
+  // 无关入口损坏不应导致本次安装校验失败。
+  fs.symlinkSync('unrelated', path.join(linked, 'unrelated'), 'dir');
+  fs.unlinkSync(path.join(linked, 'make-app-analytics'));
+  fs.cpSync(path.join(installedRoot, 'make-app-analytics'), path.join(linked, 'make-app-analytics'), { recursive: true });
+  assert.match(checkLinked(), /installed Make platform skills sync: PASS/);
+  fs.writeFileSync(peerEntry, '# Wrong heading\n');
+  assert.match(checkLinked(true), /missing_link_anchor/);
+  fs.rmSync(path.join(installedRoot, peer), { recursive: true });
+  assert.match(checkLinked(true), /missing_link_target/);
+
+  writeSkill(installedRoot, peer, 'source');
+  assert.match(checkLinked(), /installed Make platform skills sync: PASS/);
+
+  // 只允许安装入口是软链，包内文件仍按原合同核验。
+  fs.symlinkSync('../SKILL.md', path.join(installedRoot, 'makedsl', 'references', 'alias.md'));
+  assert.match(checkLinked(true), /unsupported filesystem entry/);
+
   console.log('installed Make platform skills sync tests: PASS');
 } finally {
   fs.rmSync(tempRoot, { recursive: true, force: true });
@@ -165,7 +215,7 @@ function writeMatchingFile(skillName, relativePath, content) {
 }
 
 function runChecker(options = {}) {
-  const result = spawnSync(process.execPath, [checker, sourceRoot, installedRoot], {
+  const result = spawnSync(process.execPath, [checker, sourceRoot, options.installed ?? installedRoot], {
     encoding: 'utf8',
   });
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;

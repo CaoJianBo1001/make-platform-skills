@@ -28,6 +28,12 @@ makecli skills update
 
 查询应用等操作返回 `_notice.update` 时，makecli Skill 要求 Agent 在完成任务后简短提示当前版本、可用版本和 `makecli update`。同一对话中，每个目标版本提醒一次。提示本身不会触发安装。
 
+### 安装和更新评审 Skill
+
+目标通道发布后，运行 `makecli skills install qfei-review-skills` 可按名安装或更新，并保留已有角色。全量用户也可以执行 `makecli skills update`。`role=user` 默认只同步 `makecli`，更新评审工具仍需按名安装。已有手工安装或同名软链时，先核对实际加载目录，避免旧版遮蔽新安装。
+
+在 Codex 输入 `$qfei-review-skills 评审 PR #180`，也可以直接提供 PR 链接。安装版用于个人自评。[组织 AI Review](ci/ai-review.md) 由组织服务加载批准版本，作者无需安装。
+
 ### 直接使用 npx
 
 下面将全部 Skill 全局安装到 Codex 和 Claude Code；其他工具可替换 `--agent` 后的标识：
@@ -99,6 +105,7 @@ Codex 判断优先级：
 
 | 用户问题 / 关键词 | 使用 skill | 边界 |
 | --- | --- | --- |
+| Skill 体检、平台 Skill PR 评审、版本与安装兼容性 | [qfei-review-skills](skills/qfei-review-skills/SKILL.md) | 检查改动、调用方和验证证据，评审器变更使用已批准版本复核 |
 | 方案确认后新建/迭代项目、BPM、保存并提交、发起/撤回、继续提交、我的审批 npm 包、节点办理、历史与流程状态 | [make-app-approval](skills/make-app-approval/SKILL.md) | 按实际业务能力生成入口，完整接入审批表单、记录生命周期、任务中心与历史；不负责 Console、流程设计器、引擎或未确认的终态重新发起 |
 | Make 环境安装、更新 Make 环境、makecli 登录校验、Node/pnpm/git/makecli 版本检查 | `make-env-setup` | 只负责本地开发环境准备、工具链更新、Make skills 更新、环境选择和登录校验；不负责 PRD、DSL、Service、UI、apply、deploy 或 git 提交 |
 | 页面、布局、App Shell、侧边栏、顶部栏、列表页、新建/编辑/详情、Drawer、字段类型图标、移动端卡片列表、工作台、底部导航、人员/部门选择抽屉、响应式、UI 状态、`@qfei-design/make-app-mobile` | `makeui` | 新 App 图标默认用 Lucide，用户明确指定其他图标库时遵从其要求；新项目先确认视觉来源与唯一组件基座。桌面／平板字段类型图标默认覆盖表头、字段标签及字段选择列表；手机使用独立卡片 View 和纯文本字段名；不负责认证、打包、Service、业务 API 设计和发布 |

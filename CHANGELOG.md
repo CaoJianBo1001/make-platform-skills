@@ -2,7 +2,35 @@
 
 按记录日期倒序排列。条目包含开发、验证和发布过程，记录日期不代表发布日期。当前使用方法见 [README](README.md) 和各 Skill 的 `SKILL.md`。
 
+## 2026-12-29
+
+- [平台 CI](ci/README.md) 同步识别 JSX 和 TSX 测试入口，区分跨文件同名 Python 用例，修正 pnpm 过滤参数及构建命令的判断。[qfei-review-skills](skills/qfei-review-skills/SKILL.md) 1.2.6 修复引用块后编号列表的链接漏检。
+
+- 平台 CI 分开核验源码预检和交付启动，增加移除与恢复入口、正常标签和超时配置对照。评审 Skill qfei-review-skills 1.2.5 补充平台场景核对、评审证据边界和历史差异判定。
+
+- 平台 CI 复核同次执行的重名用例、发布命令参数与实际结果、配置来源和权限警告。将平台和 POC 实测登记及验收规则纳入维护者独立复核，补齐故障对照和正常重跑测试。
+
+- [平台 CI](ci/README.md#构建配置与发布对照) 在前后对照和汇总门禁中加入生产构建、助手配置来源和工作区测试命令实跑，分离只读审计的主错误与后续诊断。增加[真实应用实测登记](ci/platform-evidence.json)、固定工具锁和报告完整性复核。未修改业务 Skill 或已发布版本。
+
+- [qfei-review-skills](skills/qfei-review-skills/SKILL.md) 1.2.4 修正嵌套列表链接和自评正常对照核验。[平台 CI](ci/README.md) 补齐自测清单、跳过记录、日期、共享读取和数值校验。[组织评审](ci/ai-review.md) 统一检查入口的独立复核、缓存范围和首次适用问题的跨轮复验。
+
+- 平台 CI 与 [qfei-review-skills](skills/qfei-review-skills/SKILL.md) 1.2.3 按两版实际分发版本判断[规则适用范围](ci/poc-regression.md#如何判断版本和证据)。分别核验权限恢复各阶段、租户来源、只读审计与共享读取。保留旧版观测和提前实现的行为，区分示例、静态审计与真实应用证据。
+
+- [qfei-review-skills](skills/qfei-review-skills/SKILL.md) 1.2.2 纳入平台 Skill 仓库，沿用 makecli 通道安装更新。CI 与组织评审共用仓内实现，按各自已批准版本执行。评审器变动须独立复核。
+
+- 平台 CI 接入[受控应用场景](ci/poc-regression.md)，按场景核对[真实应用实测记录](ci/poc-evidence.json)，在原有普通编辑、审批只读和关联解析基础上，双版验证任务托管字段和草稿、关联提交重验及权限刷新。共享读取示例按版本单独验证。提交人可使用 `qfei-review-skills` 在自己的 Codex 核对本轮 PR 证据。
+
+- [组织 AI Review](ci/ai-review.md) 统一使用 `qfei-review-skills` 1.2.1。通用、语言和平台专项规则随同一版本分发。核对逐项依据与新旧路径，保留模型漏提或不可用时已独立确认的回归。组织服务需同步更新版本、摘要和模型回执。
+
+- 平台 CI 与 `qfei-review-skills` 1.1.1 统一分发范围、路径和配置解析，补齐具名测试、分发预检和等价行为对照。AI 评审保留能力移除证据，支持规则升级后的复验和同一提交取消后的状态更新。
+
+- 平台 CI 使用 `qfei-review-skills` 1.1.0，新增[版本管理](ci/README.md#skill-版本管理)。核对每个分发单元的变更、版本递增与 main、beta 历史，兼容与迁移纳入专项评审。
+
+- [平台 CI 一期](ci/README.md) 接入 `qfei-review-skills` 双版本扫描和 12 条 Make 平台专项规则，补充受影响调用方、逐文件覆盖及组织 AI 评审的独立证据核验。启发式线索仅供复核。
+
 ## 2026-12-28
+
+- [平台 CI 一期](ci/README.md) 在原有契约检查中增加执行记录、分发与引用核验、双版本复验和汇总检查。提供组织 AI 评审服务适配器，回写与分支必过规则独立启用。
 
 - `make-ai-assistant` 0.5.0 与 `make-app-service` 0.2.37 完成与 Agent 协议细节解耦：移除随 Skill 分发的原始 OpenAPI 快照（`scripts/fixtures/agent-v1/`）及重复维护的 `references/service-operations.json`，Service 代理统一收归官方 `@qfei-design/make-ai-assistant/server`（`createMakeAgentProxyMiddleware`），同时修复审计脚本对 `esbuild --bundle`（`devDependencies`）构建模式的误报。
 
