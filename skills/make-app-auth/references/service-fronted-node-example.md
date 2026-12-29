@@ -15,9 +15,8 @@ apps/service/src/makecliPreview.ts  # local-preview adapter only
 ```
 
 Keep all browser business calls behind `auth.api` and the Service-owned
-`/api/make/app/**` namespace. `requestWithTrace` is the App-owned shared adapter
-from `request-adapter.md`, not an auth SDK export; it creates the request Trace
-headers before calling `auth.api`:
+`/api/make/app/**` namespace. Reuse `requestWithTrace` and `makeRequestInit`
+from the [App-owned adapter](request-adapter.md#request-shape).
 
 ```ts
 export const auth = createMakeAppAuth({
@@ -27,18 +26,11 @@ export const auth = createMakeAppAuth({
 });
 
 export const loadSchema = () => requestWithTrace((traceHeaders) =>
-  auth.api.get('/app/schema', {
-    credentials: 'include',
-    headers: traceHeaders,
-  }));
+  auth.api.get('/app/schema', makeRequestInit(traceHeaders)));
 
 export const listRecords = (entityKey: string, signal?: AbortSignal) =>
   requestWithTrace((traceHeaders) =>
-    auth.api.get(`/app/entities/${encodeURIComponent(entityKey)}/records`, {
-      credentials: 'include',
-      ...(signal ? { signal } : {}),
-      headers: traceHeaders,
-    }));
+    auth.api.get(`/app/entities/${encodeURIComponent(entityKey)}/records`, makeRequestInit(traceHeaders, {}, signal)));
 ```
 
 ## Route ownership

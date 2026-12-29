@@ -40,7 +40,7 @@ assert.match(auth, /make-app-observability/);
 assert.doesNotMatch(authAdapter, /X-Trace-Id/i);
 assert.match(authAdapter, /traceparent/);
 assert.match(authAdapter, /X-Log-Id/);
-assert.match(authAdapter, /headers:\s*\{\s*\.\.\.extraHeaders,\s*\.\.\.traceHeaders\s*\}/);
+assert.match(authAdapter, /headers:\s*\{\s*\.\.\.extraHeaders,\s*\.\.\.traceHeaders,\s*'X-Make-Source':\s*'app'\s*\}/);
 assert.match(authServiceExample, /requestWithTrace/);
 assert.match(authServiceMode, /requestWithTrace/);
 assert.match(skill, /存量 App[^\n]*不擅自扩大/);

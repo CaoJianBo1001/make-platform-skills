@@ -33,13 +33,13 @@ Mount identity, permission, permission-aware Schema, then router/pages:
 
 The global error outlet must remain mounted outside conditional `PermissionProvider` and `SchemaProvider` success branches, under its shared error-state owner. It must still receive the first permission request failure when `AppRouter` and the page Shell have not mounted. Keep the provider order above for authorization and Schema loading; placing the outlet in a persistent app-root layer does not change that order.
 
-在路由外由唯一入口持有访问状态。以运行环境、租户、App、已验证主体和会话隔离，区分本次进入及授权代次。先确认身份，再读取当前 App 权限，校验成功后才读权限裁剪的 Schema。相同代次的并发调用共享在途加载，成功后两者一起在当前文档内存生效。失败不记为成功。浏览器刷新或真正重新进入必须取得新值，不能从持久化快照或上代次在途请求恢复。退出、切换身份或可信上下文失效时立即停用旧结果，清理敏感数据，取消旧工作并忽略迟到响应。
+在路由外由唯一入口持有访问状态。以运行环境、租户、App、已验证主体和会话隔离，区分本次进入及授权代次。先确认身份，再读取当前 App 权限，校验成功后才读权限裁剪的 Schema。相同代次、相同范围的并发调用共享在途加载，成功后两者一起在当前文档内存生效。失败不记为成功。浏览器刷新或真正重新进入必须取得新值，不能从持久化快照或上代次在途请求恢复。退出、切换身份或可信上下文失效时立即停用旧结果，清理敏感数据，取消旧工作并忽略迟到响应。
 
 首次渲染就检查当前访问上下文，切换会话的第一帧不能沿用旧快照或等挂载后的 Effect 再清空。按 [matchesAppScope 的适用条件](service-principal-permission.md#核对授权范围)校验 IAM 及同代次 Schema，不能用响应自行确定当前应用。
 
-菜单、对象、页签、列表与详情、搜索、筛选、分页、主题、窗口聚焦、重连和端布局切换均复用本次访问。导航用现有应用内路由，不因路径更改整体重载。检查 Provider 祖先、React key、Effect 依赖和查询库的重新挂载、聚焦、重连、定时更新配置，不能让 `pathname`、选中对象或不稳定引用驱动初始化。测 StrictMode 重挂载和生产构建，禁止用永久的“已加载”标志吞掉真实的换身份、失败恢复和新代次。登录 SDK 的真实会话校验照旧。
+菜单、对象、页签、列表与详情、搜索、筛选、分页、主题、窗口聚焦、重连和端布局切换复用已覆盖的有效访问。业务需要未查的权限点或普通 Schema 时[按需补查](../../make-app-service/references/request-reuse.md#按需补查)，校验通过前阻断依赖操作。导航用现有应用内路由，不因路径更改整体重载。检查 Provider 祖先、React key、Effect 依赖和查询库的重新挂载、聚焦、重连、定时更新配置，不能让 `pathname`、选中对象或不稳定引用驱动初始化。测 StrictMode 重挂载和生产构建，禁止用永久的“已加载”标志吞掉真实的换身份、失败恢复和新代次。登录 SDK 的真实会话校验照旧。
 
-Schema 的 `entities` 是候选集。仅有新建资格的对象也可在其中，菜单和普通对象路由仍检查 `meta.entity.read`，读取记录还需 `data.record.read`。`createFields`、`editableFields` 是字段候选集，空集不能否定操作资格，非空也不能授权。同一访问代次只能复用仍有效的授权和字段定义。业务结果须单独按 [时效和失效条件](../../make-app-service/references/request-reuse.md#是否发起一次新读取) 判断。按下文对同一代次建立对象和字段索引。点击、提交按当前状态重算授权和白名单，无须因此重拉权限。保留真实行级预检、Service 和后端授权。
+Schema 的 `entities` 是候选集。仅有新建资格的对象也可在其中，菜单和普通对象路由仍检查 `meta.entity.read`，读取记录还需 `data.record.read`。`createFields`、`editableFields` 是字段候选集，空集不能否定操作资格，非空也不能授权。同一访问代次只能复用仍有效的授权和字段定义。业务结果须单独按 [时效和失效条件](../../make-app-service/references/request-reuse.md#是否发起一次新读取) 判断。按下文对同一代次建立对象和字段索引。点击、提交按当前状态重算授权和白名单，已覆盖时不重拉权限。保留真实行级预检、Service 和后端授权。
 
 该边界已对照 Meta `5afd583` 的 `MetaEntityAccessResolver.selectAccessibleEntities` 和 `AppSchemaMetaTargetServiceTest.getAppSchema_shouldIncludeCreateOnlyEntityEvenWhenItIsNotReadable`。后者覆盖对象仍在 Schema、可新建但不可读取的情形。不能从返回的数组反推额外授权。
 
@@ -181,7 +181,7 @@ batchEditable = visible.filter(field => bulkKeys.has(field.key) && isEditCapable
 
 ## Refresh generation
 
-列表刷新、手机下拉、报表刷新、保存回读都只更新业务结果。启动时返回 `forbidden` 尚无已验证身份，使用[认证启动](../../make-app-auth/references/sdk-integration.md#startup-shape)的 `onRetry`。以下**访问恢复**顺序仅在已有有效身份时使用，例如权限加载失败重试、用户明确重新检查或可信失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。按[请求错误分类](../../make-app-auth/references/request-adapter.md#tests)处理已确认的拒绝，停止并清除对应范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
+当前权限与 Schema 已覆盖需求且有效时，列表刷新、手机下拉、报表刷新、保存回读只更新业务结果。启动时返回 `forbidden` 尚无已验证身份，使用[认证启动](../../make-app-auth/references/sdk-integration.md#startup-shape)的 `onRetry`。以下**访问恢复**顺序仅在已有有效身份时使用，例如权限加载失败重试、用户明确重新检查或可信失效协议要求的更新。保留 [局部拒绝与恢复](scoped-route-feedback.md) 的范围。按既有分类区分会话失效、资源读取拒绝与单次操作拒绝。按[请求错误分类](../../make-app-auth/references/request-adapter.md#tests)处理已确认的拒绝，停止并清除对应范围的读取，不自动重放写入。拒绝标记位于业务页面外，命中、切菜单、刷新列表、重新挂载都不能清除。仅成功恢复访问后方可重新判断，不能把写入拒绝扩大为整页拒绝。浏览器刷新重新执行首次进入流程。无授权变更信号的存量页面不承诺感知远端变更。
 
 ```text
 attempt = blockPreviousAccessAndStartRecovery()

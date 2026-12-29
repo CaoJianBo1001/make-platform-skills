@@ -168,7 +168,7 @@ Default new-project config semantics:
 - `makeSchemaPath`: read `env.MAKE_SCHEMA_PATH`, otherwise use `/meta/v1/schema`.
 - When `MAKE_APP_KEY` is missing, or both `MAKE_API_BASE_URL` and `MAKE_SERVER_URL` are missing in a Make-backed Service, throw a clear non-secret config error during `loadConfig`.
 - Reject `MAKE_API_BASE_URL` / `MAKE_SERVER_URL` values that include a service scope such as `/make`, `/api/make`, `/meta`, `/data`, or `/auth`. New generated Services keep the env var as the gateway origin because the same Service may call other gateway services with different scopes.
-- Reject internal Service upstream calls that use the browser-facing `/api/make` scope. `/api/make/**` belongs to browser or ingress access; Service-to-gateway upstream calls use gateway-origin plus the owning adapter's service scope.
+- Published Auth/OAuth and Meta/Data use `/make/**`. The [IAM adapter](../../make-app-permission/references/service-principal-permission.md#iam-request) uses `/api/make/iam/**` on the same internal gateway origin.
 
 Recommended shape:
 

@@ -141,6 +141,21 @@ test('禁止把普通刷新当成访问恢复，禁止从 Schema 推导授权', 
   assert.doesNotMatch(guide('permission', 'service-principal-permission'), /Only add a safe .*diagnostic/);
 });
 
+test('授权覆盖范围由可信请求合同确定，不能通过缺失授权行或字段触发补查', () => {
+  const reuse = guide('service', 'request-reuse');
+  for (const source of [read('makeui/SKILL.md'), read('make-app-permission/SKILL.md'),
+    guide('permission', 'testing-and-audit'), guide('permission', 'ui-permission-runtime')]) {
+    assert.match(source, /request-reuse\.md#按需补查/);
+  }
+  assert.match(guide('permission', 'service-principal-permission'), /未覆盖.*补查/);
+  const rules = reuse.split('## 按需补查')[1]?.split('\n## ')[0] ?? '';
+  assert.match(rules, /拒绝.*裁剪.*不补查/);
+  assert.match(rules, /授权代次.*范围.*在途/);
+  assert.match(rules, /不得.*拼接/);
+  assert.match(rules, /撤权.*立即清理/);
+  assert.match(guide('permission', 'ui-permission-runtime'), /已覆盖.*列表刷新、手机下拉/);
+});
+
 test('恢复先阻断并失效，不能让 IAM 等待期间继续使用旧 Schema', () => {
   const tests = guide('permission', 'testing-and-audit');
   const section = tests.split('## Refresh tests')[1].split('\n## ')[0];
@@ -538,6 +553,28 @@ test('隔离复制的计数断言校验实际发起次数、先后、命中与�
   const schemaFailed = { ...failed, stage: 'schema-failed', browser: ['permission', 'schema'],
     downstream: ['iam', 'meta'], expectedDownstream: ['iam', 'meta'] };
   const schemaEntry = { ...schemaFailed, stage: 'enter' };
+  const matrix = guide('service', 'request-reuse').split('## 验收矩阵')[1].split('\n');
+  assert.ok(matrix.some(line=>/进入或恢复.*权限请求失败.*Schema 请求失败/.test(line)));
+  for (const [stage, prefix, checks] of [
+    ['supplement-permission', ['permission'], ['iam']],
+    ['supplement-schema', ['schema'], ['meta']],
+    ['supplement-both', ['permission', 'schema'], ['iam', 'meta']],
+  ]) {
+    const row = matrix.find(line => line.startsWith('|') && line.includes('`' + stage + '`'));
+    assert.deepEqual(row?.split('|').slice(2, 4).map(cell => cell.trim()),
+      ['permission', 'schema'].map(label => prefix.includes(label) ? '1' : '0'));
+    const step = { stage, browser: [...prefix, 'records:B'], reads: ['records:B'],
+      downstream: [...checks, 'data:B'], expectedDownstream: [...checks, 'data:B'] };
+    assertReadStep(step);
+    assertReadStep({stage,browser:prefix,reads:[],downstream:checks,expectedDownstream:checks});
+    for (const browser of [['records:B'], ['records:B', ...prefix], [...prefix, ...step.browser]]) {
+      assert.throws(() => assertReadStep({ ...step, browser }), { name: 'AssertionError' });
+    }
+    assert.throws(() => assertReadStep({ ...step, stage: 'read' }), { name: 'AssertionError' });
+  }
+  // 补查被拒时不再读 Schema 或业务。已知被拒时连补查也不发起。
+  const stopped = { ...failed, stage: 'supplement-permission' };
+  assertReadStep(stopped);
   const parallel = { ...first, reads: ['preset:A', ['records:A', 'summary:A']],
     browser: ['permission', 'schema', 'preset:A', 'summary:A', 'records:A'],
     downstream: [...first.downstream, 'aggregate:A'],
@@ -556,6 +593,9 @@ test('隔离复制的计数断言校验实际发起次数、先后、命中与�
     assertReadStep(valid);
   }
   for (const wrong of [
+    { ...stopped, browser: ['permission', 'schema'] },
+    { ...stopped, browser: ['permission', 'records:B'] }, { ...stopped, stage: 'blocked' },
+    { ...first, stage: 'supplement-both', browser: ['schema', 'permission', ...first.reads] },
     // 固定页面的独立能力请求和成功空授权均不能当作普通 Schema 进入。
     { ...zero, stage: 'enter', browser: ['permission', 'capabilities'],
       downstream: ['iam', 'iam', 'meta'], expectedDownstream: ['iam', 'iam', 'meta'] },

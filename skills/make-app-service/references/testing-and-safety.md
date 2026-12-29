@@ -77,9 +77,8 @@ Config tests should cover:
 - `MAKE_API_BASE_URL=http://make-gateway.make-dev/make` and `MAKE_API_BASE_URL=http://make-gateway.make-dev/api/make` are rejected for new generated Service config
 - Make Meta/Data adapters add the runtime-mode service scope when building upstream URLs: `/api/make` only for `MAKE_APP_LOCAL_PREVIEW=true`, `/make` for published runtime
 - no Service runtime config or `.env.example` field is added for the fixed Make Meta/Data scope
-- Service upstream base URLs reject `/api/make`; that prefix is only for browser or ingress access
 - local preview tests cover `makecli configure resolve --target local-preview --output=json`: `make_api_origin` plus `/api/make`, never k8s-internal `/make`
-- published-mode tests cover `MAKE_APP_LOCAL_PREVIEW=false` or absent: k8s-internal gateway origin plus `/make`, never public `/api/make`
+- published-mode tests cover `MAKE_APP_LOCAL_PREVIEW=false` or absent with the k8s-internal gateway origin and each adapter’s published path
 - missing `MAKE_API_BASE_URL` and `MAKE_SERVER_URL` fails config loading with a non-secret error
 - `/api/config` does not expose `appKey`, Make base URLs, tokens, cookies, service keys, or deployment-internal details
 
@@ -135,9 +134,9 @@ Before reporting Service work as ready:
 - no tokens, cookies, service keys, or signed URLs appear in logs or public config
 - no Make Data raw download URL is used directly as an image/PDF preview URL in UI; previews point to the Service download proxy
 - Make adapter gateway origins come from normalized Service config or `makecli configure resolve --target local-preview --output=json` in local preview, and the gateway scope is an explicit runtime-mode decision rather than a route-local string hack or env override
-- Published Service internal gateway requests use gateway-origin plus explicit `/make` service scope, such as `/make/meta/**` or `/make/data/**`, not bare-host `/meta|data|auth/**` and not `/api/make/**`
+- Published Meta/Data requests use `/make/meta/**` or `/make/data/**`. Verify the final IAM POST to `/api/make/iam/v1/principal/permission` with `X-Make-Target: MakeService.GetResource` in both modes.
 - Local preview Service gateway requests use makecli resolve `make_api_origin` plus `/api/make/**`; tests must prove this branch is gated by `MAKE_APP_LOCAL_PREVIEW=true`
-- UI/Service integration tests prove `auth.api("/app/**")` reaches `/api/make/app/**` when `gatewayBaseUrl` is `/api/make`; do not ship a published App whose UI requests `/app/**` directly under the UI static route. For older `/api` projects, keep equivalent legacy tests explicit instead of mixing the contracts
+- UI/Service integration tests prove `auth.api.get("/app/principal/permission", init)` reaches `/api/make/app/principal/permission` when `gatewayBaseUrl` is `/api/make`; do not ship a published App whose UI requests `/app/**` directly under the UI static route. For older `/api` projects, keep equivalent legacy tests explicit instead of mixing the contracts
 - candidate endpoints use real host/Make data sources, not demo arrays
 - lookup updates preserve unrelated relations
 - file upload requires persisted record identity
@@ -147,7 +146,7 @@ Before reporting Service work as ready:
 
 ## 普通业务与分析共用的请求验收
 
-对照[验收矩阵](request-reuse.md#验收矩阵)，在宿主默认测试或 CI 接入 [assert-read-step.mjs](../scripts/assert-read-step.mjs) 的适用阶段。仅浏览器直接读取普通完整 Schema 时用 `enter`，固定页面的独立能力接口按[固定页面验收](../../make-app-permission/references/fixed-service-verification.md#验收顺序)核对。两种路径都要断言真实授权、时序和结果，分别记录浏览器与 Service 出站调用。无服务端跨请求缓存也必须测菜单切换和普通刷新不重取权限或完整 Schema。故意注入重复 Effect、在途请求重复、错误跨用户命中、过期结果复用、写入后遗漏依赖及必要复核被删除的反例。
+对照[验收矩阵](request-reuse.md#验收矩阵)，在宿主默认测试或 CI 接入 [assert-read-step.mjs](../scripts/assert-read-step.mjs) 的适用阶段。仅浏览器直接读取普通完整 Schema 时用 `enter`，固定页面的独立能力接口按[固定页面验收](../../make-app-permission/references/fixed-service-verification.md#验收顺序)核对。两种路径都要断言真实授权、时序和结果，分别记录浏览器与 Service 出站调用。即使没有服务端跨请求缓存，也要验证切菜单和普通刷新复用已覆盖的有效结果，未查范围的[按需补查](request-reuse.md#按需补查)单列。故意注入重复 Effect、在途请求重复、错误跨用户命中、过期结果复用、写入后遗漏依赖及必要复核被删除的反例。
 
 **普通 Schema 与审批隔离验收**
 

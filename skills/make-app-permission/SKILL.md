@@ -2,7 +2,7 @@
 name: make-app-permission
 description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.20
+  version: 0.4.21
 ---
 
 # make-app-permission
@@ -65,7 +65,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 - Exclude ID and system audit fields from create capability. Keep existing audit-field edit capability when the field is visible, update-authorized, and supported by the host editor.
 - Keep create-only invisible fields available only in create mode. `creatable` alone does not grant read or edit; evaluate any coexisting members independently.
 - Add App/object/fixed-route guards; hiding menus or buttons is not authorization. Recheck handlers before reads and mutations.
-- 浏览器直接读取普通完整 Schema 时，每次通过认证进入 App（含重载）先取权限再取裁剪后的 Schema，各一次。固定页面通过独立能力接口初始化时按[固定页面验收](references/fixed-service-verification.md#验收顺序)计数。两种路径都按[请求次数验收](../make-app-service/references/request-reuse.md#验收矩阵)验证菜单往返和普通业务刷新复用访问结果。[显式恢复](references/ui-permission-runtime.md#refresh-generation)先停用旧授权、Schema、表单与记录请求，新权限和 Schema 同时生效后再按授权读取。记录拒读卸载被替换内容及子组件，保留独立创建资格。单次操作被拒保留已授权输入。
+- 浏览器直接读取普通完整 Schema 时，每次通过认证进入 App（含重载）先取权限再取裁剪后的 Schema，各一次。固定页面通过独立能力接口初始化时按[固定页面验收](references/fixed-service-verification.md#验收顺序)计数。菜单往返和普通刷新复用已覆盖的有效结果，业务需要未查范围时[按需补查](../make-app-service/references/request-reuse.md#按需补查)，分别[验收次数](../make-app-service/references/request-reuse.md#验收矩阵)。[显式恢复](references/ui-permission-runtime.md#refresh-generation)先停用旧授权、Schema、表单与记录请求，新权限和 Schema 同时生效后再按授权读取。记录拒读卸载被替换内容及子组件，保留独立创建资格。单次操作被拒保留已授权输入。
 - Fail closed on permission or Schema failure. Leave row-level `dataCondition` enforcement to backend APIs.
 - Permission and Schema request failures must retain the safe structured `kind/status/title/description/traceId` from the shared request adapter through Provider state to the error outlet. Use `make-app-observability` for request-error classification and card presentation; do not reduce these failures to a plain string or expose raw upstream errors. A denied permission result is still a forbidden state, not a fabricated request failure.
 - Add Service/schema, permission-model, route/page, payload, special-field, refresh, and negative audit tests.
@@ -79,7 +79,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 | Providers, helpers, routes, create/edit flow, payload, refresh, Lookup | `references/ui-permission-runtime.md` |
 | Exact ID/audit create exclusions and edit compatibility | `references/system-field-contract.md` |
 | Required tests, audit signals, completion blockers | `references/testing-and-audit.md` |
-| 固定业务路由、首存和访问恢复的行为验证 | [固定页面验收](references/fixed-service-verification.md) |
+| 固定业务路由、单对象及多对象首存、原页恢复和整页刷新的行为验证 | [固定页面验收](references/fixed-service-verification.md) |
 | Auth/session | Use `make-app-auth` |
 | Schema/API transport and cache | Use `make-app-service` |
 | Form/empty-state presentation | Use `makeui` |

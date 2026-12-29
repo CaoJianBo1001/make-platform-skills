@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 const access = ['permission', 'schema'];
 const starts = new Map([
   ['enter', access], ['permission-failed', ['permission']], ['schema-failed', access],
+  ['supplement-permission', ['permission']], ['supplement-schema', ['schema']], ['supplement-both', access],
   ['read', []], ['reuse', []], ['blocked', []],
 ]);
 
@@ -49,6 +50,6 @@ export function assertReadStep({ stage, browser, reads, downstream, expectedDown
   assertPlan(browser.slice(prefix.length), reads, 'browser', true);
   assertPlan(downstream, expectedDownstream, 'downstream');
   if (stage === 'read') assert.ok(reads.length > 0, 'a required business read is missing');
-  if (stage !== 'enter' && stage !== 'read') assert.equal(reads.length, 0, 'no dependent reads allowed');
+  if (stage !== 'enter' && stage !== 'read' && !stage.startsWith('supplement-')) assert.equal(reads.length, 0, 'no dependent reads allowed');
   if (stage === 'reuse' || stage === 'blocked') assert.equal(expectedDownstream.length, 0, 'no downstream reads allowed');
 }

@@ -1,12 +1,13 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.20
+// make-app-permission contract version: 0.4.21
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { calls, closingIndex, codeMask as maskJavaScriptNonCode, escapePattern, identifier, parseCall, requiresGate, skipTypeArguments, splitTopLevel, stripComments, unwrap } from './permission-source-expressions.mjs';
 import { principalFilterSignals } from './principal-filter-signals.mjs';
-import { verifyFilterEvidence } from './principal-filter-conformance.mjs';
-import { runFixedServiceConformance } from './fixed-service-conformance.mjs';
+import { verifyFilterEvidence, verifyProjectionRoute } from './principal-filter-conformance.mjs';
+import { verifyProjectionBinding, challengeConsumers } from './principal-projection.mjs';
+import { RouteCoverageError, runFixedServiceConformance } from './fixed-service-conformance.mjs';
 import { accessReloadRisks, normalizeRefreshAlias, runtimeEvidence } from './permission-runtime-signals.mjs';
 import { blockEnd, containsScope, importedSource, importedTypeSource, matchesTableEntity, mutated, rowBinding, sameBinding, scopeAt } from './permission-source-bindings.mjs';
 import { createContextCanUseResolver, navigationEvidence } from './permission-navigation-signals.mjs';
@@ -22,7 +23,8 @@ const USAGE = `Usage:
   node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" [--config <json-file>] [--feedback-adapter <host-module>] [--filter-adapter <host-module>] [--fixed-service-adapter <host-module>] [--strict-warnings]
 
 Checks Make App single-app permission enforcement, including record operations and operation-specific field states.
-Adapter options execute trusted host modules. Use --filter-adapter only for a fixed IAM filter with paired captures.
+Adapter options execute trusted host modules.
+Use --filter-adapter for a fixed IAM filter. A wildcard projection can run isolated checks before captures are available (REVIEW_REQUIRED). Passing requires paired evidence.
 Use --fixed-service-adapter only for an isolated fixed-page harness. --strict-warnings fails on any unresolved warning.
 This audit does not replace Service/UI tests.`;
 
@@ -97,7 +99,7 @@ const findings = serviceSources.flatMap((source,index) => principalFilterSignals
     resolveTypeImport: name => importedTypeSource(serviceSources, serviceFiles, source, name),
     serviceSources,
   })
-  .map(signal => ({ ...signal, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
+  .map(signal => ({ ...signal, sourceIndex:index, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
 const candidate = findings.length === 1 && findings[0].kind === 'literal' ? findings[0] : null;
 
 checkSourceRoots();
@@ -252,13 +254,15 @@ async function checkFixedService() {
     const adapter = await import(pathToFileURL(path.resolve(root,fixedAdapter)).href);
     const pages = uiEntries.map(entry => entry.source);
     const result = await runFixedServiceConformance(adapter, {
-      sources: [...pages, ...rawService], pages, site, expression: candidate?.expression,
+      sources: [...pages, ...rawService], pages, pageFiles:uiRuntimeFiles, site, expression: candidate?.expression,
     });
     console.log('fixed-service conformance: gateway, createFields, create, routes, navigation, read revoke and schema refresh passed');
     console.log('record deletion: '+(result.noDelete ? 'absent in source and mounted routes, DELETE rejected' : 'static checks required'));
     return result;
-  } catch {
-    failures.push('fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
+  } catch (error) {
+    failures.push(error instanceof RouteCoverageError
+      ? 'fixed_service_conformance_failed: fixed route coverage unproven; behavior checks not run. Remaining static diagnostics still apply.'
+      : 'fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
     return {};
   }
 }
@@ -352,7 +356,49 @@ function checkServiceContract() {
   }
 }
 
+async function checkProjection(finding) {
+  const where=finding.file;
+  if(!filterAdapter || !proof.projectionObserved) {
+    reviews.push('permission_filter_requires_review: '+where+': require fixed-page wire observation and an independent filter adapter');
+    return;
+  }
+  // A correctly formed request does not prove that the upstream filter
+  // preserves all grants. Only versioned production pairs can finish the gate.
+  let stage='binding';
+  try {
+    const adapter=await import(pathToFileURL(path.resolve(root,filterAdapter)).href);
+    const sources=[...serviceSources,...uiEntries.map(entry=>stripComments(entry.source))];
+    verifyProjectionBinding(finding,proof,adapter,sources);
+    const {expression,keys}=finding;
+    console.log('permission filter binding: '+keys.length+' operations, '+expression.split(',').length+' projected keys; source and fixed-page wire match');
+    stage='route';
+    const success={code:200,data:{scope:proof.scope,principal:'user:fixture',permissions:[]}};
+    await verifyProjectionRoute(adapter.exerciseRoute,adapter.routeTarget,expression,success);
+    stage='consumers';
+    await challengeConsumers(keys,proof.scope,adapter.decisions);
+    console.log('permission filter checks: route, errors and isolated consumer controls passed');
+    stage='evidence';
+    const current=structuredClone(await adapter.currentTarget());
+    if(current===undefined) {
+      reviews.push('permission_filter_requires_review: '+where+': missing independently versioned IAM and policy targets and full/filtered captures; include empty grants, wildcard denials and multi-valued field access');
+      return;
+    }
+    if(current.scope!==proof.scope || current.gatewayOrigin!==adapter.routeTarget.gatewayOrigin ||
+      current.appOrigin!==adapter.routeTarget.appOrigin)throw new Error('target changed');
+    await verifyFilterEvidence(adapter,expression,proof.scope,keys,current);
+    console.log('permission filter conformance: PASS');
+  } catch {
+    failures.push('permission_filter_'+stage+'_failed: '+where+': verify the bound source, route, consumers and versioned full/filtered evidence');
+  }
+}
+
 async function checkPrincipalFilters() {
+  if(findings.length===1 && findings[0].kind==='projection')return checkProjection(findings[0]);
+  // A fixed-page challenge verifies only the wire shape. Even an IAM handler
+  // missed by static discovery still needs independent decision evidence.
+  if (proof.projectionObserved && !findings.length) {
+    reviews.push('permission_filter_requires_review: observed wildcard projection without a bound production filter — prove IAM decisions, field states, wildcard denials and error paths equivalent');
+  }
   if (!findings.length && /permissionKey\s+in\s+\[/.test(serviceText) && !/permissionKeys/.test(serviceText)) {
     warnings.push('permission_filter_maybe_defaulted: unbound permission expression, verify the actual IAM request');
   }
@@ -363,7 +409,8 @@ async function checkPrincipalFilters() {
     if (finding.kind === 'untrusted') {
       failures.push('untrusted_permission_filter: ' + finding.file + ': never take IAM scope, keys or expressions from browser input');
     } else if (!filterAdapter || !candidate) {
-      reviews.push('permission_filter_requires_review: ' + finding.file + ': ' + finding.reason + ' — prove IAM decisions, field states, wildcard denials and error paths equivalent');
+      const evidence = finding.kind === 'literal' ? ' — prove IAM decisions, field states, wildcard denials and error paths equivalent' : '';
+      reviews.push('permission_filter_requires_review: ' + finding.file + ': ' + finding.reason + evidence);
     }
   }
   if (!candidate || !filterAdapter || failures.length) return;

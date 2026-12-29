@@ -27,7 +27,7 @@ Use this reference before implementation and before reporting permission work co
 ## Service and Schema tests
 
 - Principal permission route, App scope, IAM `/api/make/iam/**`, target header, login forwarding, tenant resolution, errors, and runtime-mode scopes.
-- If tenant resolution already consumes current-context, run the auth Skill's `current-context-conformance-suite.mjs` against a thin adapter to the production Service handler; otherwise keep the established trusted-tenant path without adding an auth request.
+- Keep the established trusted-tenant path without adding an auth request. If it already consumes current-context, run [the auth conformance suite](../../make-app-auth/references/service-fronted-mode.md#current-context-consumption) (`current-context-conformance-suite.mjs`) against the production Service handler. For a verified fixed filter, supply the same paired evidence and independent target.
 - Test frontend startup auth → actual IAM → Schema by response type, not HTTP 200 alone. Invalid IAM stops Schema; legacy Mock `app_admin` claims with empty IAM rows cannot grant object access.
 - Use a bare successful current-context fixture and a complete IAM `{code:200,data:{principal,scope,permissions}}` fixture. Keep Service passthrough assertions byte-for-byte; at the actual UI request adapter prove code validation and one-time unwrap, valid empty grants, malformed success failure, and retained 401/known403/503 errors with administrator contacts. A DTO-only helper test does not cover this boundary.
 - 在真实授权入口注入另一租户、同租户另一应用的整份 IAM，授权行也改成对应范围。已知错配时 Schema 请求为 0。若应用绑定只能在普通 Schema 返回后完成，错配时不发布候选。两种路径都要求业务请求为 0。保持旧请求在途切换身份，首帧、迟到成功和迟到失败均不得出现旧内容。
@@ -97,7 +97,7 @@ Required field cases:
 
 PC 和手机均按[请求次数矩阵](../../make-app-service/references/request-reuse.md#验收矩阵)测并发挂载、菜单往返、浏览器重载、换主体和拒绝后显式恢复。区分错误业务码、畸形响应、拒绝和成功空授权。覆盖仅可创建、零可填字段、可见不可编辑及批量独立权限。启用过滤另做[全量对照](service-principal-permission.md#权限点精简)。
 
-- 普通业务刷新按当前条件取新值，旧响应不得回填。浏览器 App 权限和普通 Schema 各新增 0 次，Service 仍须按原合同复核。普通刷新按钮不得触发访问恢复。
+- 普通业务刷新按当前条件取新值，旧响应不得回填。有效结果已覆盖时，浏览器 App 权限和普通 Schema 各新增 0 次，Service 仍须按原合同复核。分开验证[按需补查](../../make-app-service/references/request-reuse.md#按需补查)和已拒绝时零重试。普通刷新按钮不得触发访问恢复。
 - [恢复访问](ui-permission-runtime.md#refresh-generation)先停用旧授权、使旧 Schema 失效。暂停权限请求时不得发 Schema 请求，暂停 Schema 时不得发布新权限。两次响应均核实身份和代次，成功才原子发布。等待或失败时受保护读写均为零。旧请求的迟到响应和清理不得影响新一轮。
 - 不预先通知换人。保持租户、应用、授权行和记录 ID 相同，只换主体并用不同值标记结果。按[跨请求主体一致性](service-principal-permission.md#跨请求主体一致性)分别在身份与首次 IAM 之间、重新检查时、普通业务刷新和首次切到未缓存对象时切换。已知错配后依赖请求为 0，返回旧菜单也不能命中旧缓存。检查首帧、页头、列表与详情，禁止跨主体写入缓存。另测同主体恢复、失败后重试及旧响应晚到。正常切菜单不得增加身份复查。
 - 宿主只验证适用的主体绑定合同。用标准登录成功但缺少绑定依据作对照，首次授权和普通读取都须阻断并清理，重登和额外身份请求为零。已确认换人时清理旧会话并交回认证入口。记录业务复核、失效信号与 UI 清理的时点。
@@ -108,11 +108,11 @@ PC 和手机均按[请求次数矩阵](../../make-app-service/references/request
 
 ## Audit
 
-固定业务页面缺少可识别的跨层证据时，先按 [固定页面验收](fixed-service-verification.md) 核对范围、实际入口、拒绝与显式恢复，再决定是否传入 `--fixed-service-adapter`。动态实体页面、未覆盖的调用和未证明的权限过滤不得借用固定页面结果。实际会执行的模块须经过审查，不能通过 JSON 配置指定。
+固定业务页面缺少可识别的跨层证据时，先按 [固定页面验收](fixed-service-verification.md) 核对范围、实际入口、拒绝与显式恢复，再决定是否传入 `--fixed-service-adapter`。多对象首存要按实际明细数逐对象撤销创建字段。选择整页刷新恢复的宿主须验证原页停留、导航和新页冷启动三个阶段，并检查每次挂载的表格实例释放。菜单、行源与请求头证据只覆盖实际验证的渲染点和请求。动态实体页面、未覆盖的调用和未证明的权限过滤不得借用固定页面结果。实际会执行的模块须经过审查，不能通过 JSON 配置指定。
 
 按[验收结论](#completion-rule)核对原始输出与退出码。`--strict-warnings` 将未解决的警告计入 `strict_warnings` 失败，原诊断保留。
 
-权限点精简按[固定过滤验收](principal-filter-verification.md)核对最终出站请求。浏览器传入范围、权限点或过滤条件报 `untrusted_permission_filter`，来源或过滤未核实报 `permission_filter_requires_review`。只对单一固定表达式使用 `--filter-adapter` 验证[全量对照](service-principal-permission.md#权限点精简)，对照失败阻断。独立业务查询的过滤不属于 IAM。跨文件别名和动态传输还须核对真实请求。
+权限点精简按[固定过滤验收](principal-filter-verification.md)核对最终出站请求。浏览器传入范围、权限点或过滤条件报 `untrusted_permission_filter`，来源或过滤未核实报 `permission_filter_requires_review`。对单一固定表达式或可验证的固定权限点展开使用 `--filter-adapter` 验证[全量对照](service-principal-permission.md#权限点精简)，对照失败阻断。独立业务查询的过滤不属于 IAM。跨文件别名和动态传输还须核对真实请求。
 
 本地执行
 
@@ -382,6 +382,8 @@ Do not reuse business permission-reason matching as an additional auth bootstrap
 ## Make App 权限合同回归
 
 仓库 CI 同时运行 `test-permission-registry.mjs` 与 `test-platform-permission-contract.mjs`。名称字典只核对文档中的 data/meta 权限，防止使用不存在的权限点；它不提供平台管理或配置能力。App helper 不能授权其他项目，混入的无关结果不能改变业务权限。对宿主运行生产 UI/Service 适配器、真实提交与拒写边界，不能以夹具自测代替。
+
+未启用批量创建时，精确授权、`data.record.*` 和 `*.*.*` 都不能开启该操作。启用后验证 `data.record.bulkCreate` 独立允许、单条创建和批量更新不代授、同对象精确或通配拒绝优先且与顺序无关、其他对象拒绝不串用、命中行畸形时阻断整个快照。无需为验收接入批量创建。
 
 ## 范围与协议依据
 

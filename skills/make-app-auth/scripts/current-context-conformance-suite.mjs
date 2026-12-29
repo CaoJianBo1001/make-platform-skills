@@ -12,15 +12,26 @@ if (!adapterPath || args.some((arg) => arg.startsWith('--') && arg !== '--legacy
   process.exit(2);
 }
 
-const { createPermissionContractHandler } = await import(pathToFileURL(path.resolve(adapterPath)).href);
+const adapter = await import(pathToFileURL(path.resolve(adapterPath)).href);
+const { createPermissionContractHandler } = adapter;
 assert.equal(typeof createPermissionContractHandler, 'function', 'adapter must delegate to the production Service handler');
 
-const appKey = 'ContractApp';
+let expectedIam = { scope: 'make://tenant-1/meta/app/ContractApp' };
+if (Object.hasOwn(adapter, 'iamFilterEvidence')) {
+  try {
+    const { verifiedIamRequest } = await import('../../make-app-permission/scripts/principal-filter-conformance.mjs');
+    expectedIam = await verifiedIamRequest(adapter.iamFilterEvidence);
+  } catch {
+    console.error('FAIL invalid IAM filter evidence: check the permission verifier, pinned target and paired captures');
+    process.exit(1);
+  }
+}
+const [, tenantId, appKey] = /^make:\/\/([^/]+)\/meta\/app\/([^/]+)$/.exec(expectedIam.scope);
 const gatewayOrigin = 'http://make-gateway.invalid';
 const cookie = 'make_app_session=contract-fixture';
 const host = 'contract-app.example.test';
-const identity = { userId: 'user-1', tenantId: 'tenant-1', appId: appKey };
-const iamBody = '{\n "code":200,"msg":"ok","data":{"principal":"user:user-1","scope":"make://tenant-1/meta/app/ContractApp","permissions":[]}\n}';
+const identity = { userId: 'user-1', tenantId, appId: appKey };
+const iamBody = `{\n "code":200,"msg":"ok","data":{"principal":"user:user-1","scope":${JSON.stringify(expectedIam.scope)},"permissions":[]}\n}`;
 const response = (status, body, contentType = 'application/json; charset=utf-8') => ({ status, body, contentType });
 const success = response(200, JSON.stringify(identity));
 const cases = [
@@ -48,13 +59,13 @@ const cases = [
     response(status, JSON.stringify({ code: status, message: 'auth fixture' })), null]),
   ...[
     ['invalid_json', '{'], ['null', 'null'], ['array', '[]'], ['primitive', '7'],
-    ['missing_user', JSON.stringify({ tenantId: 'tenant-1', appId: appKey })],
+    ['missing_user', JSON.stringify({ tenantId, appId: appKey })],
     ['missing_tenant', JSON.stringify({ userId: 'user-1', appId: appKey })],
     ['numeric_app', JSON.stringify({ ...identity, appId: 7 })],
     ['object_app', JSON.stringify({ ...identity, appId: {} })],
     ['blank_user', JSON.stringify({ ...identity, userId: ' ' })],
     ['numeric_tenant', JSON.stringify({ ...identity, tenantId: 1 })],
-    ['other_app', JSON.stringify({ ...identity, appId: 'OtherApp' })],
+    ['other_app', JSON.stringify({ ...identity, appId: appKey + '-other' })],
   ].map(([label, body]) => [`invalid_auth_${label}_is_502`, response(200, body), null, true]),
 ];
 if (args.includes('--legacy-envelope')) {
@@ -132,7 +143,7 @@ async function runCase(authResponse, iamResponse, malformed) {
       assert.deepEqual(iam.url.searchParams.getAll('appKey'), [appKey], 'internal IAM queries must use exactly one configured App');
       assert.equal(iam.init.method, 'POST');
       assert.equal(new Headers(iam.init.headers).get('x-make-target'), 'MakeService.GetResource');
-      assert.deepEqual(JSON.parse(iam.init.body), { scope: `make://${identity.tenantId}/meta/app/${appKey}` });
+      assert.deepEqual(JSON.parse(iam.init.body), expectedIam, 'unexpected IAM request body');
     }
   } finally {
     server.closeAllConnections();

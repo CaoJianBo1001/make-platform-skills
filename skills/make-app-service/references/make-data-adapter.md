@@ -137,7 +137,7 @@ Default base selection:
 - all Make Meta/Data calls that require an app key must use `config.appKey` from `MAKE_APP_KEY`; route handlers must not accept `appKey` from UI query/body/header input.
 - record reads use the Make gateway/Data API path selected by runtime mode after joining the gateway origin with the Make service scope. Do not replace this with makecli command output, local files, demo data, or direct UI-supplied record payloads. Local preview may use makecli credentials to call the public API, but it must still call the Make API, not makecli subcommands, for runtime records.
 
-For published Service-to-internal-make-gateway calls, the normalized base URL is the gateway origin. The adapter adds the Make platform `/make` path scope:
+For published Meta/Data calls, the normalized base URL is the internal gateway origin. The adapter adds the `/make` path scope.
 
 ```text
 MAKE_API_BASE_URL=http://make-gateway.make-dev
@@ -154,7 +154,7 @@ POST ${publicGatewayOrigin}/api/make/meta/v1/schema
 POST ${publicGatewayOrigin}/api/make/data/v1/record
 ```
 
-Do not set published `MAKE_API_BASE_URL` to a path-scoped value such as `http://make-gateway.make-dev/make` or `http://make-gateway.make-dev/api/make`. Do not append `/meta/v1/**` or `/data/v1/**` directly to the gateway origin. Do not use the browser-facing `/api/make` prefix for published Service upstream calls; `/api/make/**` is only for browser/ingress access and local-preview public gateway access.
+Do not set published `MAKE_API_BASE_URL` to a path-scoped value such as `http://make-gateway.make-dev/make` or `http://make-gateway.make-dev/api/make`. Do not append `/meta/v1/**` or `/data/v1/**` directly to the gateway origin. Keep the [IAM path](../../make-app-permission/references/service-principal-permission.md#iam-request) under `/api/make/iam/**` when sharing the gateway client.
 
 Do not hard-code concrete Make dev/test/prod domains, namespace-local gateway hostnames, or environment-to-domain maps in adapters. K8s, backend, operations, Make tooling, or deployed runtime config inject the actual base URL.
 

@@ -41,7 +41,7 @@ For Service-fronted Apps:
 - Confirm browser business requests go to `/api/make/app/**` or the host-documented Service business path, not directly to `/api/make/meta/**` or `/api/make/data/**`.
 - Confirm `/api/make/auth/**` and `/api/make/oauth/**` are transparent proxy traffic from Service to `http://make-gateway/make/auth/**` and `http://make-gateway/make/oauth/**`.
 - Confirm `/api/make/auth/current-context` exists on the published domain. A Service 404 for this route is an auth proxy contract bug, not a user login problem.
-- Confirm Service-fronted UI configures `gatewayBaseUrl: "/api/make"` so `auth.api("/app/**")` reaches `/api/make/app/**`.
+- Confirm Service-fronted UI configures `gatewayBaseUrl: "/api/make"` so `auth.api.get("/app/principal/permission", init)` reaches `/api/make/app/principal/permission`.
 - Confirm Service calls k8s-internal business routes as `http://make-gateway/make/meta/**` and `http://make-gateway/make/data/**`; `/api/make/meta/**` usually indicates the wrong internal gateway path.
 - Confirm Service proxy keeps `session/complete` redirects manual. If Node `fetch` follows the gateway 302 internally, the browser URL can stay on `/api/make/auth/session/complete?...` and cause a login loop.
 

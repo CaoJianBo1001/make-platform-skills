@@ -48,7 +48,7 @@ Do not add a tenant-root scope or platform permission filter. Keep the scope-onl
 
 先按 App 逐项盘点菜单、动态路由、字段、操作、提交白名单、Service、分析、独立页面等实际消费者。对照 [决策清单与行分类](permission-boundaries.md#permission-row-selection) 和随包 `permission-registry.mjs`。启用导出、附件或自定义功能时核对其真实授权来源，不从功能名称猜权限点。平台管理能力不属于本查询。
 
-**仅在下列条件全部成立后**，由 Service 在可信配置中固定所需业务权限点的并集。浏览器进入时一次查询，不按菜单或按钮拆请求，不跳过其他 Service 请求合同要求的独立授权。UI 入口保持不变，不接受浏览器指定的范围、权限点或表达式。例中七项只覆盖当前标准普通对象决策，不是所有 App 的固定清单。`permissionKeys` 可以是宿主适配器内部选项，IAM 的实际请求字段是 `filter.expression`。
+**仅在下列条件全部成立后**，由 Service 在可信配置中固定所需业务权限点的并集。浏览器进入时一次查询，不按菜单或按钮拆请求。后续业务确需首次未覆盖的权限点时，由 Service 按该业务的可信合同[补查](../../make-app-service/references/request-reuse.md#按需补查)，重新核对过滤等价性及通配拒绝。保留各 Service 请求的独立授权。UI 入口保持不变，不接受浏览器指定的范围、权限点或表达式。例中七项只覆盖当前标准普通对象决策，不是所有 App 的固定清单。`permissionKeys` 可以是宿主适配器内部选项，IAM 的实际请求字段是 `filter.expression`。
 
 <!-- app-permission-filter -->
 ```json
@@ -64,7 +64,7 @@ Do not add a tenant-root scope or platform permission filter. Keep the scope-onl
 2. 核实过滤不会隐藏必须失败的异常输入，包括非法键、不可分类资源、缺失字段映射。用同一可信上下文与固定数据，分别通过真实适配器处理全量和候选响应，比较主体、scope、所有消费点的允许与拒绝、字段状态集合、脱敏、提交白名单和错误处理。覆盖多角色、不同对象、App／实体及通配资源、显式拒绝、具名与通配字段、多值、空授权和撤权。验证失败仍关闭受保护内容，不能用字段集合或授权行数代替决策对照。
 3. 以目标服务保证和全量对照共同证明等价，单个账号或样例一致不够。未证明等价、版本不明、策略格式或消费范围改变时，保留原 App 范围查询并记录原因。显式拒绝、畸形行导致的失败与合法空授权分别比较，不能只看两次按钮是否都隐藏。对照在测试中进行，线上不双查，不在过滤请求失败后自动放宽或重试。保留原始返回及安全错误链。冷、热路径分别测传输字节和延迟，响应行数减少不保证耗时下降。
 
-启用前按 [固定过滤验收](principal-filter-verification.md) 留存部署保证和宿主对照证据。自动对照仅覆盖其中的固定写法。不得通过精简权限判断、替换消费者或忽略审计退出码来获得通过。
+启用前按 [固定过滤验收](principal-filter-verification.md) 留存部署保证和宿主对照证据。自动对照覆盖其中的固定字面量和固定权限点通配展开两种写法。不得通过精简权限判断、替换消费者或忽略审计退出码来获得通过。
 
 核验依据为 IAM `apps/decision/impl/service.go` 的精确键提取、`repository.go` 的策略条件下推及 `apps/policy/impl/service.go` 的写入展开逻辑（核验版本 `6fcb7d1`）。它们能说明参数能力，不能证明目标部署和全部存量策略的等价性。
 
