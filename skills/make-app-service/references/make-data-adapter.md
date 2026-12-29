@@ -47,6 +47,27 @@ The wrapper should:
 
 Do not duplicate Make fetch logic in each route.
 
+### 日志来源和应用归属
+
+在 Service 的公共 Make 客户端设置日志请求头，不在每个路由重复构造。`config.appKey` 来自部署注入的 `MAKE_APP_KEY`；应用请求统一使用 `X-Make-Source: app`，包括页面发起和 Service 自行发起的请求。不要直接信任浏览器提交的 source 或 appKey 来决定日志归属；这两个字段仅用于日志，不代替鉴权。
+
+```ts
+function withMakeLogContext(
+  headers: HeadersInit,
+  config: { appKey: string },
+): Headers {
+  const result = new Headers(headers); // 保留现有认证、Trace 和 X-Make-Target
+  result.set("X-Make-Source", "app");
+  result.set("X-Make-App-Key", config.appKey);
+  return result;
+}
+
+// 页面请求和 Service 任务均使用：withMakeLogContext(headers, config)
+```
+
+示例只补充请求头，认证、已有 Trace 上下文和上游响应透传仍由现有适配器负责。接口本身要求 body/query 中的 `appKey` 时，继续按其合同使用 `config.appKey` 并与 Header 保持一致；已有 `appRole` 按接口约定放在 query，不自行增加默认环境。Gateway 根据 Header 中的 appKey、已验证身份和环境解析应用归属，不依赖 body/query 中的 appKey。对无请求体、multipart 文件等场景仍应做真实验证；应用无法解析时报告日志归属缺口。
+
+
 ### Endpoint-specific success and prerequisites
 
 Meta/Data envelope parsing applies only to endpoints that define it. Existing auth current-context consumers follow the response, prerequisite and regression contract in `make-app-auth/references/service-fronted-mode.md#current-context-consumption`; do not extend business parsing rules to auth responses.
@@ -116,7 +137,7 @@ Default base selection:
 - all Make Meta/Data calls that require an app key must use `config.appKey` from `MAKE_APP_KEY`; route handlers must not accept `appKey` from UI query/body/header input.
 - record reads use the Make gateway/Data API path selected by runtime mode after joining the gateway origin with the Make service scope. Do not replace this with makecli command output, local files, demo data, or direct UI-supplied record payloads. Local preview may use makecli credentials to call the public API, but it must still call the Make API, not makecli subcommands, for runtime records.
 
-For published Service-to-internal-make-gateway calls, the normalized base URL is the gateway origin. The adapter adds the Make platform `/make` path scope:
+For published Meta/Data calls, the normalized base URL is the internal gateway origin. The adapter adds the `/make` path scope.
 
 ```text
 MAKE_API_BASE_URL=http://make-gateway.make-dev
@@ -133,7 +154,7 @@ POST ${publicGatewayOrigin}/api/make/meta/v1/schema
 POST ${publicGatewayOrigin}/api/make/data/v1/record
 ```
 
-Do not set published `MAKE_API_BASE_URL` to a path-scoped value such as `http://make-gateway.make-dev/make` or `http://make-gateway.make-dev/api/make`. Do not append `/meta/v1/**` or `/data/v1/**` directly to the gateway origin. Do not use the browser-facing `/api/make` prefix for published Service upstream calls; `/api/make/**` is only for browser/ingress access and local-preview public gateway access.
+Do not set published `MAKE_API_BASE_URL` to a path-scoped value such as `http://make-gateway.make-dev/make` or `http://make-gateway.make-dev/api/make`. Do not append `/meta/v1/**` or `/data/v1/**` directly to the gateway origin. Keep the [IAM path](../../make-app-permission/references/service-principal-permission.md#iam-request) under `/api/make/iam/**` when sharing the gateway client.
 
 Do not hard-code concrete Make dev/test/prod domains, namespace-local gateway hostnames, or environment-to-domain maps in adapters. K8s, backend, operations, Make tooling, or deployed runtime config inject the actual base URL.
 

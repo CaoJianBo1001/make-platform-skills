@@ -11,6 +11,23 @@ const files = [
 ];
 const publicPaths = new Set(['/api/health', '/health', '/api/config']);
 
+// A published IAM request must satisfy both the adapter and the release checklist.
+for (const file of [
+  'auth/SKILL.md', 'auth/references/service-fronted-mode.md', 'runtime/SKILL.md',
+  'service/SKILL.md', 'service/references/testing-and-safety.md',
+  'service/references/service-layering.md', 'service/references/make-data-adapter.md',
+]) {
+  const guide = fs.readFileSync(path.join(root, 'skills/make-app-' + file), 'utf8');
+  assert.ok(guide.includes('/api/make/iam/'), file + ' must preserve the IAM upstream prefix');
+  const stale = guide.split('\n').find(line => line.includes('/api/make') &&
+    /only for browser[ /]|Published upstream requests must not use|Reject internal Service upstream calls|still routes upstream calls through|never public `\/api\/make`/i.test(line));
+  assert.equal(stale, undefined, file + ' must not forbid the published IAM route');
+  if (file === 'service/SKILL.md' || file === 'service/references/testing-and-safety.md') {
+    assert.match(guide, /published[^\n]*IAM[^\n]*\/api\/make\/iam\//i, file);
+    assert.match(guide, /request-reuse\.md#按需补查/, file);
+  }
+}
+
 for (const file of files) {
   const text = fs.readFileSync(path.join(root, file), 'utf8');
   const section = file.endsWith('SKILL.md')

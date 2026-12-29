@@ -10,7 +10,10 @@
 
 **旧样例迁移**。0.4.12 的测试曾直接转发请求头并从 `x-tenant-id` 取租户。没有可信网关覆盖和身份绑定证据时，此写法必须阻断。使用网关注入的宿主应验证外部同名值会被移除或覆盖，且最终租户匹配当前登录身份。`verifiedIdentity` 仅是已验证上下文的示例名称。将表单输入改名、转交或写回该字段同样必须失败。用两个租户的隔离请求检查实际出站范围，保留原有登录、拒绝和恢复语义。
 
-1. 从生产 IAM 调用追到最后一次序列化，核对端点、目标头、会话、App 范围和实际 JSON。三参数调用先查第二参是请求体、目标还是选项。四参数 `makeWirePost(context, url, target, body)` 要核对第三参确为读取目标、第四参确为发送体。核实局部和跨模块实现时按导入、作用域及实际参数绑定，不能只凭方法名或 TypeScript 类型推断。
+1. 从生产 IAM 调用追到最终序列化，核对端点、目标头、会话、App 范围和实际 JSON。三参数先区分第二参是请求体、目标还是选项。四参数 `makeWirePost(context, url, target, body)` 核对第三参为读取目标、第四参为发送体。按导入、作用域和实参绑定追踪，路径比较不计为发送。即使仅查 `scope` 也要核实已认证租户和部署应用。等价的函数与类方法、模板与拼接、终止分支的错误工厂改名应一致。
+   - 内联头、`new Headers` 和 `Headers.set` 按同一规则核对值。仅头名忽略大小写。`X-Make-Target` 必须唯一且为 `MakeService.GetResource`。保留 JSON 和链路头，核对实际会话、转发主机及协议。参数改名不影响结论，固定 Cookie、错误协议、未知初值、动态键或展开覆盖不能通过。
+   - 对照在入口和发送方法内解析[日志上下文](../../make-app-observability/references/trace-chain.md)的两种实现。仅解析位置变化时，最终地址、请求头、JSON 和 IAM 审计结论应一致。日志头仍需独立验证。让浏览器值直接改写应用标识或请求体应失败，传输绑定不明仍须复核。
+   - 三参目标转发的 `scope` 与实际携带的 `appKey` 查询参数、`X-Make-App-Key` 必须指向同一部署应用。硬编码范围或不同配置来源无法证明一致时保留复核。用隔离请求核对最终取值，不为审计改写宿主配置。
 2. 对同一对象和别名检查普通赋值、`??=`、`||=`、`&&=`、嵌套字段、展开、`Object.assign` 和选项覆盖。对照写入前的值和最终报文。确认浏览器提供范围、权限点或表达式时必须拒绝。动态写入、未知转发或无法证明来源时保留非零复核，不能把它解释成默认范围请求。
 3. 按文件和行号记录请求发起位置与原因。解析返回体和响应断言本身不增加出站请求。同一调用的多个不确定参数只报一次相同原因，独立调用、不同过滤分支和明确违规分别核对。静态提示数不能代替网络次数。路径构造、代理类型或跨模块绑定超出工具能力时，保留原始结果，补充隔离的真实调用链截获与回归。
 
@@ -18,13 +21,25 @@
 
 以下是随包工具可验证的子集，不能据此更换宿主的登录方式、权限模型或返回格式。
 
-- Service 使用 Cookie 会话、一个可追踪的 IAM 请求体、固定为 `scope` 与 `filter` 两项。`scope` 由可信上下文生成。`filter.expression` 是 [示例](service-principal-permission.md#权限点精简) 中同格式的双引号字符串字面量。覆盖标准七项和已登记且实际使用的其他决策。`permissionKeys` 只用于对照清单，不作为 IAM 请求字段。
+- Service 使用 Cookie 会话、一个可追踪的 IAM 请求体、固定为 `scope` 与 `filter` 两项。`scope` 由可信上下文生成。原有字面量模式下，`filter.expression` 是 [示例](service-principal-permission.md#权限点精简) 中同格式的双引号字符串字面量。覆盖标准七项和已登记且实际使用的其他决策。`permissionKeys` 只用于对照清单，不作为 IAM 请求字段。
 - 宿主在可信 CI 中提供已审查的测试模块。模块会被导入执行，只加载受信任代码。目标版本和消费清单由部署及业务合同独立提供，禁止从待测请求反推期望。对照材料来自受控环境的真实成对请求。使用一致脱敏的标识，保留权限语义、重复行、顺序和字段集合。不要提交真实会话、原始授权数据或把随包测试夹具当作项目证据。
 - 按 [安装与门禁](testing-and-audit.md#host-gate-integration) 保留现有配置和其他适配器，在原命令上追加 `--filter-adapter`。同时验证[固定业务页面](fixed-service-verification.md)时，两个模块须针对同一租户、同一 App 范围和同一表达式。跨范围的证据不能复用。本地命令示意如下，路径替换为本机绝对路径。
 
 ```sh
 node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" --filter-adapter "<project-root>/test/permission-filter-adapter.mjs"
 ```
+
+## 0.4.21 固定权限点展开
+
+另一种支持的写法是固定清单经 Set 去重、按原顺序展开每个权限点的全部三段通配组合，交给同一 Service 的三参数请求方法。保留原有字面量模式的七项校验。展开模式按应用实际消费的已登记权限点核验，例如批量创建要单列 `data.record.bulkCreate`。不要为通过审计增加未使用的权限点。
+
+按形参与实参的绑定核实请求体、目标头、序列化和最终发送。局部变量名、预览分支与 URL 拼接写法不能证明权限。仅对可追踪的同类转发生成候选，仍须通过以下独立核验。未知改写保留复核，不要求宿主改写网关。
+
+- 保留 `X-Make-Source: app`、部署配置的 `X-Make-App-Key` 和已校验的 `X-Log-Id`、`traceparent`。核对出站应用标识与 `scope` 一致、链路头符合[追踪合同](../../make-app-observability/references/trace-chain.md)。这些头只用于日志，不能代替 `X-Make-Target: MakeService.GetResource` 或授权证据。
+- 同时加载固定页面与过滤适配器。固定页面声明独立的 `permissionProjection.keys`，过滤适配器导出相同顺序的 `permissionKeys` 和独立的 `routeTarget`（仅含 `scope`、`appOrigin`、`gatewayOrigin`）。对照源码、实际出站请求及两份清单。缺少绑定、漏键或浏览器控制目标不能通过。
+- 每对材料增加 `actorId`，两侧主体均为 `user:<actorId>`，同一主体在同一策略下全量授权一致。路由以 `input.actorId` 提供测试身份。必须覆盖真正影响业务决策的通配拒绝、多值字段、空授权、各操作及真实减量。
+- 对同一次观测的权限点、`entity` 和 `field`，按[字段匹配规则](permission-boundaries.md#matching-and-validation)汇总适用授权行的不同状态。优先取具名字段，均未具名才取 `*`。两种状态可分布在 App 和实体行。重复值、其他对象及被拒绝的操作不计入多值覆盖。全量与过滤响应仍逐行对照。
+- 没有独立对照时，`currentTarget()` 可返回 `undefined`。仍执行隔离路由、异常和权限消费者检查，保留 `REVIEW_REQUIRED`。提供材料后应使用下表接口核对，版本、目标、主体或权限不一致会阻断。禁止用合成测试替代受控环境证据。
 
 ## 适配器导出与断言
 
@@ -34,6 +49,8 @@ node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" --filt
 | `comparisons()` | 返回 `{target, pairs: [{full, filtered}]}`。每侧为 `{body, response}`，分别是 JSON 请求体和完整 JSON 响应。每对保持同一主体、范围、策略和数据。全量只带范围，候选多一个固定过滤。成功响应中只允许减少明确无关的行。 |
 | `decisions(response)` | 对每侧独立创建干净上下文，用相同业务输入调用生产解析器和实际消费者。返回以清单中每个权限点为键的对象，值为该点的非空有序观测数组。每项至少含 `consumer`（稳定的消费点标识）和 `allowed`（实际布尔判断），并记录适用的字段状态、脱敏和提交集合。逐项深比较。不得只返回通过标志、复制输入行或在测试中另写判断。 |
 | `exerciseRoute(input, send)` | 让真实生产处理链消费 `input` 的 `query/params/body/headers/protocol` 和宿主提供的可信身份。只替换出站传输为 `send(url, init)`，返回实际代理的 Web `Response`。不得重建预期请求或补写预期响应。 |
+
+字面量和展开模式均按[应用标识合同](../../make-app-auth/references/auth-app-context.md)核实 IAM 地址。验证器兼容旧版无查询参数的端点。带查询时仅接受与可信 `scope` 一致的唯一 `appKey`，拒绝错值、重复和额外参数。若有 `X-Make-App-Key`，也须与该应用一致。
 
 自动对照要求有真实减量、所有目标键、显式允许与拒绝、多值字段以及合法空授权。只接受可严格核验的当前资源及数组格式。正常输入与伪造参数均须向目标网关发送一次正确的 POST，验证 Cookie、派生的转发主机与协议、目标头和精确请求体。成功、HTTP 200 携带业务拒绝、401、403、503 都须原样保留状态、Content-Type 和正文字节，不重试。
 

@@ -41,9 +41,10 @@ export function openService(intercept) {
     if(fault==='double-grant')await load(iam);
     if (path===principal) {
       principalReads++;
-      if (fault==='changed-subject' && principalReads>3) {
+      if (principalReads>3 && ['changed-subject','lost-denial'].includes(fault)) {
         const value=await grant.json();
-        value.data.principal='user:other';
+        if (fault==='changed-subject') value.data.principal='user:other';
+        else value.data.permissions=value.data.permissions.filter(row=>row.effect!=='deny');
         return Response.json(value);
       }
       return grant;
@@ -51,7 +52,11 @@ export function openService(intercept) {
     if (fault==='repeat-schema' && path===c.capabilities) await load(schema);
     const props=(await (await load(schema)).json()).data.entities[0].properties;
     const create=Boolean((fault==='fields' ? props.fields : props.createFields).length);
-    if(path===c.capabilities) return Response.json({create,read:true});
+    if(path===c.capabilities) {
+      const revoked=(await grant.json()).data.permissions.some(row=>row.effect==='deny' &&
+        row.permissionKey==='data.record.read' && row.resource.endsWith('/entity/'+c.entity));
+      return Response.json({create,read:fault==='stale-read'||!revoked});
+    }
     if(path===c.create) {
       if (invalid(body.data)) return new Response('',{status:422});
       if (!create && fault!=='direct-write') return new Response('',{status:403});
@@ -104,10 +109,19 @@ export function openUi() {
         if(fault==='auto-reload' && queries===2) await access();
       }
     }
+    const canvas={get isConnected(){return root.isConnected && path===c.list && !denied;}};
+    const box={get isConnected(){return canvas.isConnected;},querySelectorAll:()=>[canvas]};
+    canvas.grid={canvas,get table(){return canvas.isConnected?box:null;},
+      getTableData(){return this.table?[{title:row}]:undefined;}};
     const root={
+      isConnected:true,
       get textContent(){return row;},
-      querySelectorAll(selector){return selector==='nav a'?links.map(link=>({getAttribute:()=>link})):[];},
+      querySelectorAll(selector){
+        if(selector==='#grid-pane' && canvas.isConnected)return [box];
+        return selector==='nav a'?links.map(link=>({getAttribute:()=>link})):[];
+      },
       querySelector(selector){
+        if(selector==='#grid-pane canvas' && canvas.isConnected)return canvas;
         if(selector==='[data-scope="app"]')return grant.data.permissions.length===0;
         if(selector==='header')return {textContent:context.name};
         if(selector==='nav')return links.length>0;
@@ -119,7 +133,10 @@ export function openUi() {
       },
     };
     await access();
-    return {root,unmount(){},flush(){},async navigate(next){path=next;await resolve();},
+    return {root,unmount(){root.isConnected=false;},flush(){},async navigate(next){
+      if(c.recovery==='reload' && denied && next===path)return;
+      path=next;await resolve();
+    },
       async click(node){if(node===c.filter)await query();else if(node===c.recheck) await access();}};
   }};
 }

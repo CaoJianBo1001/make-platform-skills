@@ -2,7 +2,7 @@
 name: makeui
 description: "Use when designing, generating, modifying, or reviewing Make App frontend UI in `apps/ui`: shell, dynamic object routes, 切菜单慢、接口反复调用、首屏请求优化, desktop/mobile layout, lists, Drawer, task pages, 新建/编辑/详情 forms, selectors, component-library choice, field metadata/defaults, optional draft-save UI, field-type icons, and UI states. New Apps combine one React component foundation with a selected MakeDesign plan or the library theme, use `@qfei-design/make-app-mobile`, and default to Lucide unless the user chooses another icon library. Route record tables to `canvas-table-integration`, actions to `make-app-actions`, filter/group/sort to their Skills, and permissions to `make-app-permission`. Dashboard/chart metrics use `make-app-service` for aggregation. For AI助手, MakeAiTheme, maxDrawerWidth, or assistant SSE, use `make-ai-assistant` for package behavior; this Skill owns surrounding placement. Does not own auth, Service, runtime, DSL, persistence, CanvasTable internals, or AI assistant package behavior."
 metadata:
-  version: 0.4.134
+  version: 0.4.135
 ---
 
 # makeui
@@ -29,7 +29,7 @@ PRD 或本次迭代已提出分析指标、趋势、构成、排名或可视化�
 
 所有表示当前应用名称的展示位置必须动态消费接口名称，禁止硬编码业务应用名；统一来源、刷新、长名称和验收见 [动态应用名称](references/app-shell-layout.md#动态应用名称)。
 
-每个新建或改造的列表、详情、工作台和手机页面均执行 [请求复用与验收](../make-app-service/references/request-reuse.md)。由路由外的 [访问入口](../make-app-permission/references/ui-permission-runtime.md#provider-and-data-sources) 持有权限与 Schema，同一有效访问下，菜单切换和业务刷新均新增 0 次浏览器 App 权限、0 次完整 Schema 请求。复用已有控制器，按首屏依赖决定并行与延后，验证实际次数和结果。
+每个新建或改造的列表、详情、工作台和手机页面均执行 [请求复用与验收](../make-app-service/references/request-reuse.md)。由路由外的 [访问入口](../make-app-permission/references/ui-permission-runtime.md#provider-and-data-sources) 持有权限与 Schema。已覆盖当前需求且仍有效时，菜单切换和业务刷新均新增 0 次浏览器 App 权限、0 次完整 Schema 请求。未查范围[按需补查](../make-app-service/references/request-reuse.md#按需补查)。复用已有控制器，按首屏依赖决定并行与延后，验证实际次数和结果。
 
 已触发的分析页面还须按 [分析请求与性能](../make-app-analytics/references/query-performance.md) 实施：当前区域按需加载、多卡多图共享统计结果、无用 catalog 零请求；复用初始化与访问代次，保持参数／transport 引用稳定并取消旧请求。图表重渲染、弹层和视觉主题切换不重复查询，不在浏览器下载全量明细统计；用实际下游次数及页面测试验收。
 

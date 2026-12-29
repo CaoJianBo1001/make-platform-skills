@@ -31,17 +31,20 @@ Validate the response envelope and [bind its scope to the trusted App context](s
 | Missing, malformed, arbitrary-namespace, or wildcard-tenant/App resource | Any key | Unclassifiable: select and fail closed. |
 | Null, primitive, or array row | N/A | Unclassifiable: select and fail closed. |
 
-Supported decisions are `data.record.read`, `data.record.create`, `data.record.update`, `data.record.bulkUpdate`, `data.record.delete`, `meta.entity.read`, and `meta.field.read`. A valid wildcard is supported only when it matches at least one item in that list; `*.*.*` is therefore supported. Unknown decisions are not future-proof grants: when a new business decision is introduced, update this list, its matching helper, and the conformance cases together.
+Use the same supported decisions for selecting rows and checking operations. The default model covers `data.record.read`, `data.record.create`, `data.record.update`, `data.record.bulkUpdate`, `data.record.delete`, `meta.entity.read`, and `meta.field.read`. Read-only hosts still validate these rows without exposing writes. A registered key outside the model cannot grant access, even via `*.*.*`.
 
 This local response tolerance does not alter the upstream query: Service still requests only the exact App scope and no platform permission filter. Only consider a narrower business key set after [equivalence checks](service-principal-permission.md#权限点精简). Keep this selection and validation logic even after filtering.
 
 ## Single-App operations and resources
+
+Only hosts using batch creation add `data.record.bulkCreate` to the same list before selecting rows. Match its own allows and denies independently of create and bulk update. Any matching exact or wildcard deny takes precedence.
 
 Common record keys:
 
 ```text
 data.record.read
 data.record.create
+data.record.bulkCreate
 data.record.update
 data.record.bulkUpdate
 data.record.delete
@@ -87,9 +90,9 @@ For an entity that has `meta.entity.read` and readable fields but lacks `data.re
 
 ## Platform authority and response formats
 
-本节与 [principal 接口合同](service-principal-permission.md#response-and-field-access) 随 Skill 一起提供，定义 Make App 所需的权限点、响应格式及字段默认态。完整的 23 个 data/meta 权限名称见 [`scripts/permission-registry.mjs`](../scripts/permission-registry.mjs)，供名称和回归核对；它不维护平台注册服务、不产生授权，也不校验 Console 配置。
+本节与 [principal 接口合同](service-principal-permission.md#response-and-field-access) 随 Skill 一起提供，定义 Make App 所需的权限点、响应格式及字段默认态。完整的 24 个 data/meta 权限名称见 [`scripts/permission-registry.mjs`](../scripts/permission-registry.mjs)，供名称和回归核对；它不维护平台注册服务、不产生授权，也不校验 Console 配置。
 
-- `data.record.create/read/update/delete/bulkUpdate/export` 是业务记录操作。附件的 `data.file.create/get/delete/download` 也是独立权限，不从记录 update 或元数据权限推导；Service 仍调用对应 Make File API 做最终授权。
+- `data.record.create/read/update/delete/bulkCreate/bulkUpdate/export` 是业务记录操作。附件的 `data.file.create/get/delete/download` 也是独立权限，不从记录 update 或元数据权限推导；Service 仍调用对应 Make File API 做最终授权。
 - `meta.field.create/read/update/delete` 均为合法元数据权限；create/update/delete 管字段结构，不能授权业务记录写入。`meta.field.read` 仍用于结构可见性。
 - 具体权限点只接受随包字典列明的名称，不能通过字段状态或命名规律推导新的权限点。实际接口出现未列明的权限名称时先确认合同，不自行扩展授权。
 - 通配是匹配规则，不是新的注册权限点。先确认被查询的具体权限合法，再匹配 `data.record.*`、`data.*.*`、`*.record.update` 等三段通配。即使已收到 `*.*.*`，也不能把未知具体权限判为存在。

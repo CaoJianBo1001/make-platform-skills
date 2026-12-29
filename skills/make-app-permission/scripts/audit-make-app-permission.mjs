@@ -1,26 +1,30 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.4
+// make-app-permission contract version: 0.4.21
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { calls, codeMask as maskJavaScriptNonCode, escapePattern, identifier, parseCall, requiresGate, splitTopLevel, stripComments, unwrap } from './permission-source-expressions.mjs';
+import { calls, closingIndex, codeMask as maskJavaScriptNonCode, escapePattern, identifier, parseCall, requiresGate, skipTypeArguments, splitTopLevel, stripComments, unwrap } from './permission-source-expressions.mjs';
 import { principalFilterSignals } from './principal-filter-signals.mjs';
-import { verifyFilterEvidence } from './principal-filter-conformance.mjs';
-import { runFixedServiceConformance } from './fixed-service-conformance.mjs';
+import { verifyFilterEvidence, verifyProjectionRoute } from './principal-filter-conformance.mjs';
+import { verifyProjectionBinding, challengeConsumers } from './principal-projection.mjs';
+import { RouteCoverageError, runFixedServiceConformance } from './fixed-service-conformance.mjs';
 import { accessReloadRisks, normalizeRefreshAlias, runtimeEvidence } from './permission-runtime-signals.mjs';
-import { blockEnd, importedSource, matchesTableEntity, mutated, rowBinding, sameBinding, scopeAt } from './permission-source-bindings.mjs';
-import { navigationEvidence } from './permission-navigation-signals.mjs';
+import { blockEnd, containsScope, importedSource, importedTypeSource, matchesTableEntity, mutated, rowBinding, sameBinding, scopeAt } from './permission-source-bindings.mjs';
+import { createContextCanUseResolver, navigationEvidence } from './permission-navigation-signals.mjs';
 import { rowOwnerLookup, shadowed } from './permission-row-surfaces.mjs';
 import { auditCreatePayloads, defaultCreateCalls } from './create-payload-signals.mjs';
 import { auditScopedRouteFeedback } from './scoped-route-feedback-audit.mjs';
 import { auditAdministratorFeedback } from './administrator-feedback-audit.mjs';
 import { runAdministratorFeedbackConformance } from './administrator-feedback-conformance-suite.mjs';
+import { auditReadOnlyWriteSurface, maskTypeDeclarations, permissionKeyBindings } from './readonly-write-surface-audit.mjs';
+import { parsePermissionAuditConfig } from './permission-audit-config.mjs';
 
 const USAGE = `Usage:
   node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" [--config <json-file>] [--feedback-adapter <host-module>] [--filter-adapter <host-module>] [--fixed-service-adapter <host-module>] [--strict-warnings]
 
 Checks Make App single-app permission enforcement, including record operations and operation-specific field states.
-Adapter options execute trusted host modules. Use --filter-adapter only for a fixed IAM filter with paired captures.
+Adapter options execute trusted host modules.
+Use --filter-adapter for a fixed IAM filter. A wildcard projection can run isolated checks before captures are available (REVIEW_REQUIRED). Passing requires paired evidence.
 Use --fixed-service-adapter only for an isolated fixed-page harness. --strict-warnings fails on any unresolved warning.
 This audit does not replace Service/UI tests.`;
 
@@ -60,18 +64,19 @@ if (positional.length > 1) failUsage('Expected one project root');
 const root = path.resolve(positional[0] || process.cwd());
 if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) failUsage(`Project root does not exist or is not a directory: ${root}`);
 const config = readConfig(configFile);
+const readErrors = [];
 const uiFiles = sourceRoots(config.uiRoots, ['apps/ui/src', 'apps/ui', 'ui/src', 'src']).flatMap(collectSourceFiles);
 const sharedUiRuntimeFiles = config.sharedRoots
   ? sourceRoots(config.sharedRoots, []).flatMap(collectSourceFiles)
   : collectExistingSourceFiles(['apps/packages/permission-runtime/src', 'packages/permission-runtime/src']);
 const uiRuntimeFiles = [...new Set([...uiFiles, ...sharedUiRuntimeFiles])].filter(isRuntimeSourceFile);
 const serviceFiles = sourceRoots(config.serviceRoots, ['apps/service/src', 'apps/service', 'service/src', 'server/src']).flatMap(collectSourceFiles).filter(isRuntimeSourceFile);
-// Read one immutable snapshot. Feedback and fixed-service checks need the
-// original source. Permission checks also use a symbol-normalized view.
+// Read one immutable snapshot. Feedback, read-only surface, and fixed-service checks need the
+// original raw source. Permission checks also use a symbol-normalized view.
 const {refreshPermissions, ...otherSymbols} = config.symbols ?? {};
 const aliases = new Map(Object.entries(otherSymbols).map(([role, name]) => [name, role]));
-const uiEntries = uiRuntimeFiles.map(file => ({file: path.relative(root, file), source: fs.readFileSync(file, 'utf8')}));
-const rawService = serviceFiles.map(file => fs.readFileSync(file, 'utf8'));
+const uiEntries = uiRuntimeFiles.map(file => ({file: path.relative(root, file), source: readFile(file)}));
+const rawService = serviceFiles.map(file => readFile(file));
 const uiSources = uiEntries.map(entry => normalizeSymbols(entry.source));
 const uiRuntimeText = uiSources.join('\n');
 const serviceText = rawService.map(normalizeSymbols).join('\n');
@@ -79,16 +84,26 @@ const {signals, pending, surfaces} = runtimeEvidence(uiSources, uiRuntimeFiles);
 const failures = [];
 const warnings = [];
 const reviews = [];
+const recordWriteMode = config.recordWriteMode ?? 'read-write';
+let readOnlyStatus = 'NOT_REQUESTED';
+let verifiedReadOnly = false;
+let waiveWriteExistence = false;
+let readOnlySummary;
 let createSummary;
 const createCalls = [...defaultCreateCalls.filter(call=>!config.createCalls?.some(configured=>configured.name === call.name)),...(config.createCalls ?? [])];
 const payloads = auditCreatePayloads(uiSources,createCalls);
 const serviceSources = rawService.map(stripComments);
 const findings = serviceSources.flatMap((source,index) => principalFilterSignals(source,
-  name=>importedSource(serviceSources,serviceFiles,source,name))
-  .map(signal => ({ ...signal, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
+  name=>importedSource(serviceSources,serviceFiles,source,name),
+  {
+    resolveTypeImport: name => importedTypeSource(serviceSources, serviceFiles, source, name),
+    serviceSources,
+  })
+  .map(signal => ({ ...signal, sourceIndex:index, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
 const candidate = findings.length === 1 && findings[0].kind === 'literal' ? findings[0] : null;
 
 checkSourceRoots();
+checkReadOnlyWriteSurface();
 const proof = await checkFixedService();
 checkServiceContract();
 await checkPrincipalFilters();
@@ -99,6 +114,132 @@ warnings.push(...auditScopedRouteFeedback(uiEntries));
 if (strictWarnings && warnings.length) failures.push('strict_warnings: unresolved permission audit warnings');
 printResult();
 process.exit(failures.length > 0 ? 1 : reviews.length > 0 ? 2 : 0);
+
+function isExecutableCodeFile(file) {
+  return /\.(?:[cm]?[jt]s|[jt]sx|vue|svelte)$/i.test(file);
+}
+
+function stripAmbientDeclareStatements(code) {
+  const mask = maskJavaScriptNonCode(code);
+  const chars = code.split('');
+  const blank = (start, end) => {
+    for (let i = start; i < end; i++) {
+      if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+    }
+  };
+  const declRe = /(?:^|[;\n}])([ \t]*(?:export\s+)?declare\s+(?:abstract\s+)?(const\s+enum|const|let|var|function|class|enum|namespace|module|global)\b)/g;
+  for (const match of mask.matchAll(declRe)) {
+    const start = match.index + match[0].length - match[1].length;
+    const kind = match[2].replace(/^const\s+enum$/, 'enum');
+    const isBlockKind = ['class', 'enum', 'namespace', 'module', 'global'].includes(kind);
+    const isFunctionKind = kind === 'function';
+    let cursor = match.index + match[0].length;
+    let depth = 0;
+    let angleDepth = 0;
+    let seenFunctionParams = false;
+    let lineStart = start;
+    let lastNonEmptyLine = '';
+    while (cursor < mask.length) {
+      const ch = mask[cursor];
+      if (ch === '{') {
+        const close = closingIndex(code, cursor);
+        if (close >= 0) {
+          cursor = close + 1;
+          if (isBlockKind && depth === 0 && angleDepth === 0) break;
+          continue;
+        }
+      }
+      if ('(['.includes(ch)) {
+        if (isFunctionKind && ch === '(' && depth === 0 && angleDepth === 0) seenFunctionParams = true;
+        depth++;
+      } else if (')]'.includes(ch)) depth = Math.max(0, depth - 1);
+      else if (ch === '<' && mask[cursor + 1] !== '=' && mask[cursor + 1] !== '<') angleDepth++;
+      else if (ch === '>' && mask[cursor - 1] !== '=' && angleDepth > 0) angleDepth--;
+      else if (depth === 0 && angleDepth === 0 && ch === ';') {
+        cursor++;
+        break;
+      } else if (depth === 0 && angleDepth === 0 && ch === '\n') {
+        const currentLine = mask.slice(lineStart, cursor).trimEnd();
+        if (currentLine.trim().length > 0) lastNonEmptyLine = currentLine;
+        const rest = mask.slice(cursor + 1);
+        const nextNonEmpty = rest.match(/^[ \t]*(?:\r?\n[ \t]*)*([^\r\n]*)/)?.[1]?.trimStart() ?? '';
+        const stillIncompleteHeader = isBlockKind || (isFunctionKind && !seenFunctionParams);
+        const continuesFromCurrent = /(?:[:=|&,<+?]|=>)$/.test(lastNonEmptyLine)
+          || /(?:^|[^.\w$])(?:extends|implements|infer|keyof|typeof|readonly|unique|asserts|is|new|abstract|async|function|class|enum|namespace|module|global|const|let|var)$/.test(lastNonEmptyLine);
+        const continuesOnNext = /^(?:[|&?:.>]|\b(?:extends|implements|is)\b)/.test(nextNonEmpty);
+        if (!stillIncompleteHeader && !continuesFromCurrent && !continuesOnNext) break;
+        lineStart = cursor + 1;
+      }
+      cursor++;
+    }
+    blank(start, cursor);
+  }
+  return chars.join('');
+}
+
+function stripNonRuntimeTypeAndEmptyModuleSyntax(source, file) {
+  let code = maskTypeDeclarations(stripComments(source ?? ''), file);
+  code = stripAmbientDeclareStatements(code);
+  code = code
+    .replace(/\bimport\s+type\s+[\s\S]*?from\s*(['"])[^'"]+\1\s*;?/g, ' ')
+    .replace(/\bimport\s*\{(?:\s*type\s+[^,}]+,?)+\s*\}\s*from\s*(['"])[^'"]+\1\s*;?/g, ' ')
+    .replace(/\bexport\s+type\s+\*(?:\s+as\s+[A-Za-z_$][\w$]*)?\s+from\s*(['"])[^'"]+\1\s*;?/g, ' ')
+    .replace(/\bexport\s+type\s*\{[^}]*\}(?:\s*from\s*(['"])[^'"]+\1)?\s*;?/g, ' ')
+    .replace(/\bexport\s*\{(?:\s*type\s+[^,}]+,?)+\s*\}(?:\s*from\s*(['"])[^'"]+\1)?\s*;?/g, ' ')
+    .replace(/\bexport\s*\{\s*\}\s*;?/g, ' ')
+    .replace(/['"](?:use strict|use client|use server)['"]\s*;?/g, ' ')
+    .replace(/[;\s]+/g, '');
+  return code;
+}
+
+function hasExecutableSource(files, sources) {
+  return files.some((file, index) =>
+    isExecutableCodeFile(file)
+    && stripNonRuntimeTypeAndEmptyModuleSyntax(sources[index] ?? '', file).length > 0);
+}
+
+function checkReadOnlyWriteSurface() {
+  if (recordWriteMode !== 'read-only') return;
+  const uiAppFiles = uiFiles.filter(isRuntimeSourceFile);
+  const uiAppSources = uiAppFiles.map(file => uiEntries[uiRuntimeFiles.indexOf(file)]?.source ?? '');
+  const hasUiRuntime = hasExecutableSource(uiAppFiles, uiAppSources);
+  const hasServiceRuntime = hasExecutableSource(serviceFiles, rawService);
+  if (!hasUiRuntime || !hasServiceRuntime || readErrors.length > 0) {
+    readOnlyStatus = 'REJECTED_MISSING_SOURCE';
+    readOnlySummary = 'record write mode: read-only REJECTED (missing, empty, or unreadable UI/Service runtime sources)';
+    return;
+  }
+  // Always scan RAW production sources (never symbol-normalized UI text) so config.symbols
+  // cannot mask mutation calls such as createRecord.
+  const serviceEntries = serviceFiles.map((file, index) => ({
+    file: path.relative(root, file),
+    source: rawService[index],
+  }));
+  const surface = auditReadOnlyWriteSurface(uiEntries, serviceEntries);
+  readOnlyStatus = surface.status;
+  if (surface.status === 'VERIFIED_READ_ONLY') {
+    verifiedReadOnly = true;
+    waiveWriteExistence = true;
+    readOnlySummary = 'record write mode: read-only (verified zero business record write surfaces: ui=0, service=0)';
+    return;
+  }
+  if (surface.status === 'UNPROVEN') {
+    waiveWriteExistence = true;
+    readOnlySummary = `record write mode: read-only UNPROVEN (unverified write candidates: ui=${surface.uiUnproven.length}, service=${surface.serviceUnproven.length}; review required — not a pass)`;
+    for (const candidateItem of surface.unproven) {
+      reviews.push(
+        `read_only_write_surface_unproven: ${candidateItem.file}:${candidateItem.line}: ${candidateItem.detail}; cannot auto-verify read-only mode without proving this boundary does not write business records`,
+      );
+    }
+    return;
+  }
+  readOnlySummary = `record write mode: read-only REJECTED (detected business record write surfaces: ui=${surface.uiFindings.length}, service=${surface.serviceFindings.length})`;
+  for (const finding of surface.findings) {
+    failures.push(
+      `read_only_host_has_write_surface: ${finding.file}:${finding.line}: ${finding.detail}; strict read-only mode requires zero business-record write paths in UI and Service`,
+    );
+  }
+}
 
 async function checkFixedService() {
   if (!fixedAdapter) return {};
@@ -113,13 +254,15 @@ async function checkFixedService() {
     const adapter = await import(pathToFileURL(path.resolve(root,fixedAdapter)).href);
     const pages = uiEntries.map(entry => entry.source);
     const result = await runFixedServiceConformance(adapter, {
-      sources: [...pages, ...rawService], pages, site, expression: candidate?.expression,
+      sources: [...pages, ...rawService], pages, pageFiles:uiRuntimeFiles, site, expression: candidate?.expression,
     });
     console.log('fixed-service conformance: gateway, createFields, create, routes, navigation, read revoke and schema refresh passed');
     console.log('record deletion: '+(result.noDelete ? 'absent in source and mounted routes, DELETE rejected' : 'static checks required'));
     return result;
-  } catch {
-    failures.push('fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
+  } catch (error) {
+    failures.push(error instanceof RouteCoverageError
+      ? 'fixed_service_conformance_failed: fixed route coverage unproven; behavior checks not run. Remaining static diagnostics still apply.'
+      : 'fixed_service_conformance_failed: verify the trusted module, fixed routes, single create site, IAM and Schema, denied requests and recovery');
     return {};
   }
 }
@@ -153,11 +296,16 @@ async function checkAdministratorFeedback() {
 }
 
 function checkSourceRoots() {
-  if (uiFiles.filter(isRuntimeSourceFile).length === 0) {
-    failures.push('no_ui_source: cannot find UI source under apps/ui/src, apps/ui, ui/src, or src');
+  for (const err of readErrors) {
+    failures.push(`source_file_unreadable: ${err}`);
   }
-  if (serviceFiles.length === 0) {
-    failures.push('no_service_source: single-app permission enforcement requires a Service proxy to Make IAM');
+  const uiAppFiles = uiFiles.filter(isRuntimeSourceFile);
+  const uiAppSources = uiAppFiles.map(file => uiEntries[uiRuntimeFiles.indexOf(file)]?.source ?? '');
+  if (uiAppFiles.length === 0 || !hasExecutableSource(uiAppFiles, uiAppSources)) {
+    failures.push('no_ui_source: cannot find non-empty UI runtime source under apps/ui/src, apps/ui, ui/src, or src');
+  }
+  if (serviceFiles.length === 0 || !hasExecutableSource(serviceFiles, rawService)) {
+    failures.push('no_service_source: single-app permission enforcement requires a non-empty Service proxy to Make IAM');
   }
 }
 
@@ -200,7 +348,7 @@ function checkServiceContract() {
   if (!/(x-forwarded-host|X-Forwarded-Host)/i.test(serviceText)) {
     warnings.push('forwarded_host_not_obvious: could not find forwarded host handling for gateway calls');
   }
-  if (!/createFields/.test(serviceText)) {
+  if (!waiveWriteExistence && !/createFields/.test(serviceText)) {
     failures.push('create_fields_contract_missing: Service schema normalization must preserve createFields independently from visible fields');
   }
   if (/createFields\s*:\s*[^,;\n]*(?:\?\?|\|\|)\s*(?:[^,;\n]*\.)?fields\b/.test(serviceText)) {
@@ -208,7 +356,49 @@ function checkServiceContract() {
   }
 }
 
+async function checkProjection(finding) {
+  const where=finding.file;
+  if(!filterAdapter || !proof.projectionObserved) {
+    reviews.push('permission_filter_requires_review: '+where+': require fixed-page wire observation and an independent filter adapter');
+    return;
+  }
+  // A correctly formed request does not prove that the upstream filter
+  // preserves all grants. Only versioned production pairs can finish the gate.
+  let stage='binding';
+  try {
+    const adapter=await import(pathToFileURL(path.resolve(root,filterAdapter)).href);
+    const sources=[...serviceSources,...uiEntries.map(entry=>stripComments(entry.source))];
+    verifyProjectionBinding(finding,proof,adapter,sources);
+    const {expression,keys}=finding;
+    console.log('permission filter binding: '+keys.length+' operations, '+expression.split(',').length+' projected keys; source and fixed-page wire match');
+    stage='route';
+    const success={code:200,data:{scope:proof.scope,principal:'user:fixture',permissions:[]}};
+    await verifyProjectionRoute(adapter.exerciseRoute,adapter.routeTarget,expression,success);
+    stage='consumers';
+    await challengeConsumers(keys,proof.scope,adapter.decisions);
+    console.log('permission filter checks: route, errors and isolated consumer controls passed');
+    stage='evidence';
+    const current=structuredClone(await adapter.currentTarget());
+    if(current===undefined) {
+      reviews.push('permission_filter_requires_review: '+where+': missing independently versioned IAM and policy targets and full/filtered captures; include empty grants, wildcard denials and multi-valued field access');
+      return;
+    }
+    if(current.scope!==proof.scope || current.gatewayOrigin!==adapter.routeTarget.gatewayOrigin ||
+      current.appOrigin!==adapter.routeTarget.appOrigin)throw new Error('target changed');
+    await verifyFilterEvidence(adapter,expression,proof.scope,keys,current);
+    console.log('permission filter conformance: PASS');
+  } catch {
+    failures.push('permission_filter_'+stage+'_failed: '+where+': verify the bound source, route, consumers and versioned full/filtered evidence');
+  }
+}
+
 async function checkPrincipalFilters() {
+  if(findings.length===1 && findings[0].kind==='projection')return checkProjection(findings[0]);
+  // A fixed-page challenge verifies only the wire shape. Even an IAM handler
+  // missed by static discovery still needs independent decision evidence.
+  if (proof.projectionObserved && !findings.length) {
+    reviews.push('permission_filter_requires_review: observed wildcard projection without a bound production filter — prove IAM decisions, field states, wildcard denials and error paths equivalent');
+  }
   if (!findings.length && /permissionKey\s+in\s+\[/.test(serviceText) && !/permissionKeys/.test(serviceText)) {
     warnings.push('permission_filter_maybe_defaulted: unbound permission expression, verify the actual IAM request');
   }
@@ -219,7 +409,8 @@ async function checkPrincipalFilters() {
     if (finding.kind === 'untrusted') {
       failures.push('untrusted_permission_filter: ' + finding.file + ': never take IAM scope, keys or expressions from browser input');
     } else if (!filterAdapter || !candidate) {
-      reviews.push('permission_filter_requires_review: ' + finding.file + ': ' + finding.reason + ' — prove IAM decisions, field states, wildcard denials and error paths equivalent');
+      const evidence = finding.kind === 'literal' ? ' — prove IAM decisions, field states, wildcard denials and error paths equivalent' : '';
+      reviews.push('permission_filter_requires_review: ' + finding.file + ': ' + finding.reason + evidence);
     }
   }
   if (!candidate || !filterAdapter || failures.length) return;
@@ -283,7 +474,7 @@ function checkUiContract() {
     }
   }
 
-  for (const key of ['read', 'create', 'update', 'delete']) {
+  for (const key of waiveWriteExistence ? ['read'] : ['read', 'create', 'update', 'delete']) {
     if (key === 'delete' && proof.noDelete) continue;
     if (!new RegExp(`data\\.record\\.${key}`).test(uiRuntimeText)) {
       failures.push(`operation_key_missing_${key}: UI permission model must include data.record.${key}`);
@@ -302,13 +493,13 @@ function checkUiContract() {
   if (!/(canReadEntityField|visibleFieldsForEntity|visibleFieldKeys|META_FIELD_READ|meta\.field\.read)/.test(uiRuntimeText)) {
     failures.push('field_visibility_helper_missing: UI must evaluate field visibility from meta.field.read');
   }
-  if (!/(canUpdateEntityField|editableFieldKeysForEntity|editableFieldNames|DATA_RECORD_UPDATE|data\.record\.update)/.test(uiRuntimeText)) {
+  if (!waiveWriteExistence && !/(canUpdateEntityField|editableFieldKeysForEntity|editableFieldNames|DATA_RECORD_UPDATE|data\.record\.update)/.test(uiRuntimeText)) {
     failures.push('field_edit_helper_missing: UI must evaluate field editability from the record operation and fieldAccess');
   }
-  if (uiSources.flatMap(source => extractNamedFunctionSources(source, 'canUpdateEntityField')).some(hasMetadataUpdateCall)) {
+  if (uiSources.flatMap((source, index) => extractNamedFunctionSources(source, 'canUpdateEntityField', uiRuntimeFiles[index])).some(hasMetadataUpdateCall)) {
     failures.push('business_field_edit_uses_metadata_update: business field edit must use the record update operation and its fieldAccess, without metadata fallback grants');
   }
-  if (!/(canCreateEntityField|creatableFieldKeysForEntity)/.test(uiRuntimeText)) {
+  if (!waiveWriteExistence && !/(canCreateEntityField|creatableFieldKeysForEntity)/.test(uiRuntimeText)) {
     failures.push('create_field_permission_helper_missing: UI must evaluate create fields from data.record.create and createFields');
   }
   if (
@@ -323,14 +514,24 @@ function checkUiContract() {
       `field_access_state_stringified: validate fieldAccess members explicitly; preserve supported array semantics instead of coercing arrays to text (${stringificationFiles.join(', ')})`,
     );
   }
-  const createHelpers = uiSources.flatMap(source => extractNamedFunctionSources(source, 'canCreateEntityField'));
-  if (!createHelpers.some(source => /(?:DATA_RECORD_CREATE|data\.record\.create)/.test(source))) {
+  const createFieldHelperSources = uiSources.flatMap((source, index) =>
+    extractNamedFunctionSources(source, 'canCreateEntityField', uiRuntimeFiles[index]));
+  const realCreateFieldHelpers = createFieldHelperSources.filter(fn => !isFailClosedFalseHelper(fn));
+  const validCreateFieldHelpers = realCreateFieldHelpers.filter(
+    fn => hasNonDiagnosticPermissionKey(fn, /^(?:DATA_RECORD_CREATE|(['"`])data\.record\.create\1)$/),
+  );
+  const hasBrokenCreateFieldHelper = realCreateFieldHelpers.some(
+    fn => !hasNonDiagnosticPermissionKey(fn, /^(?:DATA_RECORD_CREATE|(['"`])data\.record\.create\1)$/)
+      && !isSelfDelegatingHelper(fn, 'canCreateEntityField'),
+  );
+  if ((!waiveWriteExistence && validCreateFieldHelpers.length === 0)
+    || (realCreateFieldHelpers.length > 0 && (validCreateFieldHelpers.length === 0 || hasBrokenCreateFieldHelper))) {
     failures.push('create_field_permission_key_missing: create-field permission must use data.record.create');
   }
-  if (createHelpers.some(source => /(?:META_FIELD_(?:CREATE|UPDATE)|meta\.field\.(?:create|update))/.test(source))) {
+  if (createFieldHelperSources.some(fn => hasNonDiagnosticPermissionKey(fn, /^(?:META_FIELD_(?:CREATE|UPDATE)|(['"`])meta\.field\.(?:create|update)\1)$/))) {
     failures.push('create_field_permission_uses_wrong_field_dimension: metadata field operations do not grant record creation');
   }
-  if (!proof.createFields && !/createFields/.test(uiRuntimeText)) {
+  if (!waiveWriteExistence && !proof.createFields && !/createFields/.test(uiRuntimeText)) {
     failures.push('create_fields_contract_missing: UI schema and create form must preserve and consume createFields');
   }
   if (/createFields\s*(?:\?\?\s*|\|\|\s*)(?:[^;\n]*\.)?fields\b/.test(uiRuntimeText)) {
@@ -395,37 +596,39 @@ function checkUiContract() {
     failures.push('record_rows_not_cleared_on_read_revoke: denied data.record.read must render an empty row set and clear cached record values');
   }
   checkRowSites();
-  if (!/DATA_RECORD_CREATE|data\.record\.create/.test(uiRuntimeText) || !/(onCreate|openCreate|canCreate)/.test(uiRuntimeText)) {
-    failures.push('create_gate_missing: create entry/handler must be gated by create permission');
-  }
-  if (!/DATA_RECORD_UPDATE|data\.record\.update/.test(uiRuntimeText) || !/(onEdit|openEdit|canUpdate|onCellEditCommit)/.test(uiRuntimeText)) {
-    failures.push('update_gate_missing: edit/cell edit must be gated by update permission');
-  }
-  const deleteControl = /(onDelete|deleteRecord|canDelete)/.test(uiRuntimeText);
-  if (!deleteControl && !/['"]DELETE['"]|\bDeleteResource\b/.test(uiRuntimeText + '\n' + serviceText)) {
-    if (!proof.noDelete) failures.push('delete_surface_unverified: no recognized delete operation; verify UI and Service absence with negative tests, do not add a delete action or grant just for audit');
-  } else if (!deleteControl || !/DATA_RECORD_DELETE|data\.record\.delete/.test(uiRuntimeText)) {
-    failures.push('delete_gate_missing: verify the delete entry and submission require data.record.delete');
-  }
-  if (!/(filter.*Editable|editableFieldNames|editableFieldKeys|hiddenFields|formModel\.fields)/is.test(uiRuntimeText)) {
-    failures.push('payload_field_filter_not_obvious: form/custom-page submit payload must filter unauthorized fields');
-  }
-  const behavioral = proof.createSite ? payloads.failures.length : 0;
-  createSummary = `create calls: checked=${payloads.checked}; filtered=${payloads.checked - payloads.failures.length - payloads.reviews.length}; unproven=${payloads.failures.length-behavioral}; review=${payloads.reviews.length}`;
-  if (proof.createSite) createSummary += '; behavioral='+behavioral;
-  for (const call of config.createCalls ?? []) {
-    if (!payloads.recognizedNames.includes(call.name)) failures.push(`configured_create_call_not_found: ${call.name} must identify an actual production call`);
-  }
-  if (!payloads.checked) {
-    failures.push('create_call_not_recognized: no production create call was recognized; check source roots and configure createCalls for the actual create boundary before reviewing payload filtering');
-  } else if (payloads.failures.length && !proof.createSite) {
-    failures.push('create_payload_filter_not_obvious: the recognized create calls include payloads whose allowlisted source could not be proved locally');
-    for (const call of payloads.failures) {
-      const line = uiSources[call.fileIndex].slice(0,call.index).split('\n').length;
-      failures.push(`create_payload_unverified_call: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}:${line}: ${call.name}: payload argument[${call.argument}] (${call.origin})${call.property ? ` property ${call.property}` : ''} source unproven; raw inputs, imported builders and cross-callback sources require production-call evidence; this is not proof of an authorization defect`);
+  if (!waiveWriteExistence) {
+    if (!/DATA_RECORD_CREATE|data\.record\.create/.test(uiRuntimeText) || !/(onCreate|openCreate|canCreate)/.test(uiRuntimeText)) {
+      failures.push('create_gate_missing: create entry/handler must be gated by create permission');
     }
+    if (!/DATA_RECORD_UPDATE|data\.record\.update/.test(uiRuntimeText) || !/(onEdit|openEdit|canUpdate|onCellEditCommit)/.test(uiRuntimeText)) {
+      failures.push('update_gate_missing: edit/cell edit must be gated by update permission');
+    }
+    const deleteControl = /(onDelete|deleteRecord|canDelete)/.test(uiRuntimeText);
+    if (!deleteControl && !/['"]DELETE['"]|\bDeleteResource\b/.test(uiRuntimeText + '\n' + serviceText)) {
+      if (!proof.noDelete) failures.push('delete_surface_unverified: no recognized delete operation; verify UI and Service absence with negative tests, do not add a delete action or grant just for audit');
+    } else if (!deleteControl || !/DATA_RECORD_DELETE|data\.record\.delete/.test(uiRuntimeText)) {
+      failures.push('delete_gate_missing: verify the delete entry and submission require data.record.delete');
+    }
+    if (!/(filter.*Editable|editableFieldNames|editableFieldKeys|hiddenFields|formModel\.fields)/is.test(uiRuntimeText)) {
+      failures.push('payload_field_filter_not_obvious: form/custom-page submit payload must filter unauthorized fields');
+    }
+    const behavioral = proof.createSite ? payloads.failures.length : 0;
+    createSummary = `create calls: checked=${payloads.checked}; filtered=${payloads.checked - payloads.failures.length - payloads.reviews.length}; unproven=${payloads.failures.length-behavioral}; review=${payloads.reviews.length}`;
+    if (proof.createSite) createSummary += '; behavioral='+behavioral;
+    for (const call of config.createCalls ?? []) {
+      if (!payloads.recognizedNames.includes(call.name)) failures.push(`configured_create_call_not_found: ${call.name} must identify an actual production call`);
+    }
+    if (!payloads.checked) {
+      failures.push('create_call_not_recognized: no production create call was recognized; check source roots and configure createCalls for the actual create boundary before reviewing payload filtering');
+    } else if (payloads.failures.length && !proof.createSite) {
+      failures.push('create_payload_filter_not_obvious: the recognized create calls include payloads whose allowlisted source could not be proved locally');
+      for (const call of payloads.failures) {
+        const line = uiSources[call.fileIndex].slice(0,call.index).split('\n').length;
+        failures.push(`create_payload_unverified_call: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}:${line}: ${call.name}: payload argument[${call.argument}] (${call.origin})${call.property ? ` property ${call.property}` : ''} source unproven; raw inputs, imported builders and cross-callback sources require production-call evidence; this is not proof of an authorization defect`);
+      }
+    }
+    for (const call of payloads.reviews) reviews.push(`create_payload_branch_requires_review: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}: ${call.name} consumes a filtered payload plus an unproven branch or transform; verify its production inputs and outgoing fields with host tests`);
   }
-  for (const call of payloads.reviews) reviews.push(`create_payload_branch_requires_review: ${path.relative(root,uiRuntimeFiles[call.fileIndex])}: ${call.name} consumes a filtered payload plus an unproven branch or transform; verify its production inputs and outgoing fields with host tests`);
   if (!/refreshPermissions[\s\S]{0,500}(refresh|loadPage|fetch|close)/.test(uiRuntimeText) && !signals.refresh) {
     warnings.push('refresh_order_not_obvious: verify that explicit access recovery invalidates old access, then reloads permission and Schema before resuming authorized reads');
   }
@@ -436,6 +639,124 @@ function checkUiContract() {
   ) {
     failures.push('permission_refresh_does_not_refresh_schema: permission refresh must invalidate or reload permission-trimmed schema');
   }
+}
+
+// Inspect actual non-diagnostic calls and comparisons; comments, console/logger logs,
+// and built-in error messages cannot satisfy or trigger permission-key rules.
+function stripDiagnosticCalls(source) {
+  const executable = stripComments(source);
+  const chars = executable.split('');
+  for (const call of calls(executable, identifier + '(?:\\.' + identifier + ')*')) {
+    if (/^(?:console|logger|log)\.(?:trace|debug|info|warn|error|log)$/.test(call.name)
+      || /^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError)$/.test(call.name)) {
+      for (let i = call.index; i < call.end; i++) {
+        if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+      }
+    }
+  }
+  return chars.join('');
+}
+
+function isFailClosedFalseHelper(fnSource) {
+  const cleaned = stripComments(fnSource).trim();
+  const code = maskJavaScriptNonCode(cleaned);
+  const arrow = code.indexOf('=>');
+  if (arrow >= 0) {
+    const rhs = cleaned.slice(arrow + 2).trim().replace(/[;,]$/, '').trim();
+    if (rhs === 'false') return true;
+    if (rhs.startsWith('{') && rhs.endsWith('}')) {
+      return /^return\s+false\s*;?$/.test(rhs.slice(1, -1).trim());
+    }
+    return false;
+  }
+  const open = code.indexOf('{');
+  if (open >= 0 && cleaned.endsWith('}')) {
+    return /^return\s+false\s*;?$/.test(cleaned.slice(open + 1, -1).trim());
+  }
+  return false;
+}
+
+function isSelfDelegatingHelper(fnSource, functionName) {
+  const cleaned = stripDiagnosticCalls(fnSource);
+  const code = maskJavaScriptNonCode(cleaned);
+  // Extract only the body after the helper's own header so the header itself is not counted as a call.
+  const arrow = code.indexOf('=>');
+  let bodyStart = code.indexOf('{');
+  if (arrow >= 0 && (bodyStart < 0 || arrow < bodyStart)) {
+    bodyStart = arrow + 2;
+  }
+  if (bodyStart < 0) return false;
+  const body = cleaned.slice(bodyStart);
+  const bodyCode = maskJavaScriptNonCode(body);
+  const escaped = escapePattern(functionName);
+  const selfCalls = calls(body, `(?:${identifier}\\.)*${escaped}`);
+  if (!selfCalls.some(call => !isDiagnosticCallArgument(bodyCode.slice(0, call.index)))) return false;
+  // Must not smuggle a wrong permission key into the delegation call.
+  return !hasNonDiagnosticPermissionKey(
+    body,
+    /^(?:META_FIELD_(?:CREATE|UPDATE|READ)|DATA_RECORD_(?:READ|UPDATE|DELETE)|(['"`])(?:meta\.field\.(?:create|update|read)|data\.record\.(?:read|update|delete))\1)$/,
+  );
+}
+
+function hasNonDiagnosticPermissionKey(source, keyTokenRegex) {
+  const cleaned = stripDiagnosticCalls(source);
+  const code = maskJavaScriptNonCode(cleaned);
+
+  const bindings = permissionKeyBindings(cleaned);
+  const resolvesAliasToKey = (name, atPos, depth = 0) => {
+    if (depth > 5) return false;
+    const binding = bindings.resolve(name, atPos);
+    if (!binding) return keyTokenRegex.test(name);
+    const decl = binding.decl;
+    if (!decl || decl.kind !== 'const' || decl.end > atPos || !decl.expression) return false;
+    const rhs = unwrap(decl.expression);
+    return /^[A-Za-z_$][\w$]*$/.test(rhs)
+      ? resolvesAliasToKey(rhs, decl.index, depth + 1)
+      : keyTokenRegex.test(rhs);
+  };
+
+  const matchesTokenOrAliasAt = (expr, exprAbsStart) => {
+    const value = unwrap(expr);
+    if (/^['"`]/.test(value) && keyTokenRegex.test(value)) return true;
+    const valueOffset = exprAbsStart + Math.max(0, expr.indexOf(value));
+    if (/^[A-Za-z_$][\w$]*$/.test(value) && resolvesAliasToKey(value, valueOffset)) return true;
+    const argMask = maskJavaScriptNonCode(value);
+    for (const idMatch of argMask.matchAll(/\b[A-Za-z_$][\w$]*\b/g)) {
+      const after = argMask.slice(idMatch.index + idMatch[0].length);
+      if (/^\s*=>/.test(after)) continue;
+      const before = argMask.slice(0, idMatch.index);
+      if (/\.\s*$/.test(before)) continue;
+      if (/^\s*:(?!:)/.test(after) && /[{,]\s*$/.test(before)) continue;
+      const idAbsPos = valueOffset + idMatch.index;
+      if (bindings.scopes.some(s => idAbsPos >= s.headerStart && idAbsPos < s.bodyStart)) continue;
+      if (resolvesAliasToKey(idMatch[0], idAbsPos)) return true;
+    }
+    const litMatch = value.match(/(['"`])(data\.record\.create|meta\.field\.(?:create|update))\1/);
+    return Boolean(litMatch && keyTokenRegex.test(litMatch[0]));
+  };
+
+  if (calls(cleaned, identifier + '(?:\\.' + identifier + ')*').some(call => {
+    const open = cleaned.indexOf('(', call.index);
+    if (bindings.scopes.some(scope => scope.headerStart === open)) return false;
+    if (isDiagnosticCallArgument(code.slice(0, call.index))) return false;
+    let argCursor = open + 1;
+    return call.args.some(arg => {
+      const foundPos = argCursor > 0 ? cleaned.indexOf(arg, argCursor) : -1;
+      const argAbsPos = foundPos >= 0 ? foundPos : call.index;
+      if (foundPos >= 0) argCursor = foundPos + arg.length;
+      return matchesTokenOrAliasAt(arg, argAbsPos);
+    });
+  })) {
+    return true;
+  }
+  const consumedExprRe = /(?:===?|!==?|\breturn\b)\s*([A-Za-z_$][\w$]*|(['"`])(?:data\.record\.create|meta\.field\.(?:create|update))\2)|([A-Za-z_$][\w$]*|(['"`])(?:data\.record\.create|meta\.field\.(?:create|update))\4)\s*(?:===?|!==?)/g;
+  for (const match of cleaned.matchAll(consumedExprRe)) {
+    const token = match[1] ?? match[3];
+    if (!token || isDiagnosticCallArgument(code.slice(0, match.index))) continue;
+    if (/^[A-Za-z_$]/.test(token) && code.slice(match.index, match.index + match[0].length).indexOf(token) < 0) continue;
+    if (/^[A-Za-z_$]/.test(token) ? resolvesAliasToKey(token, match.index) : keyTokenRegex.test(token)) return true;
+  }
+  return false;
 }
 
 // Inspect actual call arguments; guidance comments and diagnostic text are not grants.
@@ -716,24 +1037,279 @@ function hasEditableFieldsRuntimeConsumption(text) {
     || passedToPermissionOrFormLogic.test(text);
 }
 
-function extractNamedFunctionSources(text, functionName) {
-  const code = maskJavaScriptNonCode(text);
-  const declaration = new RegExp(String.raw`(?:function|const|let|var)\s+${escapePattern(functionName)}\b`, 'g');
-  const sources = [];
-  for (const {index: start} of code.matchAll(declaration)) {
-    const arrow = code.indexOf('=>', start);
-    let body = code.indexOf('{', start);
-    if (arrow >= 0 && (body < 0 || arrow < body)) {
-      body = arrow + 2 + Math.max(0, code.slice(arrow + 2).search(/\S/));
-      if (code[body] !== '{') {
-        const end = code.indexOf(';', body);
-        sources.push(text.slice(start, end < 0 ? text.length : end + 1));
-        continue;
+function findEnclosingGroups(code, pos) {
+  const stack = [];
+  const closeToOpen = { ')': '(', ']': '[', '}': '{' };
+  for (let i = 0; i < pos; i++) {
+    const ch = code[i];
+    if (ch === '(' || ch === '[' || ch === '{') {
+      stack.push({ ch, index: i });
+    } else if (closeToOpen[ch] && stack.at(-1)?.ch === closeToOpen[ch]) {
+      stack.pop();
+    }
+  }
+  return stack;
+}
+
+function isInsideGenericTypeArgs(text, code, pos) {
+  for (let i = 0; i < pos; i++) {
+    if (code[i] !== '<') continue;
+    let prev = i - 1;
+    while (prev >= 0 && /\s/.test(code[prev])) prev--;
+    if (prev < 0 || !/[\w$]/.test(code[prev])) continue;
+    const afterGeneric = skipTypeArguments(text, code, i);
+    if (afterGeneric > pos) return true;
+    if (afterGeneric > i) i = afterGeneric - 1;
+  }
+  return false;
+}
+
+function isInsideTypeLiteral(text, code, pos, groups) {
+  if (isInsideGenericTypeArgs(text, code, pos)) return true;
+  for (let g = groups.length - 1; g >= 0; g--) {
+    const group = groups[g];
+    if (group.ch !== '{') continue;
+    let before = code.slice(0, group.index).trimEnd();
+    // Unwrap enclosing union/intersection/parenthesized type prefixes like `({ ... } | null)`
+    while (/(?:[|&(])$/.test(before)) before = before.slice(0, -1).trimEnd();
+    if (/\b(?:as|satisfies|interface|type)\s*$/.test(before)) return true;
+    if (before.endsWith(':')) {
+      const beforeColon = before.slice(0, -1).trimEnd();
+      // Return type `): { ... }`, variable type `const x: { ... } =`, or parameter type `(x: { ... })`
+      if (beforeColon.endsWith(')')) return true;
+      if (/\b(?:const|let|var)\s+[A-Za-z_$][\w$]*$/.test(beforeColon)) return true;
+      if (g > 0 && groups[g - 1].ch === '(') return true;
+    }
+  }
+  return false;
+}
+
+function skipOptionalReturnType(text, code, start, terminators) {
+  let cursor = start;
+  while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+  if (code[cursor] !== ':') return cursor;
+  cursor++;
+  let parenDepth = 0;
+  let bracketDepth = 0;
+  let braceDepth = 0;
+  let angleDepth = 0;
+  while (cursor < code.length) {
+    const ch = code[cursor];
+    if (parenDepth === 0 && bracketDepth === 0 && braceDepth === 0 && angleDepth === 0) {
+      if (terminators.includes('=>') && ch === '=' && code[cursor + 1] === '>') {
+        return cursor;
+      }
+      if (terminators.includes('{') && ch === '{') {
+        const close = closingIndex(text, cursor);
+        if (close >= 0) {
+          let afterBrace = close + 1;
+          while (afterBrace < code.length && /\s/.test(code[afterBrace])) afterBrace++;
+          if (code[afterBrace] === '{' || code[afterBrace] === '|' || code[afterBrace] === '&' || code[afterBrace] === '[') {
+            cursor = close + 1;
+            continue;
+          }
+        }
+        return cursor;
+      }
+      if (ch === ';' || ch === ')' || ch === ']' || ch === '}' || ch === ',' || (ch === '=' && code[cursor + 1] !== '>')) {
+        return -1;
       }
     }
-    if (body >= 0) sources.push(text.slice(start, findMatchingBraceEnd(code, body)));
+    if (ch === '(') parenDepth++;
+    else if (ch === ')') { if (--parenDepth < 0) return -1; }
+    else if (ch === '[') bracketDepth++;
+    else if (ch === ']') { if (--bracketDepth < 0) return -1; }
+    else if (ch === '{') braceDepth++;
+    else if (ch === '}') { if (--braceDepth < 0) return -1; }
+    else if (ch === '<' && code[cursor + 1] !== '=' && code[cursor + 1] !== '<') angleDepth++;
+    else if (ch === '>' && code[cursor - 1] !== '=' && angleDepth > 0) angleDepth--;
+    cursor++;
   }
+  return -1;
+}
+
+function parseFunctionExprBody(text, code, start, exprStart) {
+  let cursor = exprStart;
+  while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+  if (/^async\b/.test(code.slice(cursor))) {
+    cursor += 5;
+    while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+  }
+  // 1. `function [name][<T>](...)[: ReturnType] { ... }`
+  if (/^function\b/.test(code.slice(cursor))) {
+    cursor += 8;
+    while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    if (code[cursor] === '*') {
+      cursor++;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    }
+    const optName = code.slice(cursor).match(/^[A-Za-z_$][\w$]*/);
+    if (optName) {
+      cursor += optName[0].length;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    }
+    if (code[cursor] === '<') {
+      const afterGeneric = skipTypeArguments(text, code, cursor);
+      if (afterGeneric < 0) return null;
+      cursor = afterGeneric;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    }
+    if (code[cursor] !== '(') return null;
+    const closeParen = closingIndex(text, cursor);
+    if (closeParen < 0) return null;
+    cursor = skipOptionalReturnType(text, code, closeParen + 1, ['{']);
+    if (cursor < 0 || code[cursor] !== '{') return null;
+    return text.slice(start, findMatchingBraceEnd(code, cursor));
+  }
+  // 2. Single-param arrow: `param => ...`
+  const singleParam = code.slice(cursor).match(/^([A-Za-z_$][\w$]*)\s*=>/);
+  if (singleParam) {
+    const afterArrow = cursor + singleParam[0].length;
+    let bodyStart = afterArrow;
+    while (bodyStart < code.length && /\s/.test(code[bodyStart])) bodyStart++;
+    if (code[bodyStart] === '{') return text.slice(start, findMatchingBraceEnd(code, bodyStart));
+    return text.slice(start, findArrowExpressionEnd(code, bodyStart));
+  }
+  // 3. Parenthesized/generic arrow: `[<T>](...)[: ReturnType] => ...`
+  if (code[cursor] === '<') {
+    const afterGeneric = skipTypeArguments(text, code, cursor);
+    if (afterGeneric < 0) return null;
+    cursor = afterGeneric;
+    while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+  }
+  if (code[cursor] !== '(') return null;
+  const closeParen = closingIndex(text, cursor);
+  if (closeParen < 0) return null;
+  cursor = skipOptionalReturnType(text, code, closeParen + 1, ['=>']);
+  if (cursor < 0 || code[cursor] !== '=' || code[cursor + 1] !== '>') return null;
+  let bodyStart = cursor + 2;
+  while (bodyStart < code.length && /\s/.test(code[bodyStart])) bodyStart++;
+  if (code[bodyStart] === '{') return text.slice(start, findMatchingBraceEnd(code, bodyStart));
+  return text.slice(start, findArrowExpressionEnd(code, bodyStart));
+}
+
+function extractNamedFunctionSources(text, functionName, file = 'source.ts') {
+  const stripped = maskTypeDeclarations(stripComments(text), file);
+  const code = maskJavaScriptNonCode(stripped);
+  const escapedName = escapePattern(functionName);
+  const sources = [];
+
+  for (const match of code.matchAll(new RegExp(`\\b${escapedName}\\b`, 'g'))) {
+    const nameIndex = match.index ?? 0;
+    const beforeName = code.slice(0, nameIndex);
+    const trimmedBefore = beforeName.trimEnd();
+    // Skip property accesses (`obj.canCreateEntityField`).
+    if (trimmedBefore.endsWith('.')) continue;
+
+    const groups = findEnclosingGroups(code, nameIndex);
+    if (isInsideTypeLiteral(stripped, code, nameIndex, groups)) continue;
+
+    // Form A: `function canCreateEntityField[<T>](...)[: ReturnType] { ... }`
+    if (/\bfunction\s*\*?\s*$/.test(trimmedBefore)) {
+      let cursor = nameIndex + functionName.length;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+      if (code[cursor] === '<') {
+        const afterGeneric = skipTypeArguments(stripped, code, cursor);
+        if (afterGeneric < 0) continue;
+        cursor = afterGeneric;
+        while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+      }
+      if (code[cursor] !== '(') continue;
+      const closeParen = closingIndex(stripped, cursor);
+      if (closeParen < 0) continue;
+      cursor = skipOptionalReturnType(stripped, code, closeParen + 1, ['{']);
+      if (cursor >= 0 && code[cursor] === '{') {
+        sources.push(stripped.slice(nameIndex, findMatchingBraceEnd(code, cursor)));
+      }
+      continue;
+    }
+
+    // Form B: `(const|let|var) canCreateEntityField[: Type] = <fn-or-arrow>`
+    if (/\b(?:const|let|var)\s*$/.test(trimmedBefore)) {
+      let cursor = nameIndex + functionName.length;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+      if (code[cursor] === ':') {
+        cursor++;
+        let depth = 0;
+        let foundEq = false;
+        while (cursor < code.length) {
+          const ch = code[cursor];
+          if ('([{<'.includes(ch)) depth++;
+          else if (')]}'.includes(ch)) depth = Math.max(0, depth - 1);
+          else if (ch === '>' && code[cursor - 1] !== '=') depth = Math.max(0, depth - 1);
+          else if (depth === 0 && ch === '=' && code[cursor + 1] !== '>' && code[cursor + 1] !== '=') {
+            foundEq = true;
+            break;
+          } else if (depth === 0 && ch === ';') {
+            break;
+          }
+          cursor++;
+        }
+        if (!foundEq) continue;
+      }
+      if (code[cursor] !== '=' || code[cursor + 1] === '=' || code[cursor + 1] === '>') continue;
+      const extracted = parseFunctionExprBody(stripped, code, nameIndex, cursor + 1);
+      if (extracted) sources.push(extracted);
+      continue;
+    }
+
+    // Forms C & D only occur inside a `{ ... }` object literal or class body (never inside `(` call/condition parens).
+    const enclosing = groups.at(-1);
+    if (!enclosing || enclosing.ch !== '{') continue;
+
+    let cursor = nameIndex + functionName.length;
+    while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+
+    // Form C: Object property `canCreateEntityField: <fn-or-arrow>`
+    if (code[cursor] === ':' && code[cursor + 1] !== ':') {
+      if (!/[{,]\s*$/.test(trimmedBefore)) continue;
+      const extracted = parseFunctionExprBody(stripped, code, nameIndex, cursor + 1);
+      if (extracted) sources.push(extracted);
+      continue;
+    }
+
+    // Form D: Object / class method shorthand `[modifiers] canCreateEntityField[<T>](...)[: ReturnType] { ... }`
+    let prefixBeforeModifiers = trimmedBefore;
+    const modRe = /(?:^|[^.\w$])(?:public|private|protected|static|readonly|override|async)\s*$/;
+    while (modRe.test(prefixBeforeModifiers)) {
+      prefixBeforeModifiers = prefixBeforeModifiers.replace(/\b(?:public|private|protected|static|readonly|override|async)\s*$/, '').trimEnd();
+    }
+    const validMemberStart = /[{,;}\n]$/.test(prefixBeforeModifiers)
+      || (/\n[ \t]*$/.test(beforeName)
+        && !/(?:[?:=(&|!+\-*/,.[\]]|=>|\b(?:return|await|new|throw|case|yield|typeof|void|delete|in|of|instanceof))$/.test(prefixBeforeModifiers));
+    if (!validMemberStart) continue;
+
+    if (code[cursor] === '<') {
+      const afterGeneric = skipTypeArguments(stripped, code, cursor);
+      if (afterGeneric < 0) continue;
+      cursor = afterGeneric;
+      while (cursor < code.length && /\s/.test(code[cursor])) cursor++;
+    }
+    if (code[cursor] !== '(') continue;
+    const closeParen = closingIndex(stripped, cursor);
+    if (closeParen < 0) continue;
+    cursor = skipOptionalReturnType(stripped, code, closeParen + 1, ['{']);
+    if (cursor >= 0 && code[cursor] === '{') {
+      sources.push(stripped.slice(nameIndex, findMatchingBraceEnd(code, cursor)));
+    }
+  }
+
   return sources;
+}
+
+function findArrowExpressionEnd(code, start) {
+  let depth = 0;
+  for (let i = start; i < code.length; i += 1) {
+    const ch = code[i];
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth === 0) return i;
+      depth -= 1;
+    } else if (depth === 0 && (ch === ';' || ch === ',')) {
+      return i + 1;
+    }
+  }
+  return code.length;
 }
 
 function findMatchingBraceEnd(text, openingIndex) {
@@ -823,6 +1399,9 @@ function hasRecordReadGatedTableHeaders(text) {
 
 function checkRowSites() {
   const ownersFor = rowOwnerLookup(surfaces, uiRuntimeFiles);
+  const resolveContextCanUse = createContextCanUseResolver(
+    uiRuntimeFiles.map((file, i) => ({ file, source: uiSources[i], surfaces: surfaces[i] })),
+  );
   const location=(index,line)=>path.relative(root,uiRuntimeFiles[index])+':'+line;
   for (const [index,tables] of pending.entries()) {
     const {source: text, timelines} = surfaces[index];
@@ -831,7 +1410,7 @@ function checkRowSites() {
       reviews.push('timeline_access_requires_review: '+site(tag)+': verify this timeline locator, Service authorization, reset and late response isolation');
     }
     if (!tables.length) continue;
-    for (const tag of unprovenRowSites(surfaces[index],tables)) {
+    for (const tag of unprovenRowSites(surfaces[index],tables,index,resolveContextCanUse)) {
       const {owners=[], unresolved=[]}=ownersFor(index,tag) ?? {};
       const locations = sites => sites.map(owner=>location(owner.index,owner.line)).join(', ');
       if (owners.length && !unresolved.length) {
@@ -844,36 +1423,84 @@ function checkRowSites() {
   }
 }
 
-function unprovenRowSites({source: text, writes: mask, declarations: bindings}, tables) {
+function unprovenRowSites({source: text, writes: mask, declarations: bindings}, tables, fileIndex, resolveContextCanUse = () => []) {
   if (shadowed(mask,'canUseEntityOperation')) return tables;
   const verified = tag => {
     // The local row expression alone cannot prove a virtual source's lifecycle.
     if (tag.props.has('virtualSource')) return false;
     const rows = rowBinding(tag);
     if (!rows) return false;
-    const scope = scopeAt(mask,tag.index).at(-1);
-    const end = blockEnd(text, scope);
-    const local = bindings.filter(item=>item.end < tag.index && scopeAt(mask,item.index).at(-1) === scope);
-    const metadata = local.map(item=>parseCall(item.expression)).filter(call=>
-      call?.name==='canUseEntityOperation' && call.args.length===3 && /^(?:META_ENTITY_READ|(['"])meta\.entity\.read\1)$/.test(call.args[2]));
+    const tagScope = scopeAt(mask,tag.index);
+    const scope = tagScope.at(-1);
+    const endAt = at => blockEnd(text, scopeAt(mask, at).at(-1));
+    const paramShadowedBeforeTag = (varName, declIndex) => {
+      const declScopeLen = scopeAt(mask, declIndex).length;
+      const re = new RegExp(String.raw`\b${escapePattern(varName)}\b`);
+      if (tagScope.slice(declScopeLen).some(open => {
+        const header = mask.slice(Math.max(0, open - 200), open);
+        const sig = header.match(/\(([^()]*)\)\s*(?::[^;{}=]+)?(?:=>\s*)?$/)?.[1]
+          ?? header.match(/\b([\w$]+)\s*=>\s*$/)?.[1];
+        return Boolean(sig && re.test(sig));
+      })) return true;
+      // Also guard expression-bodied arrows inside JSX blocks: items.map(canRead => <RecordTable ... />)
+      const between = mask.slice(declIndex, tag.index);
+      for (const m of between.matchAll(/(?:\(([^()]*)\)|\b([\w$]+))\s*=>\s*(?!\{)/g)) {
+        const sig = m[1] ?? m[2];
+        if (sig && re.test(sig)) {
+          const arrowStart = declIndex + m.index + m[0].length;
+          if (tag.index >= arrowStart && containsScope(scopeAt(mask, declIndex + m.index), tagScope)) return true;
+        }
+      }
+      return false;
+    };
+    const enclosingLocal = bindings.filter(item=>item.end < tag.index
+      && containsScope(scopeAt(mask,item.index), tagScope)
+      && !paramShadowedBeforeTag(item.name, item.index));
+    const latestByName = new Map();
+    for (const item of enclosingLocal) latestByName.set(item.name, item);
+    const local = [...latestByName.values()];
+    const extractOpCall = (expression, start, allowedOp) => {
+      const call = parseCall(expression);
+      if (!call) return null;
+      if (call.name === 'canUseEntityOperation' && call.args.length === 3 && allowedOp.test(call.args[2])) {
+        return { access: call.args[0], entity: call.args[1], authorityKey: `access:${unwrap(call.args[0])}`, isHook: false };
+      }
+      if (call.args.length === 2 && allowedOp.test(call.args[1])) {
+        const match = resolveContextCanUse(fileIndex, start).find(
+          binding => binding.callName === call.name
+            && !mutated({mask}, binding.ownerVar, start, endAt(start))
+            && !paramShadowedBeforeTag(binding.ownerVar, start),
+        );
+        if (match) {
+          return { access: match.accessExpr, entity: call.args[0], authorityKey: match.authorityKey, isHook: true };
+        }
+      }
+      return null;
+    };
+    const metadata = local
+      .map(item => extractOpCall(item.expression, item.index, /^(?:META_ENTITY_READ|(['"])meta\.entity\.read\1)$/))
+      .filter(Boolean);
     const stable = (value, start) => {
       const root = unwrap(value).match(/^([\w$]+)(?:\s*\.\s*[\w$]+)*$/)?.[1];
-      return root ? !mutated({mask}, root, start, end) : /^(['"])[\w$-]+\1$/.test(value);
+      return root ? !mutated({mask}, root, start, endAt(start)) && !paramShadowedBeforeTag(root, start) : /^(['"])[\w$-]+\1$/.test(value);
     };
     const readOperation = (expression, start) => {
-      const call = parseCall(expression);
-      if (call?.name!=='canUseEntityOperation' || call.args.length!==3
-        || !/^(?:DATA_RECORD_READ|(['"])data\.record\.read\1)$/.test(call.args[2])) return false;
-      const [access,entity]=call.args;
-      if (!stable(access, start) || !stable(entity, start) || !matchesTableEntity(tag,entity)) return false;
-      if (tag.props.has('access') && !sameBinding(tag.props.get('access'),access)) return false;
+      const op = extractOpCall(expression, start, /^(?:DATA_RECORD_READ|(['"])data\.record\.read\1)$/);
+      if (!op) return false;
+      if (!op.isHook && !stable(op.access, start)) return false;
+      if (!stable(op.entity, start) || !matchesTableEntity(tag, op.entity)) return false;
+      if (tag.props.has('access') && (!op.access || !sameBinding(tag.props.get('access'), op.access))) return false;
       if (!metadata.length) return true;
       const relevant = tag.props.has('entityKey') || tag.props.has('objectKey')
-        ? metadata.filter(meta=>sameBinding(meta.args[1],entity)) : metadata;
-      return relevant.length>0 && relevant.every(meta=>sameBinding(meta.args[0],access) && sameBinding(meta.args[1],entity));
+        ? metadata.filter(meta => sameBinding(meta.entity, op.entity)) : metadata;
+      return relevant.length > 0 && relevant.every(meta => sameBinding(meta.entity, op.entity) && (
+        op.isHook && meta.isHook
+          ? meta.authorityKey === op.authorityKey
+          : Boolean(meta.access && op.access && sameBinding(meta.access, op.access))
+      ));
     };
     const gates = local.filter(item=>requiresGate(item.expression, atom=>readOperation(atom, item.index))
-      && !mutated({mask},item.name,item.end,end));
+      && !mutated({mask},item.name,item.end,endAt(item.index)));
     const requiresRead = (condition, start) => requiresGate(condition, atom =>
       readOperation(atom, start) || gates.some(item=>item.name === atom && item.end <= start));
     const rowStore = value => {
@@ -905,7 +1532,7 @@ function unprovenRowSites({source: text, writes: mask, declarations: bindings}, 
     if (!property) {
       const definitions = local.filter(item=>item.name === name);
       return definitions.length === 1 && guarded(definitions[0].expression, definitions[0].index)
-        && !mutated({mask},name,definitions[0].end,end);
+        && !mutated({mask},name,definitions[0].end,endAt(definitions[0].index));
     }
     // A React state setter schedules another render. It cannot change the
     // rows captured by this one. Only a directly cleared store remains here.
@@ -915,7 +1542,7 @@ function unprovenRowSites({source: text, writes: mask, declarations: bindings}, 
       const match=pattern.exec(mask.slice(gate.end,tag.index));
       if (!match) return false;
       const start=gate.end+match.index;
-      return scopeAt(mask,start).at(-1)===scope && !mutated({mask},name,start+match[0].length,end);
+      return containsScope(scopeAt(mask,start), tagScope) && !mutated({mask},name,start+match[0].length,endAt(start));
     });
   };
   return tables.filter(tag=>!verified(tag));
@@ -1003,12 +1630,20 @@ function collectSourceFiles(start) {
     let stat;
     try {
       stat = fs.statSync(current);
-    } catch {
+    } catch (error) {
+      readErrors.push(`${path.relative(root, current)}: ${error instanceof Error ? error.message : String(error)}`);
       continue;
     }
     if (stat.isDirectory()) {
       if (shouldSkipDir(path.basename(current))) continue;
-      for (const child of fs.readdirSync(current)) {
+      let children;
+      try {
+        children = fs.readdirSync(current);
+      } catch (error) {
+        readErrors.push(`${path.relative(root, current)}: ${error instanceof Error ? error.message : String(error)}`);
+        continue;
+      }
+      for (const child of children) {
         stack.push(path.join(current, child));
       }
       continue;
@@ -1025,19 +1660,30 @@ function shouldSkipDir(name) {
 }
 
 function isSourceFile(file) {
-  return /\.(cjs|mjs|js|jsx|ts|tsx|json|html|vue|svelte)$/i.test(file);
+  return /\.(?:[cm]?[jt]s|[jt]sx|json|html|vue|svelte)$/i.test(file);
 }
 
 function isRuntimeSourceFile(file) {
   const basename = path.basename(file);
-  return !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(basename)
+  return !/\.d\.[cm]?ts$/i.test(basename)
+    && !/\.(?:test|spec)\.[cm]?[jt]sx?$/i.test(basename)
     && !/\.(?:stories|story|mock|fixture)\.[cm]?[jt]sx?$/i.test(basename)
     && !/(?:^|[/\\])(?:__tests__|test|tests|__mocks__|mocks?|__fixtures__|fixtures?)(?:[/\\]|$)/i.test(file);
+}
+
+function readFile(file) {
+  try {
+    return fs.readFileSync(file, 'utf8');
+  } catch (error) {
+    readErrors.push(`${path.relative(root, file)}: ${error instanceof Error ? error.message : String(error)}`);
+    return '';
+  }
 }
 
 function printResult() {
   console.log(`make-app-permission audit: ${root}`);
   console.log(`sources: ${uiRuntimeFiles.length} UI/shared, ${serviceFiles.length} Service${configFile ? '; explicit config' : ''}`);
+  if (readOnlySummary) console.log(readOnlySummary);
   if (createSummary) console.log(createSummary);
   if (failures.length > 0) {
     console.log('status: FAIL');
@@ -1060,37 +1706,11 @@ function printResult() {
 
 function readConfig(file) {
   if (!file) return {};
-  let value;
-  try { value = JSON.parse(fs.readFileSync(path.resolve(root, file), 'utf8')); }
-  catch (error) { failUsage(`Cannot read audit config: ${error.message}`); }
-  if (!value || typeof value !== 'object' || Array.isArray(value)) failUsage('Audit config must be an object');
-  for (const key of Object.keys(value)) if (!['uiRoots', 'serviceRoots', 'sharedRoots', 'symbols', 'createCalls'].includes(key)) failUsage(`Unknown audit config key: ${key}`);
-  for (const key of ['uiRoots', 'serviceRoots', 'sharedRoots']) {
-    if (key in value && (!Array.isArray(value[key]) || !value[key].length || value[key].some(v => typeof v !== 'string' || !v.trim()))) failUsage(`${key} must be a nonempty directory array`);
+  try {
+    return parsePermissionAuditConfig(file, root);
+  } catch (error) {
+    failUsage(error instanceof Error ? error.message : String(error));
   }
-  const roles = ['PermissionProvider', 'refreshPermissions', 'canUseEntityOperation', 'canCreateEntityField', 'canReadEntityField', 'canUpdateEntityField'];
-  if (value.symbols !== undefined) {
-    if (!value.symbols || Array.isArray(value.symbols) || typeof value.symbols !== 'object') failUsage('symbols must be an object');
-    for (const [role, name] of Object.entries(value.symbols)) {
-      if (!roles.includes(role) || typeof name !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(name)) failUsage(`Invalid audit symbol: ${role}`);
-    }
-    if (new Set(Object.values(value.symbols)).size !== Object.values(value.symbols).length) failUsage('Audit symbols must be distinct');
-  }
-  if (value.createCalls !== undefined) {
-    if (!Array.isArray(value.createCalls) || !value.createCalls.length) failUsage('Invalid createCalls: expected a nonempty array');
-    for (const call of value.createCalls) {
-      if (!call || typeof call !== 'object' || Array.isArray(call)
-        || Object.keys(call).some(key=>!['name','argument','property','methodArgument'].includes(key))
-        || typeof call.name !== 'string' || !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(call.name)
-        || !Number.isInteger(call.argument) || call.argument < 0 || call.argument > 32
-        || (call.methodArgument !== undefined && (!Number.isInteger(call.methodArgument)
-          || call.methodArgument < 0 || call.methodArgument > 32 || call.methodArgument === call.argument
-          || defaultCreateCalls.some(item => item.name === call.name)))
-        || (call.property !== undefined && (typeof call.property !== 'string' || !/^[A-Za-z_$][\w$]*$/.test(call.property)))) failUsage('Invalid createCalls: use name, zero-based argument, optional property and a distinct methodArgument only for custom transports');
-    }
-    if (new Set(value.createCalls.map(call=>call.name)).size !== value.createCalls.length) failUsage('Invalid createCalls: names must be distinct');
-  }
-  return value;
 }
 
 function sourceRoots(configured, defaults) {

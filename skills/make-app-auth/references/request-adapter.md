@@ -8,6 +8,8 @@ All ordinary frontend requests to Make backend must go through one shared adapte
 
 Do not call raw `window.fetch('/api/make/...')` for ordinary business APIs. Do not scatter unhandled `auth.api` calls across UI components, drawers, tables, field editors, or route loaders.
 
+For UI business calls, the shared adapter sets `X-Make-Source: app` along with the existing Trace headers. In direct-gateway mode also set `X-Make-App-Key` from the App's existing authoritative runtime context when it exposes the actual app key; never hard-code or guess the environment. If no authoritative app key is available in direct mode, report the application-log attribution gap instead of inventing one. In Service-fronted mode do not expose `MAKE_APP_KEY` through a new browser config endpoint: the Service derives the key and sets the Make-bound headers in its shared adapter. Do not change authentication or add headers to unrelated static resources solely for logging.
+
 The Make App Agent Public API v1 `/agent` contract is one narrow raw-response exception.
 `auth.api` consumes successful responses and cannot return the required
 `{ status, headers, body?: AsyncIterable<Uint8Array> }` for the Agent JSON envelope, SSE and
@@ -64,16 +66,20 @@ type TraceHeaders = { traceparent: string; 'X-Log-Id': string };
 const makeRequestInit = (traceHeaders: TraceHeaders, extraHeaders = {}, signal?: AbortSignal) => ({
   credentials: 'include' as const,
   ...(signal ? { signal } : {}),
-  headers: { ...extraHeaders, ...traceHeaders }
+  headers: { ...extraHeaders, ...traceHeaders, 'X-Make-Source': 'app' }
 });
 ```
 
 Direct gateway mode example:
 
 ```ts
-export async function listRecords(payload: unknown, signal?: AbortSignal) {
+// appKey comes from the existing App runtime context.
+export async function listRecords(payload: unknown, appKey: string, signal?: AbortSignal) {
   return requestWithTrace((traceHeaders: TraceHeaders) =>
-    auth.api.post('/data/v1/record', payload, makeRequestInit(traceHeaders, {}, signal)));
+    auth.api.post('/data/v1/record', payload, makeRequestInit(traceHeaders, {
+      'X-Make-Target': 'MakeService.ListResources',
+      'X-Make-App-Key': appKey,
+    }, signal)));
 }
 ```
 
@@ -101,7 +107,7 @@ Do not use `/app/**` in direct gateway mode. Do not use `/data/**` or `/meta/**`
 
 For passive browser resource loading, `auth.api` cannot wrap `<img src>`, `<object data>`, or a plain file link. In Service-fronted apps, normalize Make file values to the Service-owned download proxy URL `/api/make/app/files/download/**` before rendering them. Do not render raw `/data/v1/download/**`, `/make/data/v1/download/**`, or `/api/make/data/v1/download/**` values.
 
-Custom headers are allowed through the SDK request options. Keep the Trace pair when adding them:
+The direct examples below assume no authoritative browser app key. Keep the operation target even then. When the key is available, include it as above.
 
 ```js
 const result = await requestWithTrace((traceHeaders) =>
@@ -181,6 +187,7 @@ function checkReadDelivery(owner, entityKey, originalStatus, error) {
 
 When touching request code, add or update tests for:
 
+- At `fetchImpl`, verify one Service permission read sends GET to `/api/make/app/principal/permission`. In direct mode a list read sends POST to `/api/make/data/v1/record` with `X-Make-Target: MakeService.ListResources`. Check the Trace pair, source, available runtime app key and signal on the same request. Do not add a second call to collect this evidence.
 - With the project's locked SDK and `apiAuthRedirect: true`, inject `fetchImpl` below `auth.api` and observe business calls, `current-context` checks, actual redirects and the delivered result. Cover valid, expired, delayed and failed session checks. A mocked `auth.api` alone skips this behavior.
 - With unified login and `apiAuthRedirect: true`, SDK 0.1.5 waits after HTTP 401 and 403 for `current-context`. A delayed check delays delivery. A completed 503 still delivers the original error, but a transport rejection can replace it. A genuine login challenge may redirect once through the SDK. Verify these cases separately and report SDK limitations. No host retry, extra identity request or replay.
 - 用宿主正式封装验证两种顺序。首次读取的 403 迟到，或先收到 403 再挂起复查、切页取消旧订阅。第二次读取成功并打开详情后，分别让复查成功、返回 503 或断网。记录原响应、SDK 交付与列表、详情撤下的时点。已交付的拒绝立即按范围处理。若 SDK 延迟或丢失拒绝导致内容仍可见，端到端验收未通过。用原业务请求直接断网对照，旧订阅错误不得清除新结果。

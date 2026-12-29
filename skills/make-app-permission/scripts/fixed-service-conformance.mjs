@@ -1,9 +1,14 @@
+import { projectionExpression } from './principal-projection.mjs';
 import assert from 'node:assert/strict';
+import { createChallenges, observeRecord, observeReceipt, verifyPlannedCreates } from './fixed-service-create.mjs';
 import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { closingIndex, codeMask, escapePattern, splitTopLevel, stripComments } from './permission-source-expressions.mjs';
-import { jsxTags } from './permission-source-bindings.mjs';
+import { closingIndex, escapePattern, splitTopLevel, stripComments } from './permission-source-expressions.mjs';
+import { jsxTags, mutated, scopeAt } from './permission-source-bindings.mjs';
+import { cataloguePaths, localPath, replacementPath, routeLiteral, routeUnits, sessionPath } from './fixed-route-bindings.mjs';
+
+import { observeFixedRows } from './fixed-service-rows.mjs';
 
 const principal = '/app/principal/permission';
 const iam = '/api/make/iam/v1/principal/permission';
@@ -30,18 +35,26 @@ export function fixedSurface(app, sources) {
 }
 
 // An unconstrained parameter must never be covered by a single arbitrary
-// example. Expand only an immediate, fail-closed guard on this match result.
-function enumeratedPaths(text, mask, match, path) {
+// example. Expand only an immediate whitelist or a guarded static catalogue.
+function enumeratedPaths(units,unit,match,path) {
+  const {text,mask}=unit;
   const result = mask.slice(0,match.index).match(/\bconst\s+(\w+)\s*=\s*$/)?.[1];
   const start = match.index + match[0].lastIndexOf('(');
   const end = closingIndex(text,start);
   const args = splitTopLevel(text.slice(start+1,end),',');
-  assert.ok(result && end>start && args.length===2 && args[1]==='pathname' &&
+  const input=args[1];
+  assert.ok(result && end>start && args.length===2 &&
     /^\/(?:[\w-]+\/)*:type(?:\/[\w-]+)*$/.test(path),'unbounded route parameter');
+  if(input!=='pathname'){
+    const open=scopeAt(mask,match.index).at(-1);
+    const param=mask.slice(0,open).match(/\bfunction\s+\w+\s*\(\s*([A-Za-z_]\w*)\s*\)\s*$/)?.[1];
+    assert.ok(open!==undefined && param===input && !mutated(unit,input,open,closingIndex(text,open)),
+      'unverified route input');
+  }
   const name = escapePattern(result);
   const guard = new RegExp(String.raw`^\s*;\s*if\s*\(\s*!\s*${name}\s*\|\|\s*!\s*\[([^\]]+)\]\.includes\(\s*${name}\.params\.type\s*\)\s*\)\s*return\s+null\s*;`);
   const values = guard.exec(text.slice(end+1))?.[1];
-  assert.ok(values,'unbounded route parameter');
+  if(!values)return cataloguePaths(units,unit,path,name,end,input);
   return splitTopLevel(values,',').map(value=>{
     const key = value.match(/^(['"])([\w-]+)\1$/)?.[2];
     assert.ok(key,'nonliteral route parameter');
@@ -49,9 +62,8 @@ function enumeratedPaths(text, mask, match, path) {
   });
 }
 
-function routePaths(source,imports) {
-  const text = stripComments(source);
-  const mask = codeMask(text);
+function routePaths(units,unit,imports) {
+  const {text,mask}=unit;
   const paths = [];
   // A comma alone cannot distinguish an object member from an argument.
   const members = new Set();
@@ -68,18 +80,20 @@ function routePaths(source,imports) {
     for (const site of mask.matchAll(shorthand)) {
       if (!members.has(site.index+site[0].indexOf('path'))) continue;
       if (/\b(?:import|export)\s*$/.test(mask.slice(0,site.index))) continue;
+      if(sessionPath(mask,scopeAt(mask,site.index+site[0].indexOf('path')).at(-1)))continue;
       assert.fail('shorthand route requires independent verification');
     }
   }
   const add = (path,match) => {
     assert.ok(path,'computed route requires independent verification');
-    if (path.includes(':type') && match?.[0].startsWith('matchPath')) paths.push(...enumeratedPaths(text,mask,match,path));
+    if (path.includes(':type') && match?.[0].startsWith('matchPath')) paths.push(...enumeratedPaths(units,unit,match,path));
     else {
       assert.ok(!/(?:^|\/):(?!id(?:\/|$))/.test(path),'unbounded route parameter');
       paths.push(path);
     }
   };
-  for (const tag of jsxTags(text).filter(tag=>/Route$/.test(tag.name))) {
+  const tags=jsxTags(text,mask);
+  for (const tag of tags.filter(tag=>/Route$/.test(tag.name))) {
     assert.ok(!tag.uncertain,'computed route requires independent verification');
     if (!tag.props.has('path')) continue;
     const literal = tag.props.get('path') ?? tag.literals.get('path');
@@ -89,6 +103,11 @@ function routePaths(source,imports) {
   for (const m of starts) {
     if (/^path\s*:/.test(m[0]) && (!members.has(m.index) || /\b(?:const|let|var)\s*$/.test(mask.slice(0,m.index)))) continue;
     const value = text.slice(m.index+m[0].length);
+    if (/^path\s*:/.test(m[0]) && localPath(unit,tags,scopeAt(mask,m.index).at(-1),m.index))continue;
+    if (m[0].startsWith('.')) {
+      const path=replacementPath(text,mask,m.index);
+      if(path){add(path);continue}
+    }
     const path = value.match(/^(['"\x60])([^'"\x60]+)\1(?=\s*(?:[,;)}\/>]|$))/u)?.[2];
     // Only a standalone asset descriptor with no routing attributes or
     // consumer can be excluded. Inline route arrays remain in the inventory.
@@ -98,7 +117,10 @@ function routePaths(source,imports) {
       if (binding && !imports.has(binding) && !imports.has('*')
         && !new RegExp(String.raw`\b${escapePattern(binding)}\b`).test(mask.slice(m.index))) continue;
     }
-    add(path,m);
+    const comparison=/^pathname/.test(m[0]);
+    const literal=comparison?value.match(/^(['"\x60])([^'"\x60]+)\1(?=\s*(?:&&|\|\||\?(?![?.])))/)?.[2]:undefined;
+    const route=path??literal??(comparison||/^path\s*:/.test(m[0])?routeLiteral(units,unit,value,comparison,m.index):undefined);
+    add(route,m);
   }
   for (const m of text.matchAll(/(['"])path\1\s*:\s*/g)) {
     if (mask[m.index]==='_' && /^\s*:\s*$/.test(mask.slice(m.index+6,m.index+m[0].length))) {
@@ -111,16 +133,16 @@ function routePaths(source,imports) {
   return paths;
 }
 
-export function verifyRouteCoverage(sources, pages) {
+export function verifyRouteCoverage(sources, pages, pageFiles) {
+  const units=routeUnits(sources,pageFiles);
   const imports = new Set();
-  for (const source of sources) {
-    const mask=codeMask(source);
+  for (const {mask} of units) {
     for (const [,names] of mask.matchAll(/\b(?:import|export)\s*\{([^}]+)\}\s*from\b/g)) {
       for (const name of names.split(',')) imports.add(name.trim().split(/\s+/)[0]);
     }
     if (/\b(?:import|export)\s*\*/.test(mask) && /\b(?:routes?|create\w*Router|useRoutes)\b/.test(mask)) imports.add('*');
   }
-  const paths = sources.flatMap(source=>routePaths(source,imports));
+  const paths = units.flatMap(unit=>routePaths(units,unit,imports));
   assert.ok(paths.some(p=>p!=='*' && p!=='/'),'no verifiable fixed routes');
   const declared = new Set(paths);
   const matched = new Set(['/']);
@@ -140,11 +162,35 @@ export function verifyRouteCoverage(sources, pages) {
   assert.ok(pages.every(page=>matched.has(page)),'sample missing from production routes');
 }
 
+// Read-only contracts, keyed by operation. SDK and mounted Service paths
+// describe the same call. Keep the earlier approval adapter names compatible.
+const workflowReads = new Map([
+  ['/app/bpm/tasks/query','list'], ['/app/bpm/process/query','list'],
+  ['/app/bpm/tasks/form','task'], ['/app/bpm/process/form','instance'],
+  ['/app/approvals/query','list'], ['/app/approvals/task','task'], ['/app/approvals/instance','instance'],
+]);
+const sdkPath = path => path?.replace(/^\/api\/make(?=\/app\/)/,'');
+const workflowOperation = query => workflowReads.get(sdkPath(query));
+
+export function workflowBindings(c) {
+  const routes = c.workflow ?? [];
+  assert.ok(Array.isArray(routes));
+  const business = [c.list,c.other,c.form,...(c.forms??[]),...(c.details??[]),...(c.resources??[]).map(r=>r.path)];
+  for (const {path,query} of routes) {
+    const op = /^\/bpm\/tasks\/[\w-]+\/[\w-]+$/.test(path) ? 'task'
+      : /^\/bpm\/instances\/[\w-]+$/.test(path) ? 'instance'
+      : /^\/(?!bpm\/(?:tasks|instances)\b)[\w-]+(?:\/[\w-]+)*$/.test(path) ? 'list' : null;
+    assert.ok(op && workflowOperation(query)===op && !business.includes(path) &&
+      ![c.create,c.query,c.capabilities].some(value=>sdkPath(value)===sdkPath(query)),'unknown workflow read');
+  }
+  return routes;
+}
+
 function verifyServiceRoutes(app,c) {
   const routes = app._router.stack.filter(layer=>layer.route).map(layer=>layer.route);
-  for (const [method,path] of [['get',principal],['get',c.capabilities],['post',c.query],['post',c.create]]) {
+  for (const [method,path] of [['get',principal],['get',c.capabilities],['post',c.query],['post',c.create],...workflowBindings(c).map(w=>['post',w.query])]) {
     assert.ok(routes.some(route=>route.methods[method] && [route.path].flat().some(candidate=>
-      candidate===path || candidate==='/api/make'+path)), 'unmounted Service route');
+      candidate===path || candidate==='/api/make'+sdkPath(path))), 'unmounted Service route');
   }
 }
 
@@ -166,73 +212,161 @@ export function verifyCreate(calls, input, contract, site) {
     ['(', ' '].some(prefix => frame.includes(prefix+file+':'+site.line+':')))), 'create site was not executed');
 }
 
-export function verifyDeniedPage(root, name, visible, blocked) {
+const menuLinks=root=>observedLinks([...root.querySelectorAll('nav a')].map(a=>a.getAttribute('href')));
+
+// Compare only observations of the same grant challenge. A href cannot prove static coverage.
+function sameMenu(menus,state,links) {
+  if(menus.has(state)) assert.deepEqual(links,menus.get(state),'inconsistent navigation: '+state);
+  else menus.set(state,links);
+}
+
+export function verifyDeniedPage(root, name, visible, ...blocked) {
   assert.ok(root.querySelector('header')?.textContent.includes(name), 'identity lost');
-  const links = [...root.querySelectorAll('nav a')].map(a => a.getAttribute('href'));
-  assert.ok(links.includes(visible) && !links.includes(blocked), 'navigation does not match grants');
+  const links = menuLinks(root);
+  assert.ok(links.has(visible) && blocked.every(path=>!links.has(path)), 'navigation does not match grants');
   assert.ok(root.querySelector('[data-scope="resource"]'), 'missing resource denial');
   assert.ok(!root.querySelector('main h1, main table, main form, main textarea, main input, [role=dialog]'), 'protected content retained');
+  return links;
+}
+
+function checkDenied(root,context,c,visible,...blocked) {
+  assert.ok(!root.querySelector(c.editor),'editor retained on denied route');
+  if(c.rowTable) assert.equal(root.querySelectorAll('#'+c.rowTable.id).length,0,'row table retained on denied route');
+  if(visible!==undefined) return verifyDeniedPage(root,context.name,visible,...blocked);
+  assert.ok(root.querySelector('[data-scope="app"]') && !root.querySelector('nav,form'));
+}
+
+// Independent expected wire format for hosts using a literal "in" filter
+// expanded over every wildcard position. This does not prove IAM equivalence.
+function expectedProjection(projection,expression) {
+  if (projection === undefined) return expression;
+  assert.equal(expression,undefined,'ambiguous permission projection');
+  assert.ok(projection && Object.keys(projection).length===1 &&
+    Object.hasOwn(projection,'keys'),'invalid permission projection');
+  return projectionExpression(projection.keys);
 }
 
 function monitor(c,expression) {
   const trace = [];
   const control = {trim:false, trace};
+  const projection = c.permissionProjection;
+  const expected = {scope:appScope(c)};
+  const requested = expectedProjection(projection,expression);
+  if (projection) control.projectionKeys = [...projection.keys];
+  if (requested) expected.filter={expression:requested};
   control.intercept = transport => async (url, init) => {
     const path = new URL(url).pathname;
-    const event={path,target:new Headers(init.headers).get('X-Make-Target')};
+    const event={path,method:init.method,target:new Headers(init.headers).get('X-Make-Target')};
     trace.push(event);
+    if (c.createPlan) observeRecord(control,event,init);
     if (path===iam || path===schema) {
       assert.equal(init.method,'POST');
       assert.equal(event.target,'MakeService.GetResource');
       if (path===iam) {
-        const expected={scope:appScope(c)};
-        if (expression) expected.filter={expression};
         assert.deepEqual(JSON.parse(init.body),expected,'unexpected IAM payload');
+        if (projection !== undefined) control.projectionObserved = true;
       }
     }
     const response = await transport(url, init);
+    if (path===iam || path===schema) {
+      if (response.ok && (await response.clone().json())?.code===200) event.confirmedAt=trace.length;
+    }
+    if (c.createPlan) await observeReceipt(control,event,response,c.entity);
+    if (path===iam && control.denyRead) {
+      return Response.json(deny(await response.json(),c,c.entity,'data.record.read'),{status:response.status});
+    }
     if (path !== schema || !control.trim) return response;
     const value = await response.json();
-    const props = value.data.entities.find(e => e.key === c.entity).properties;
-    assert.ok(props.fields.some(f => f.key === c.requiredField));
-    assert.ok(props.createFields.some(f => f.key === c.requiredField));
-    props.createFields = props.createFields.filter(f => f.key !== c.requiredField);
+    const {entity,requiredField}=control.challenge??c;
+    const props = value.data.entities.find(e => e.key === entity).properties;
+    assert.ok(props.fields.some(f => f.key === requiredField));
+    assert.ok(props.createFields.some(f => f.key === requiredField));
+    props.createFields = props.createFields.filter(f => f.key !== requiredField);
     return Response.json(value, {status:response.status});
   };
   return control;
 }
 
+// Auth context and Workflow binding are independent reads, never proof of IAM or Schema.
+const identityRead = call=>call.method==='GET' && call.path==='/make/auth/current-context' && call.target===null;
+const bindingRead = call=>call.method==='POST' && call.path==='/make/workflow/v1/bpm-entity-definitions' &&
+  call.target==='MakeService.GetResource';
 function noWrites(trace) {
-  assert.ok(trace.every(call => call.target==='MakeService.GetResource' && [iam,schema].includes(call.path)), 'unexpected gateway operation');
+  assert.ok(trace.every(call=>identityRead(call)||bindingRead(call)||
+    (call.method==='POST' && call.target==='MakeService.GetResource' && [iam,schema].includes(call.path))),
+    'unexpected gateway operation');
+}
+
+export function verifyEndpointCalls(calls,forPrincipal,handoff) {
+  noWrites(calls);
+  assert.ok(calls.filter(identityRead).length<=1 && calls.filter(bindingRead).length<=(forPrincipal?0:1),
+    'duplicate or misplaced auxiliary request');
+  const core=calls.filter(call=>!identityRead(call)&&!bindingRead(call));
+  if(forPrincipal)return verifyIam(core);
+  if(handoff){
+    assert.deepEqual(core.map(call=>call.path),[schema],'capability must reuse the page IAM response');
+  }else{
+    verifyGateway(core);
+    assert.equal(core.length,2,'duplicate or unexpected capability request');
+  }
+}
+
+// Only the values emitted for this request may cross the UI / Service boundary.
+function handoffHeaders(c,init) {
+  if (!c.pageHandoff) return;
+  const {header}=c.pageHandoff;
+  const headers=new Headers(init?.headers);
+  const epoch=headers.get(header), log=headers.get('X-Log-Id'), parent=headers.get('traceparent');
+  assert.match(epoch,/^[a-f0-9]{32}$/,'missing page identity');
+  assert.match(log,/^(?!0{32})[a-f0-9]{32}$/,'missing log identity');
+  const span=/^00-([a-f0-9]{32})-(?!0{16})[a-f0-9]{16}-[a-f0-9]{2}$/.exec(parent);
+  assert.equal(span?.[1],log,'inconsistent request trace');
+  return {[header]:epoch,'X-Log-Id':log,traceparent:parent};
 }
 
 // A different endpoint or a previous generation cannot supply this evidence.
-async function readEndpoint(service,c,control,path) {
+async function readEndpoint(service,c,control,path,headers) {
   const start = control.trace.length;
-  const response = await service.request('GET',path);
+  const response = await service.request('GET',path,undefined,headers);
   assert.equal(response.status,200,'permission or capability endpoint failed');
   const value = await response.json();
   const calls = control.trace.slice(start);
+  verifyEndpointCalls(calls,path===principal,!!headers);
   if (path===principal) {
-    verifyIam(calls);
     assert.equal(value.code,200);
     assert.ok(Array.isArray(value.data.permissions) && value.data.permissions.length);
     assert.equal(value.data.principal,'user:'+c.context.userId);
     assert.equal(value.data.scope,appScope(c));
+    if (control.denyRead) assert.deepEqual(value.data.permissions[0],denial(c,c.entity,'data.record.read'),
+      'read denial missing from principal response');
   } else {
-    verifyGateway(calls);
-    assert.equal(calls.length,2,'duplicate or unexpected capability request');
-    assert.equal(value.read,true);
-    assert.equal(value.create,!control.trim,'create capability did not follow independent createFields');
+    assert.equal(value.read,!control.denyRead,'read capability did not follow current IAM');
+    assert.equal(value.create,!control.trim && !(control.denyRead && c.createRequiresRead),
+      'create capability did not follow independent createFields and declared read dependency');
   }
   return value;
 }
 
-async function readAccess(service,c,control,trim) {
+export async function readAccess(service,host,control,trim,mount) {
+  const c=host.contract;
   control.trim = trim;
-  const grant = await readEndpoint(service,c,control,principal);
-  const caps = await readEndpoint(service,c,control,c.capabilities);
-  return {grant,caps};
+  if (!c.pageHandoff) {
+    const grant = await readEndpoint(service,c,control,principal);
+    const caps = await readEndpoint(service,c,control,c.capabilities);
+    return {grant,caps};
+  }
+  // A page-scoped handoff cannot be rehearsed with runner-generated headers.
+  const snapshot={};
+  await mount(c.list,async (url,init)=>{
+    const key=url===principal?'grant':'caps';
+    snapshot[key]=await readEndpoint(service,c,control,url,handoffHeaders(c,init));
+    return snapshot;
+  },async (page,reads,business)=>{
+    await until(page,()=>business.length>0,'page access did not complete');
+    assert.deepEqual(reads,[principal,c.capabilities]);
+    assert.deepEqual(business,[c.query]);
+  },()=>host.rowPage(randomUUID()));
+  return snapshot;
 }
 
 function verifyIam(calls) {
@@ -240,10 +374,15 @@ function verifyIam(calls) {
     'principal endpoint did not use the required IAM target');
 }
 
+function detailInputs(input,children,extra){
+  const rows=input[children];
+  return rows.map((row,i)=>({...input,[children]:rows.with(i,{...row,...extra})}));
+}
+
 export function forbiddenInputs(input, children) {
   return ['ownerId','tenant_id'].flatMap(field => {
     const extra = {[field]:randomUUID()};
-    return [{...input,...extra}, {...input,[children]:[{...input[children][0],...extra}]}];
+    return [{...input,...extra}, ...detailInputs(input,children,extra)];
   });
 }
 
@@ -260,44 +399,67 @@ async function checkWrites(host, service, control, site) {
   verifyCreate(calls,input,c,site);
   const envelope = calls[0].body;
   calls.length = 0;
-  const child = input[c.children][0];
-  const nested = extra => ({...input,[c.children]:[{...child,...extra}]});
+  assert.ok(Array.isArray(input[c.children]) && input[c.children].length,'missing detail sample');
   const malformed = forbiddenInputs(input,c.children);
   for (const [data,rights] of [
     [input,{...granted,create:false}], [input,{...granted,editLines:false}],
     ...malformed.map(data => [data,granted]),
-    ...c.links.map(field => [nested({[field]:['123']}),granted]),
+    ...c.links.flatMap(field => detailInputs(input,c.children,{[field]:['123']}).map(data=>[data,granted])),
   ]) {
     assert.equal(await host.submit(structuredClone(data),sdk,rights,c.context),false,'unauthorized create accepted');
     assert.equal(calls.length,0,'unauthorized create reached the SDK');
   }
   const start = control.trace.length;
   for (const data of malformed) {
-    const response = await service.request('POST',c.create,{...envelope,[c.property]:data});
+    const response = await service.request('POST',c.create,structuredClone({...envelope,[c.property]:data}));
     assert.ok([400,422].includes(response.status),'unexpected fields accepted by Service');
   }
   noWrites(control.trace.slice(start));
-  const beforeDenied = control.trace.length;
-  const denied = await service.request('POST',c.create,envelope);
-  assert.equal(denied.status,403,'trimmed createFields did not block direct submission');
-  verifyGateway(control.trace.slice(beforeDenied));
-  noWrites(control.trace.slice(beforeDenied));
+  for (const challenge of createChallenges(c)) {
+    control.challenge = challenge;
+    const beforeDenied = control.trace.length;
+    const denied = await service.request('POST',c.create,structuredClone(envelope));
+    assert.equal(denied.status,403,'trimmed createFields did not block direct submission');
+    verifyGateway(control.trace.slice(beforeDenied));
+    noWrites(control.trace.slice(beforeDenied));
+  }
+  control.challenge = undefined;
   control.trim = false;
+  if (c.createRequiresRead) {
+    assert.ok(c.createPlan?.length>1,'dependent create requires a multi-object plan');
+    control.denyRead=true;
+    const begin=control.trace.length;
+    const rejected=await service.request('POST',c.create,structuredClone(envelope));
+    control.denyRead=false;
+    assert.equal(rejected.status,403,'dependent create accepted without record read');
+    verifyGateway(control.trace.slice(begin));
+    noWrites(control.trace.slice(begin));
+  }
   const resume = control.trace.length;
-  const saved = await service.request('POST',c.create,envelope);
+  const saved = await service.request('POST',c.create,structuredClone(envelope));
   assert.equal(saved.status,200,'create failed after restoring createFields');
-  assert.deepEqual((await saved.json())[c.property],input);
+  const receipt = await saved.json();
+  assert.deepEqual(receipt[c.property],input);
   const writes = control.trace.slice(resume);
-  verifyGateway(writes);
-  const isCreate = row => row.target === 'MakeService.CreateResource';
-  assert.equal(writes.filter(isCreate).length,1,'expected one production create');
-  noWrites(writes.filter(row=>!isCreate(row)));
+  const firstCreate = writes.findIndex(row=>row.target==='MakeService.CreateResource');
+  // A subsequent read-back or an in-flight check cannot authorize the first write.
+  verifyGateway(writes.filter(row=>row.confirmedAt<=resume+firstCreate));
+  if (c.createPlan) noWrites(verifyPlannedCreates(c,envelope,receipt,writes));
+  else {
+    const isCreate = row => row.target === 'MakeService.CreateResource';
+    assert.equal(writes.filter(isCreate).length,1,'expected one production create');
+    noWrites(writes.filter(row=>!isCreate(row)));
+  }
+  return structuredClone(envelope);
 }
 
+function denial(c,entity,key) {
+  return {permissionKey:key,effect:'deny',fieldAccess:{},
+    resource:'make://'+c.context.tenantId+'/*/app/'+appKey(c)+'/entity/'+entity};
+}
 function deny(grant,c,entity,key) {
   const result = structuredClone(grant);
-  result.data.permissions.unshift({permissionKey:key,effect:'deny',fieldAccess:{},
-    resource:'make://'+c.context.tenantId+'/*/app/'+appKey(c)+'/entity/'+entity});
+  result.data.permissions.unshift(denial(c,entity,key));
   return result;
 }
 
@@ -309,60 +471,96 @@ async function until(page,predicate,message) {
   assert.fail(message);
 }
 
+const readDenial = c => c.listRequiresRead ? {visible:c.other,blocked:c.list} : {visible:c.list};
+function verifyReadDenial(root,context,c) {
+  const {visible,blocked}=readDenial(c);
+  const dependent=c.createRequiresRead ? [c.form,...(c.forms??[])] : [];
+  const links=checkDenied(root,context,c,visible,blocked,...dependent);
+  assert.ok(links.has(c.other),'authorized navigation missing');
+  return links;
+}
+
 export function deniedRoutes(c,full,trimmed) {
   const denied = (entity,key='meta.entity.read') => ({...full,grant:deny(full.grant,c,entity,key)});
-  const form = {path:c.form,visible:c.list,blocked:c.form};
+  const nav=readDenial(c);
+  const forms=[c.form,...(c.forms??[])];
+  const entityDenied={state:'entity',visible:c.other,blocked:c.list,alsoBlocked:[...c.details,...forms],access:denied(c.entity)};
   return [
-    ...[c.list,...c.details].map(path=>({path,visible:c.other,blocked:c.list,access:denied(c.entity)})),
-    ...[c.list,...c.details].map(path=>({path,visible:c.list,access:denied(c.entity,'data.record.read')})),
+    ...[c.list,...c.details,...forms].map(path=>({path,...entityDenied})),
+    ...[c.list,...c.details].map(path=>({path,state:'iam-read',...nav,access:denied(c.entity,'data.record.read')})),
+    ...(c.resources??[]).map(({path,entity})=>({path,visible:c.list,blocked:path,access:denied(entity)})),
     {path:c.other,visible:c.list,blocked:c.other,access:denied(c.otherEntity)},
-    {...form,access:trimmed},
-    {...form,access:denied(c.entity,'data.record.create')},
-    {...form,visible:c.other,blocked:c.list,access:denied(c.entity)},
+    ...forms.flatMap(path=>[
+      {path,state:'trimmed',visible:c.list,blocked:path,access:trimmed},
+      {path,state:'create',visible:c.list,blocked:path,access:denied(c.entity,'data.record.create')},
+    ]),
   ];
 }
 
-async function checkPages(host,ui,service,control,full,trimmed) {
-  const c = host.contract;
-  const context = {...c.context,name:randomUUID()};
-  const mount = async (path,access,check,query) => {
+export function pageMount(mountUi,c,context) {
+  const epochs=new Set();
+  return async (path,access,check,query,workflowQuery,viewport) => {
+    let epoch;
+    const checkEpoch=init=>{
+      if (!c.pageHandoff) return;
+      const current=new Headers(init?.headers).get(c.pageHandoff.header);
+      if(!epoch){
+        assert.match(current,/^[a-f0-9]{32}$/,'missing page identity');
+        assert.ok(!epochs.has(current),'page identity reused across mounts');
+        epoch=current;
+        epochs.add(current);
+      } else assert.equal(current,epoch,'page identity changed during handoff');
+    };
     const reads = [], business = [];
-    let pending = false, ready = false, ordered = true;
+    // A mounted page may catch a rejected request. Keep its failure for the verifier.
+    let pending = false, ready = false, valid = true;
+    const unexpected = async () => {
+      valid = false;
+      throw new Error('unexpected business request');
+    };
     const api = {
-      async get(url) {
+      put:unexpected, patch:unexpected, delete:unexpected, request:unexpected,
+      async get(url,init) {
         if (url === principal || url === c.capabilities) {
-          if (pending || url !== (reads.length%2 ? c.capabilities : principal)) ordered = false;
+          if (pending || url !== (reads.length%2 ? c.capabilities : principal)) valid = false;
           pending = true;
           ready = false;
           reads.push(url);
-          const current = await access(url);
+          checkEpoch(init);
+          const current = await access(url,init);
           pending = false;
           ready = url === c.capabilities;
           return structuredClone(url === principal ? current.grant : current.caps);
         }
         business.push(url);
-        throw new Error('unexpected business read');
+        return unexpected();
       },
-      async post(url) {
-        if (!ready || pending) ordered = false;
+      async post(url,body,init) {
         business.push(url);
-        if (query && url === c.query) return query();
-        throw new Error('unexpected business request');
+        if (workflowQuery && url===workflowQuery && business.length===1 && !pending && reads.length===1 && reads[0]===principal) {
+          // Observe dispatch only. The workflow contract verifies the response and its authorization.
+          return new Promise(()=>{});
+        }
+        if (!workflowQuery && ready && !pending && query && url === c.query) return query();
+        return unexpected();
       },
     };
-    const page = await ui.mount(path,api,context);
+    const page = await mountUi(path,api,context,viewport);
     try {
       await page.flush();
       await check(page,reads,business);
       const count = reads.length + business.length;
       await page.flush();
       assert.equal(reads.length + business.length,count,'unexpected late request');
-      assert.ok(ordered && !pending,'access checks did not precede protected requests');
+      assert.ok(valid && !pending,'unexpected request method, route or incomplete access checks');
     } finally { await page.unmount(); }
   };
-  for (const {path,visible,blocked,access} of deniedRoutes(c,full,trimmed)) {
+}
+
+async function checkRoutes(c,mount,context,full,trimmed,menus) {
+  for (const {path,state=path,visible,blocked,alsoBlocked=[],access} of deniedRoutes(c,full,trimmed)) {
     await mount(path,()=>access,(page,reads,business)=>{
-      verifyDeniedPage(page.root,context.name,visible,blocked);
+      sameMenu(menus,state,checkDenied(page.root,context,c,visible,blocked,...alsoBlocked));
       assert.deepEqual(reads,[principal,c.capabilities]);
       assert.deepEqual(business,[],'denied route requested business data');
     });
@@ -370,44 +568,166 @@ async function checkPages(host,ui,service,control,full,trimmed) {
   const empty = structuredClone(full);
   empty.grant.data.permissions = [];
   await mount('/',()=>empty,(page,reads,business)=>{
-    assert.ok(page.root.querySelector('[data-scope="app"]') && !page.root.querySelector('nav,form'));
+    checkDenied(page.root,context,c);
     assert.deepEqual(reads,[principal]);
     assert.deepEqual(business,[]);
   });
-  const createOnly = {...full,grant:deny(full.grant,c,c.entity,'data.record.read')};
-  for (const access of [full,createOnly]) {
-    await mount(c.form,()=>access,(page,reads,business)=>{
-      assert.ok(page.root.querySelector(c.editor),'independently authorized form did not appear');
+  for(const {path,query} of workflowBindings(c)) {
+    await mount(path,()=>empty,async(page,reads,business)=>{
+      await until(page,()=>business.length>0,'independent workflow query missing');
+      assert.deepEqual(reads,[principal]);
+      assert.deepEqual(business,[query]);
+      assert.ok(!page.root.querySelector(c.editor),'unexpected draft editor on workflow route');
+    },undefined,query);
+  }
+  // Exercise the IAM denial both alone and with the corresponding Service decision.
+  const deniedRead = {...full,grant:deny(full.grant,c,c.entity,'data.record.read')};
+  const withoutRead = {...deniedRead,caps:{...full.caps,read:false,create:!c.createRequiresRead}};
+  for (const form of [c.form,...(c.forms??[])]) for (const [state,access] of [['full',full],['iam-read',deniedRead],['no-read',withoutRead]]) {
+    await mount(form,()=>access,async(page,reads,business)=>{
+      if(access!==full && c.createRequiresRead) {
+        sameMenu(menus,state,verifyReadDenial(page.root,context,c));
+      } else {
+        await until(page,()=>page.root.querySelector(c.editor),'independently authorized form did not appear');
+        sameMenu(menus,state,menuLinks(page.root));
+      }
       assert.deepEqual(reads,[principal,c.capabilities]);
       assert.deepEqual(business,[]);
     });
   }
-  for (const revokeRead of [true,false]) {
-    await checkRefresh(host,service,control,full,context,mount,revokeRead);
-  }
 }
 
-async function checkRefresh(host,service,control,full,context,mount,revokeRead) {
+async function checkPages(host,mount,context,service,control,full,trimmed) {
+  const c=host.contract;
+  const menus=new Map();
+  for(const desktop of c.rowTable?[false,true]:[false]){
+    const render=desktop ? (path,access,check,query,workflow)=>mount(path,access,check,query,workflow,{desktop}) : mount;
+    await checkRoutes(c,render,context,full,trimmed,menus);
+    for(const revoked of [true,false]){
+      if(c.recovery==='reload') await checkPageReload(host,service,control,full,context,render,revoked,desktop,menus);
+      else await checkRefresh(host,service,control,full,context,render,revoked,menus);
+    }
+  }
+  // A consistent omission on both devices is only visible against the granted menu.
+  const retain=(path,states)=>{
+    if(menus.get('full').has(path)) for(const state of states)
+      assert.ok(menus.get(state).has(path),'authorized navigation missing: '+state);
+  };
+  const readStates=['latched','iam-read','no-read'];
+  const other=[{entity:c.otherEntity,path:c.other},...(c.resources??[])].filter(r=>r.entity!==c.entity);
+  const formStates=other.map(r=>r.path);
+  if(!c.createRequiresRead) formStates.push(...readStates);
+  for(const form of [c.form,...(c.forms??[])]) retain(form,formStates);
+  for(const {entity,path} of other) retain(path,[
+    ...readStates,'trimmed','create','entity',...other.filter(r=>r.entity!==entity).map(r=>r.path),
+  ]);
+}
+
+export function observedLinks(targets) {
+  const links=new Set(targets);
+  assert.ok(links.size===targets.length && targets.every(path=>typeof path==='string' && path.trim()),
+    'duplicate or empty navigation link');
+  return links;
+}
+
+// Challenge the gateway before either endpoint runs. Deliver the Service responses unchanged.
+function recoveryAccess(service,c,control,revokeRead) {
+  control.denyRead=revokeRead;
+  control.trim=!revokeRead;
+  return async (url,init)=>{
+    const value=await readEndpoint(service,c,control,url,handoffHeaders(c,init));
+    return url===principal?{grant:value}:{caps:value};
+  };
+}
+
+// A browser reload destroys the first page. Only the audit initiates this second mount.
+// Keep the same list URL: recovery must not silently redirect to a different resource.
+export async function checkPageReload(host,service,control,full,context,mount,revokeRead,desktop=false,menus=new Map()) {
+  const c=host.contract;
+  const marker=randomUUID(), fresh=randomUUID();
+  const table=desktop?observeFixedRows(c):undefined;
+  let links;
+  const start=control.trace.length;
+  let queries=0,oldRoot;
+  const visibleRow=async(page,expected)=>{
+    const {root}=page;
+    if (!table) return until(page,()=>root.textContent.includes(expected),'authorized row missing');
+    await until(page,()=>root.querySelector('#'+c.rowTable.id+' canvas'),'table not mounted');
+    await page.flush();
+    table.visible(root,expected);
+  };
+  await mount(c.list,()=>full,async(page,reads,business)=>{
+    const root=oldRoot=page.root;
+    await visibleRow(page,marker);
+    links=menuLinks(root);
+    sameMenu(menus,'full',links);
+    if(c.listRequiresRead) assert.ok(links.has(c.list),'authorized list navigation missing');
+    const filter=root.querySelector(c.filter);
+    assert.ok(filter,'list filter missing');
+    await page.click(filter);
+    await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'no denial after 403');
+    for(const step of ['denial','navigation']){
+      if(step==='navigation')await page.navigate(c.list);
+      await page.flush();
+      sameMenu(menus,'latched',verifyReadDenial(root,context,c));
+      table?.denied(root);
+      assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale list after 403');
+      assert.deepEqual(reads,[principal,c.capabilities]);
+      assert.deepEqual(business,[c.query,c.query]);
+      assert.equal(control.trace.length,start,'automatic access recovery');
+    }
+  },()=>{
+    if(++queries===1)return host.rowPage(marker);
+    throw {status:403,payload:{code:'PERMISSION_DENIED'}};
+  });
+  assert.equal(oldRoot.isConnected,false,'old page still mounted');
+  assert.equal(control.trace.length,start);
+  await mount(c.list,recoveryAccess(service,c,control,revokeRead),async(page,reads,business)=>{
+    const root=page.root;
+    assert.notEqual(root,oldRoot,'reused page after reload');
+    if(revokeRead){
+      await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'missing denial after reload');
+      sameMenu(menus,'no-read',verifyReadDenial(root,context,c));
+      table?.denied(root);
+    }
+    else {
+      await visibleRow(page,fresh);
+      assert.ok(!root.textContent.includes(marker),'old row after reload');
+      sameMenu(menus,'trimmed',menuLinks(root));
+      await page.navigate(c.form);
+      await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'trimmed form still accessible');
+      sameMenu(menus,'trimmed',checkDenied(root,context,c,c.list,c.form));
+      table?.denied(root);
+    }
+    assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale result after recovery');
+    assert.deepEqual(reads,[principal,c.capabilities]);
+    assert.deepEqual(business,revokeRead?[]:[c.query],'unexpected protected retry');
+    verifyGateway(control.trace.slice(start));
+    noWrites(control.trace.slice(start));
+  },()=>host.rowPage(fresh));
+  table?.finish();
+  return links;
+}
+
+export async function checkRefresh(host,service,control,full,context,mount,revokeRead,menus=new Map()) {
   const c = host.contract;
   const marker = randomUUID();
   let queries = 0;
   const start = control.trace.length;
-  await mount(c.list,async url=>{
-    if (queries<2) return full;
-    const value = await readEndpoint(service,c,control,url);
-    if (url === principal) return {grant:revokeRead ? deny(value,c,c.entity,'data.record.read') : value};
-    return {caps:value};
-  },async (page,reads,business)=>{
+  let access=()=>full;
+  await mount(c.list,url=>access(url),async (page,reads,business)=>{
     const root = page.root;
     await until(page,()=>root.textContent.includes(marker),'authorized row missing');
+    const links=menuLinks(root);
+    sameMenu(menus,'full',links);
+    if (c.listRequiresRead) assert.ok(links.has(c.list),'authorized list navigation missing');
     const filter = root.querySelector(c.filter);
     assert.ok(filter,'list filter missing');
     await page.click(filter);
     await until(page,()=>root.querySelector('[data-scope="resource"]') && root.querySelector('nav'),'no denial after 403');
     // An ordinary 403 latches denial. Neither a retry nor a navigation may
     // silently refresh access. Keep authorized navigation through a read revoke.
-    verifyDeniedPage(root,context.name,c.list);
-    verifyDeniedPage(root,context.name,c.other);
+    sameMenu(menus,'latched',verifyReadDenial(root,context,c));
     assert.ok(!root.textContent.includes(marker) && !root.querySelector(c.filter),'row or controls survived revocation');
     assert.deepEqual(reads,[principal,c.capabilities]);
     assert.deepEqual(business,[c.query,c.query]);
@@ -415,46 +735,63 @@ async function checkRefresh(host,service,control,full,context,mount,revokeRead) 
     const retry = c.recheck ? root.querySelector(c.recheck)
       : [...root.querySelectorAll('[data-scope="resource"] button')].find(node=>node.textContent.trim()==='重新检查');
     assert.ok(retry,'explicit access recovery control missing');
+    access=recoveryAccess(service,c,control,revokeRead);
     await page.click(retry);
     await until(page,()=>reads.length>=4,'missing explicit recovery');
     await page.flush();
     assert.deepEqual(reads,[principal,c.capabilities,principal,c.capabilities]);
     verifyGateway(control.trace.slice(start));
     noWrites(control.trace.slice(start));
-    if (revokeRead) verifyDeniedPage(root,context.name,c.list);
+    const state=revokeRead?'no-read':'trimmed';
+    sameMenu(menus,state,revokeRead?verifyReadDenial(root,context,c):menuLinks(root));
     assert.ok(!root.textContent.includes(marker),'stale result after recovery');
     await page.navigate(revokeRead ? c.list : c.form);
     await page.flush();
-    verifyDeniedPage(root,context.name,c.list,revokeRead ? undefined : c.form);
+    sameMenu(menus,state,revokeRead?verifyReadDenial(root,context,c):checkDenied(root,context,c,c.list,c.form));
     assert.ok(!root.textContent.includes(marker),'cached row came back');
     assert.deepEqual(reads,[principal,c.capabilities,principal,c.capabilities]);
     assert.deepEqual(business,[c.query,c.query,...(queries===3 && !revokeRead ? [c.query] : [])],'unexpected protected retry');
   },()=>{
     if (++queries === 1) return host.rowPage(marker);
     if (queries===3 && !revokeRead && control.trace.slice(start).some(row=>row.path===schema)) return host.rowPage(randomUUID());
-    control.trim = !revokeRead;
     throw {status:403,payload:{code:'PERMISSION_DENIED'}};
   });
 }
 
-export async function runFixedServiceConformance(host,{sources,pages=sources,site,expression}) {
+export class RouteCoverageError extends Error {}
+
+export async function runFixedServiceConformance(host,{sources,pages=sources,pageFiles,site,expression}) {
   assert.ok(host.contract && host.openService && host.openUi && host.submit && host.rowPage,'missing fixed-service adapter bindings');
   assert.ok(site,'expected one unambiguous production create site');
   const c = host.contract;
   assert.ok(c.details.length && c.links.length && c.entity !== c.otherEntity);
   assert.ok([appKey(c),c.context.tenantId,c.context.userId,c.entity,c.otherEntity].every(v=>v && !/[/\s*]/u.test(v)));
   assert.ok(!site.property || site.property===c.property,'mismatched create payload binding');
-  const routes = ['/',c.list,c.other,c.form,...c.details];
+  assert.ok(c.recovery===undefined||['reload','refresh'].includes(c.recovery),'invalid recovery mode');
+  if (c.pageHandoff) {
+    assert.ok(c.recovery==='reload','handoff requires the reload contract');
+    assert.match(c.pageHandoff.header,/^X-[\w-]+-Access$/i,'invalid page access header');
+  }
+  assert.ok(!c.rowTable||c.recovery==='reload','table verification requires the reload contract');
+  for(const {entity} of c.resources??[]) assert.ok(entity&&!/[/\s*]/u.test(entity),'invalid navigation entity');
+  const routes = ['/',c.list,c.other,c.form,...c.details,...(c.resources??[]).map(r=>r.path),...(c.forms??[]),...workflowBindings(c).map(w=>w.path)];
   assert.ok(new Set(routes).size===routes.length && routes.every(p=>typeof p==='string' && /^\/[^:*]*$/.test(p)));
-  verifyRouteCoverage(pages,routes);
+  try { verifyRouteCoverage(pages,routes,pageFiles); }
+  catch (cause) { throw new RouteCoverageError('fixed route coverage unproven',{cause}); }
   const control = monitor(c,expression);
   const service = await host.openService(control.intercept);
+  let ui;
   try {
     const surface = fixedSurface(service.app,sources);
     assert.ok(surface.fixed,'unsupported dynamic route or incomplete route proof');
     verifyServiceRoutes(service.app,c);
-    const full = await readAccess(service,c,control,false);
-    const trimmed = await readAccess(service,c,control,true);
+    const context = {...c.context,name:randomUUID()};
+    const mount = pageMount(async (...args)=>{
+      ui ??= await host.openUi();
+      return ui.mount(...args);
+    },c,context);
+    const full = await readAccess(service,host,control,false,mount);
+    const trimmed = await readAccess(service,host,control,true,mount);
     assert.deepEqual(full.grant,trimmed.grant,'IAM must be held constant during field challenges');
     if (surface.noDelete) {
       const start = control.trace.length;
@@ -463,13 +800,15 @@ export async function runFixedServiceConformance(host,{sources,pages=sources,sit
       noWrites(control.trace.slice(start));
     }
     await checkWrites(host,service,control,site);
-    const restored = await readAccess(service,c,control,false);
+    const restored = await readAccess(service,host,control,false,mount);
     assert.deepEqual(restored,full,'access did not recover');
-    const ui = await host.openUi();
-    try { await checkPages(host,ui,service,control,full,trimmed); }
-    finally { await ui.close(); }
+    await checkPages(host,mount,context,service,control,full,trimmed);
     verifyGateway(control.trace);
     return {...surface, scope:appScope(c), gateway:true, createFields:true, createSite:site,
+      projectionObserved:control.projectionObserved===true,projectionKeys:control.projectionKeys,
       routes:true, navigation:true, revoke:true, schemaRefresh:true};
-  } finally { await service.close(); }
+  } finally {
+    try { await ui?.close(); }
+    finally { await service.close(); }
+  }
 }

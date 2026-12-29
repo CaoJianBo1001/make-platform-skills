@@ -2,7 +2,7 @@
 name: make-app-permission
 description: "Use when generating, refactoring, reviewing, or debugging Make App single-app permission enforcement: /principal/permission, App-scoped IAM matching, permission-aware Schema, entity/field/operation guards, or permission refresh. Triggered by 权限接口重复调用, 切菜单重查 Schema, 单应用权限, 权限范围, 字段可新建、可见、可编辑, creatable, createFields, data.record.*, fieldAccess, meta.entity.*, meta.field.*, route guards, or URL bypass. Use make-app-actions for selection and batch actions. Does not own platform-admin permissions, auth, generic Service APIs, UI layout, CanvasTable internals, DSL, deployment, or runtime packaging."
 metadata:
-  version: 0.4.18
+  version: 0.4.21
 ---
 
 # make-app-permission
@@ -65,7 +65,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 - Exclude ID and system audit fields from create capability. Keep existing audit-field edit capability when the field is visible, update-authorized, and supported by the host editor.
 - Keep create-only invisible fields available only in create mode. `creatable` alone does not grant read or edit; evaluate any coexisting members independently.
 - Add App/object/fixed-route guards; hiding menus or buttons is not authorization. Recheck handlers before reads and mutations.
-- 浏览器直接读取普通完整 Schema 时，每次通过认证进入 App（含重载）先取权限再取裁剪后的 Schema，各一次。固定页面通过独立能力接口初始化时按[固定页面验收](references/fixed-service-verification.md#验收顺序)计数。两种路径都按[请求次数验收](../make-app-service/references/request-reuse.md#验收矩阵)验证菜单往返和普通业务刷新复用访问结果。[显式恢复](references/ui-permission-runtime.md#refresh-generation)先停用旧授权、Schema、表单与记录请求，新权限和 Schema 同时生效后再按授权读取。记录拒读卸载被替换内容及子组件，保留独立创建资格。单次操作被拒保留已授权输入。
+- 浏览器直接读取普通完整 Schema 时，每次通过认证进入 App（含重载）先取权限再取裁剪后的 Schema，各一次。固定页面通过独立能力接口初始化时按[固定页面验收](references/fixed-service-verification.md#验收顺序)计数。菜单往返和普通刷新复用已覆盖的有效结果，业务需要未查范围时[按需补查](../make-app-service/references/request-reuse.md#按需补查)，分别[验收次数](../make-app-service/references/request-reuse.md#验收矩阵)。[显式恢复](references/ui-permission-runtime.md#refresh-generation)先停用旧授权、Schema、表单与记录请求，新权限和 Schema 同时生效后再按授权读取。记录拒读卸载被替换内容及子组件，保留独立创建资格。单次操作被拒保留已授权输入。
 - Fail closed on permission or Schema failure. Leave row-level `dataCondition` enforcement to backend APIs.
 - Permission and Schema request failures must retain the safe structured `kind/status/title/description/traceId` from the shared request adapter through Provider state to the error outlet. Use `make-app-observability` for request-error classification and card presentation; do not reduce these failures to a plain string or expose raw upstream errors. A denied permission result is still a forbidden state, not a fabricated request failure.
 - Add Service/schema, permission-model, route/page, payload, special-field, refresh, and negative audit tests.
@@ -79,7 +79,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 | Providers, helpers, routes, create/edit flow, payload, refresh, Lookup | `references/ui-permission-runtime.md` |
 | Exact ID/audit create exclusions and edit compatibility | `references/system-field-contract.md` |
 | Required tests, audit signals, completion blockers | `references/testing-and-audit.md` |
-| 固定业务路由、首存和访问恢复的行为验证 | [固定页面验收](references/fixed-service-verification.md) |
+| 固定业务路由、单对象及多对象首存、原页恢复和整页刷新的行为验证 | [固定页面验收](references/fixed-service-verification.md) |
 | Auth/session | Use `make-app-auth` |
 | Schema/API transport and cache | Use `make-app-service` |
 | Form/empty-state presentation | Use `makeui` |
@@ -97,7 +97,7 @@ Read [permission-boundaries.md](references/permission-boundaries.md#platform-aut
 node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>"
 ```
 
-When the App imports the packaged permission notice, run the same audit with a thin adapter to its real rendered feedback:
+When the App imports the packaged permission notice, run the same audit with a thin adapter to its real rendered feedback. After copying the complete tool directory as described in [Host gate integration](references/testing-and-audit.md#host-gate-integration), use this project-local command:
 
 ```bash
 node "<skill-dir>/scripts/audit-make-app-permission.mjs" "<project-root>" \
@@ -109,6 +109,7 @@ The command above is for local verification through the installed Skill. Check p
 按[平台审计回归](references/testing-and-audit.md#平台审计回归)逐表核实实际请求对象、最终行源、权限上下文和刷新来源。分别确认审批历史、导航目标和业务记录的授权依据，追到每个调用方并验证字段单独收窄。按[出站核验](references/principal-filter-verification.md#先核实出站请求)检查 IAM 最终报文，区分请求和响应处理。按[验收规则](references/testing-and-audit.md#completion-rule)分别记录原始审计、宿主行为和发布结果。项目补测不能覆盖审计失败。
 
 仅 `PASS`（0）通过。`FAIL`（1）和 `REVIEW_REQUIRED`（2）均阻断，参数错误（2）按诊断区分。逐项复核警告，保留运行时测试。
+For a strictly read-only Make App with zero business-record write surfaces in both UI and Service, do not add fake create/edit/delete paths or skip the audit; instead declare `"recordWriteMode": "read-only"` in a shared `--config <json-file>`. The audit performs a three-state static write-surface scan over raw UI and Service runtime sources (`WRITE_FOUND` fails closed with `read_only_host_has_write_surface` and retains full CRUD checks; `UNPROVEN` unresolved write candidates return `REVIEW_REQUIRED` exit 2 and never auto-pass; only `VERIFIED_READ_ONLY` permits read-only mode) while keeping all IAM, `meta.entity.read`, `meta.field.read`, `data.record.read`, refresh, and feedback checks mandatory. Verified strict read-only hosts pass the same `--config <json-file>` (or standalone `--read-only`) to `permission-conformance-suite.mjs` when omitting write helpers, keep `principal-response-conformance-suite.mjs`, and verify omitted/rejected write routes with zero upstream writes in Service tests instead of `write-permission-conformance-suite.mjs`; see `references/testing-and-audit.md`.
 It rejects obvious `fieldAccess` state-array coercion through `String(...)`, text helpers, template interpolation, `.toString()`, or `.join()` when the coerced value affects normalization output or permission evaluation, including direct control-flow conditions. Diagnostic-only logging, comments, and string literals inside a named normalization helper must not fail the audit, regardless of whether the parameter uses a generic or `fieldAccess`-specific name. The executable behavior contract remains authoritative.
 
 Also expose a thin host adapter and run the executable behavior contract:

@@ -2,30 +2,44 @@
 // engine or network client. Host code supplies current, trusted paired captures.
 import assert from 'node:assert/strict';
 import { isRegisteredPermission, matchesRegisteredPermission } from './permission-registry.mjs';
+import { projectionExpression } from './principal-projection.mjs';
 
 const standard = ['meta.entity.read', 'meta.field.read', 'data.record.read', 'data.record.create',
   'data.record.update', 'data.record.delete', 'data.record.bulkUpdate'];
 const members = new Set(['*', 'creatable', 'editable', 'readonly', 'partialMask', 'fullMask', 'hidden']);
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const literalExpression = keys => "permissionKey in ['" + keys.join("', '") + "']";
 
-function checkTarget({scope, appOrigin, gatewayOrigin, iamRevision, policyRevision, permissionKeys: keys}, expression) {
+function checkOrigins({scope, appOrigin, gatewayOrigin}) {
   assert.match(scope, /^make:\/\/[^/*\s]+\/meta\/app\/[^/*\s]+$/);
   for (const origin of [appOrigin, gatewayOrigin]) {
     const url = new URL(origin);
     assert.ok(['http:', 'https:'].includes(url.protocol));
     assert.equal(url.origin, origin);
   }
+}
+
+function checkTarget(target, expression, projectionKeys) {
+  checkOrigins(target);
+  const {iamRevision, policyRevision, permissionKeys:keys} = target;
   assert.ok(nonempty(iamRevision) && nonempty(policyRevision));
   assert.ok(Array.isArray(keys) && keys.every(isRegisteredPermission));
   assert.equal(new Set(keys).size, keys.length);
+  if (projectionKeys !== undefined) {
+    assert.deepEqual(keys, projectionKeys, 'independent consumer inventory differs from the bound projection');
+    assert.equal(expression, projectionExpression(keys));
+    return;
+  }
   assert.ok(standard.every(key => keys.includes(key)));
-  assert.equal(expression, "permissionKey in ['" + keys.join("', '") + "']");
+  assert.equal(expression, literalExpression(keys));
 }
 
 // A malformed row cannot disappear behind a narrower query. This test takes
 // only canonical captures; legacy shapes remain on the normal scope-only path.
-function checkRow(row, scope) {
+const concrete = value => nonempty(value) && !/[\s/*]/.test(value);
+
+function checkRow(row, scope, projected) {
   assert.ok(object(row));
   const { permissionKey, resource, effect, fieldAccess } = row;
   assert.match(permissionKey, /^(?:[A-Za-z][\w-]*|\*)(?:\.(?:[A-Za-z][\w-]*|\*)){2}$/);
@@ -34,16 +48,53 @@ function checkRow(row, scope) {
   assert.ok(effect === 'allow' || effect === 'deny');
   assert.ok(object(fieldAccess));
   for (const [key, values] of Object.entries(fieldAccess)) {
+    if (projected) assert.ok(key === '*' || concrete(key));
     assert.ok(nonempty(key) && Array.isArray(values) && values.length && values.every(state => members.has(state)));
   }
 }
 
-async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions) {
+// These are necessary conditions for an observed allow, never a replacement
+// for the host's field, resource or operation decision. An unrelated object's
+// denial cannot demonstrate that the projected keys preserved a real conflict.
+function checkObservation(rows, key, observation, coverage, covered) {
+  const {entity, field, allowed} = observation;
+  if (entity !== undefined) assert.ok(concrete(entity));
+  if (field !== undefined) assert.ok(concrete(field));
+  const applicable = rows.filter(row => {
+    if (!matchesRegisteredPermission(row.permissionKey,key)) return false;
+    const resourceEntity = /\/entity\/([^/]+)$/.exec(row.resource)?.[1];
+    if (!resourceEntity || resourceEntity === '*') return true;
+    assert.ok(entity, 'entity-specific evidence requires an observed entity');
+    return resourceEntity === entity;
+  });
+  const allow = applicable.some(row => row.effect === 'allow');
+  const denials = applicable.filter(row => row.effect === 'deny');
+  // Only a real field consumer can witness the independent field states.
+  // A named field shadows the default, even when the latter has more states.
+  if (entity && field && allow && !denials.length) {
+    const name = applicable.some(row => Object.hasOwn(row.fieldAccess,field)) ? field : '*';
+    const states = applicable.flatMap(({fieldAccess}) => Object.hasOwn(fieldAccess,name) ? fieldAccess[name] : []);
+    if (new Set(states).size > 1) covered.add('multi');
+  }
+  const site = JSON.stringify([key, observation.consumer, entity, field]);
+  if (allowed) {
+    assert.ok(allow && !denials.length, 'observed permission has no matching grant or is denied');
+    coverage.keys.add(key);
+    coverage.allowed.add(site);
+  } else if (field === undefined && allow && denials.length && denials.every(row => row.permissionKey.includes('*'))) {
+    coverage.denied.add(site);
+  }
+}
+
+async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions, projected) {
   assert.ok(Array.isArray(pairs));
   const covered = new Set();
   const observed = new Set();
+  const projectionCoverage = {keys:new Set(), allowed:new Set(), denied:new Set()};
+  const consumers = new Map();
+  const grantsByActor = new Map();
   let observedPermission = false;
-  for (const {full, filtered} of pairs) {
+  for (const {actorId, full, filtered} of pairs) {
     assert.deepEqual(full.body, {scope});
     assert.deepEqual(filtered.body, {scope, filter:{expression}});
     const {code, data} = full.response;
@@ -51,21 +102,31 @@ async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions)
     assert.ok(nonempty(data.principal));
     assert.equal(data.scope, scope);
     assert.ok(Array.isArray(data.permissions));
+    if (projected) {
+      if (Object.hasOwn(data,'appResource')) assert.equal(data.appResource,scope);
+      assert.ok(concrete(actorId) && !actorId.includes(':') && data.principal === 'user:'+actorId,
+        'capture actor must match the independent identity');
+      if (grantsByActor.has(actorId)) assert.deepEqual(data.permissions,grantsByActor.get(actorId),
+        'contradictory grants for the same actor and policy');
+      else grantsByActor.set(actorId,data.permissions);
+    }
     if (!data.permissions.length) covered.add('empty');
     const retained = data.permissions.filter(row => {
-      checkRow(row, scope);
+      checkRow(row, scope, projected);
       const key = row.permissionKey;
       const exact = permissionKeys.includes(key);
-      // The target's exact "in" operator would drop a matching wildcard.
-      if (!exact) {
-        assert.ok(!permissionKeys.some(used => matchesRegisteredPermission(key, used)));
+      // Exact filters cannot certify an omitted matching wildcard. An
+      // independently verified expanded expression must retain it verbatim.
+      const matches = permissionKeys.some(used => matchesRegisteredPermission(key, used));
+      if (!exact && !(projected && matches)) {
+        assert.ok(!matches);
         covered.add('reduction');
         return false;
       }
       observed.add(key);
       if (row.effect === 'deny') covered.add('deny');
       if (row.effect === 'allow') covered.add('allow');
-      if (Object.values(row.fieldAccess).some(values => values.length > 1)) covered.add('multi');
+      if (!projected && Object.values(row.fieldAccess).some(values => values.length > 1)) covered.add('multi');
       return true;
     });
     // Compare the entire envelope, including duplicate rows and every field
@@ -78,13 +139,19 @@ async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions)
     assert.deepEqual(Object.keys(original).sort(), [...permissionKeys].sort());
     for (const [key, observations] of Object.entries(original)) {
       assert.ok(Array.isArray(observations) && observations.length > 0);
+      if (projected) {
+        const ids = observations.map(({consumer,entity,field}) => [consumer,entity,field]);
+        if (!consumers.has(key)) consumers.set(key,ids);
+        else assert.deepEqual(ids,consumers.get(key),'missing or inconsistent decision observations');
+      }
       const hasAllow = retained.some(row => row.permissionKey === key && row.effect === 'allow');
       for (const observation of observations) {
         assert.ok(object(observation) && nonempty(observation.consumer));
         assert.equal(typeof observation.allowed, 'boolean');
         // An allow row is necessary, never sufficient. Only the production
         // consumer accounts for resource matching, denials and field states.
-        if (observation.allowed) {
+        if (projected) checkObservation(retained,key,observation,projectionCoverage,covered);
+        else if (observation.allowed) {
           assert.ok(hasAllow);
           observedPermission = true;
         }
@@ -92,11 +159,16 @@ async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions)
     }
     assert.deepEqual(await decisions(structuredClone(filtered.response)), original);
   }
-  assert.ok(observedPermission && permissionKeys.every(key => observed.has(key)));
+  if (projected) {
+    assert.deepEqual(projectionCoverage.keys, new Set(permissionKeys));
+    assert.ok([...projectionCoverage.denied].some(site => projectionCoverage.allowed.has(site)),
+      'a consumer must demonstrate both an observed allow and a competing wildcard denial');
+  } else assert.ok(observedPermission);
+  assert.ok(permissionKeys.every(key => observed.has(key)));
   assert.deepEqual(covered, new Set(['empty', 'allow', 'deny', 'multi', 'reduction']));
 }
 
-async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, status, payload, tamper) {
+async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, status, payload, tamper, actorId) {
   const input = tamper ? {scope:'make://other/meta/app/Other', permissionKeys:['data.record.delete'],
     expression:'invalid', filter:{expression:'invalid'}} : {};
   const cookie = 'session=audit-test-only';
@@ -108,13 +180,18 @@ async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, s
   const outgoing = JSON.stringify(payload, null, 2) + '\n';
   const contentType = tamper ? 'application/json; charset=utf-8' : 'application/json';
   const requestInput = {query: {...input}, params: {...input}, body: {...input}, headers, protocol};
+  if (actorId !== undefined) requestInput.actorId = actorId;
   const response = await exerciseRoute(requestInput, async (url, init) => {
     observed.push({url: String(url), method:init.method, headers:new Headers(init.headers), body:init.body});
     return new Response(outgoing, {status, headers:{'content-type':contentType}});
   });
   assert.equal(observed.length, 1);
   const request = observed[0];
-  assert.equal(request.url, gatewayOrigin + '/api/make/iam/v1/principal/permission');
+  const endpoint = gatewayOrigin + '/api/make/iam/v1/principal/permission';
+  const appKey = expected.scope.split('/').at(-1);
+  const query = new URLSearchParams({appKey}).toString();
+  assert.ok(request.url === endpoint || request.url === endpoint+'?'+query, 'incorrect IAM endpoint or App');
+  if (request.headers.has('X-Make-App-Key')) assert.equal(request.headers.get('X-Make-App-Key'), appKey);
   assert.equal(request.method, 'POST');
   assert.equal(request.headers.get('Cookie'), cookie);
   assert.equal(request.headers.get('X-Forwarded-Host'), app.host);
@@ -126,22 +203,56 @@ async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, s
   assert.deepEqual(new Uint8Array(await response.arrayBuffer()), new TextEncoder().encode(outgoing));
 }
 
-export async function verifyFilterEvidence(adapter, expression, fixedScope) {
-  const target = structuredClone(await adapter.currentTarget());
-  checkTarget(target, expression);
-  if (fixedScope !== undefined) assert.equal(target.scope,fixedScope,'projection and fixed pages must target the same App');
-  const captures = structuredClone(await adapter.comparisons());
-  assert.deepEqual(captures.target, target);
-  await checkPairs(captures.pairs, target, expression, adapter.decisions);
+async function exerciseRoutes(exerciseRoute, target, expression, success, actorId) {
   const body = {scope:target.scope, filter:{expression}};
-  const success = captures.pairs.find(pair => pair.filtered.response.data.permissions.length).filtered.response;
-  await checkRoute(adapter.exerciseRoute, target, body, 200, success, false);
+  await checkRoute(exerciseRoute, target, body, 200, success, false, actorId);
   for (const [status, payload] of [
     [200, success],
     [200, {code:403, data:null}],
     [401, {code:401, msg:'expired'}],
     [403, {code:403, msg:'denied'}],
     [503, {code:503, msg:'unavailable'}],
-  ]) await checkRoute(adapter.exerciseRoute, target, body, status, payload, true);
+  ]) await checkRoute(exerciseRoute, target, body, status, payload, true, actorId);
+}
+
+// Route observation is independent of paired decision evidence. A successful
+// probe must not be promoted to a filter-equivalence result.
+export async function verifyProjectionRoute(exerciseRoute, target, expression, success) {
+  checkOrigins(target);
+  assert.ok(nonempty(expression) && success.code === 200 && success.data?.scope === target.scope);
+  assert.ok(success.data.principal === 'user:fixture' && Array.isArray(success.data.permissions));
+  await exerciseRoutes(exerciseRoute, target, expression, success, 'fixture');
+}
+
+export async function verifyFilterEvidence(adapter, expression, fixedScope, projectionKeys, expectedTarget) {
+  const target = structuredClone(await adapter.currentTarget());
+  checkTarget(target, expression, projectionKeys);
+  if (expectedTarget !== undefined) assert.deepEqual(target, expectedTarget, 'target changed after route binding');
+  if (fixedScope !== undefined) assert.equal(target.scope,fixedScope,'projection and fixed pages must target the same App');
+  const captures = structuredClone(await adapter.comparisons());
+  assert.deepEqual(captures.target, target);
+  const projected = projectionKeys !== undefined;
+  await checkPairs(captures.pairs, target, expression, adapter.decisions, projected);
+  const success = captures.pairs.find(pair => pair.filtered.response.data.permissions.length);
+  await exerciseRoutes(adapter.exerciseRoute, target, expression, success.filtered.response,
+    projected ? success.actorId : undefined);
   assert.deepEqual(await adapter.currentTarget(), target);
+}
+
+// The auth runner pins its target independently of the handler under test.
+// This checks the wire contract only after the same paired evidence passes.
+export async function verifiedIamRequest({target, adapter, mode = 'literal'}) {
+  const pinned = structuredClone(target);
+  const {scope, appOrigin, gatewayOrigin, permissionKeys} = pinned;
+  const projected = mode === 'expanded';
+  assert.ok(projected || mode === 'literal');
+  if (projected || adapter.routeTarget !== undefined) {
+    assert.deepEqual(adapter.routeTarget, {scope, appOrigin, gatewayOrigin});
+  }
+  if (projected || adapter.permissionKeys !== undefined) {
+    assert.deepEqual(adapter.permissionKeys, permissionKeys);
+  }
+  const expression = projected ? projectionExpression(permissionKeys) : literalExpression(permissionKeys);
+  await verifyFilterEvidence(adapter, expression, scope, projected ? permissionKeys : undefined, pinned);
+  return {scope, filter:{expression}};
 }

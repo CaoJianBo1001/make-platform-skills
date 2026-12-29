@@ -482,7 +482,7 @@ npx skills update make-app-permission
 - 删除、批量、审批发起及任务操作遵循各自的[权限边界](skills/make-app-permission/references/permission-boundaries.md)
 - 防止通过手动修改 URL 进入未授权 App、对象页或固定业务页面
 - 首次进入、浏览器重载、身份或应用范围切换、拒绝后显式恢复按当前身份重新校验权限。按[浏览器实际请求](skills/make-app-service/references/request-reuse.md#验收矩阵)区分直接读取普通 Schema 和固定页面调用独立能力接口的计数。停用旧授权后拒绝迟到结果，新快照可用且仍获授权才读取业务数据
-- 同一有效访问内，菜单往返和普通业务刷新时浏览器 App 权限和普通 Schema 各新增 0 次请求。业务刷新按当前条件重读，Service 保留必要复核
+- 有效结果已覆盖业务需求时，菜单往返和普通业务刷新新增浏览器 App 权限和普通 Schema 请求各 0 次。未查范围按[业务需要补查](skills/make-app-service/references/request-reuse.md#按需补查)。业务刷新按当前条件重读，Service 保留必要复核
 - 使用 [权限审计](skills/make-app-permission/references/testing-and-audit.md#audit) 核对权限合同。`0.4.14` 兼容固定业务页面行为验证、严格警告和 IAM 过滤对照。固定页面、动态对象和混合应用分别按[适用范围](skills/make-app-permission/references/fixed-service-verification.md)验收
 - 不负责后台权限策略配置、认证机制、通用 Service API、UI 布局、CanvasTable 内部、DSL 建模或部署
 
