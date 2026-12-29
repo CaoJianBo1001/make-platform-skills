@@ -185,7 +185,9 @@ MAKE_ANALYTICS_PACKAGE_ROOT="<正式npm包安装目录>" \
 
 需要额外验证DateTime候选时，可在同一命令中另设`MAKE_ANALYTICS_DATETIME_PACKAGE_ROOT`为候选目录；该检查不替代正式制品验收。以上脚本及环境变量仅用于仓库维护，不属于分发Skill或其他App的接入依赖，不复制到宿主。
 
-周显示候选使用`MAKE_ANALYTICS_WEEK_PACKAGE_ROOT="<候选包目录>" node scripts/test-analytics-week-example.mjs`执行文档原配置，核对公开轴、半周提示与同份明细；使用正式0.1.9目录并加`--expect-unsupported`，验证分桶支持与候选显示参数的边界。未提供目录时仅执行配置模块，明确跳过运行时验收；该维护检查不替代宿主或浏览器验收。
+CI 分别运行正式基线 `0.1.10` 和旧版 `0.1.9`（以上命令追加 `--legacy-019` 并指定对应包目录）。两版均核对聚合结果、请求次序、撤权和 DateTime 分桶。新版额外验证最终复核拒绝非布尔值、计数分布、轴标签及周区间提示与明细，旧版验证新接口不可用。CI 的 `--installed` 模式使用同次安装的 TypeScript 5.9.3 与 0.1.10 公开类型，按严格 Bundler 模式编译文档中的展示配置。指定包目录只验证运行时，不能替代类型检查。
+
+独立周展示验收使用 `MAKE_ANALYTICS_WEEK_PACKAGE_ROOT="<包目录>" node scripts/test-analytics-week-example.mjs`，检查 0.1.9 时追加 `--expect-unsupported`。给错版本预期或无效路径必须非零退出，未指定目录时须明确提示跳过。Node 22.13.0 用于复现独立入口兼容问题，正式包仍遵循其 Node 版本要求。合成数据不替代宿主或浏览器验收。
 
 Skill源规范、通道分发、安装文件和宿主验收分别记录；维护验证通过不代表已发布、已覆盖全局安装或已完成浏览器验收。
 

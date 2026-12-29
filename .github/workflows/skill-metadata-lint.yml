@@ -15,6 +15,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Set up Node.js for the standalone analytics check
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22.13.0'
+          package-manager-cache: false
+
+      - name: Check analytics CLI compatibility
+        run: node scripts/test-analytics-maintenance-contract.mjs
+
       - name: Set up Node.js
         uses: actions/setup-node@v6
         with:
@@ -46,11 +55,17 @@ jobs:
           node --test skills/make-app-permission/scripts/test-administrator-feedback-audit.mjs
           node --test skills/make-app-permission/scripts/test-administrator-feedback-conformance-suite.mjs
 
-      - name: Execute analytics Skill examples against released 0.1.9
+      - name: Execute analytics Skill examples against released 0.1.10
         run: |
-          npm exec --yes --ignore-scripts \
-            --package=@qfei-design/make-app-analytics@0.1.9 --package=react@19.2.9 --package=react-dom@19.2.9 \
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+            --package=@qfei-design/make-app-analytics@0.1.10 --package=typescript@5.9.3 --package=react@19.2.9 --package=react-dom@19.2.9 \
             -- node scripts/test-analytics-release-examples.mjs --installed
+
+      - name: Check analytics compatibility with 0.1.9
+        run: |
+          npm exec --yes --ignore-scripts --registry=https://registry.npmjs.org/ \
+            --package=@qfei-design/make-app-analytics@0.1.9 --package=react@19.2.9 --package=react-dom@19.2.9 \
+            -- node scripts/test-analytics-release-examples.mjs --installed --legacy-019
 
       - name: Compile and render the distributed Ant Design foundation
         run: |

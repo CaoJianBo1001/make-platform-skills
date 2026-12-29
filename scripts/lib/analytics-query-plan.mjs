@@ -12,7 +12,7 @@ const expectedRequest = field => ({
 });
 
 // Exercise the distributed registration with the published server, not a copy of its planner.
-export async function verifyAggregatePlan({ createDashboardService, createAnalysisService }) {
+export async function verifyAggregatePlan({ createDashboardService, createAnalysisService }, adaptDecision = value => value) {
   const file = new URL('../../skills/make-app-service/references/aggregate-query-planning.md', import.meta.url);
   const code = (await readFile(file, 'utf8')).match(/<!-- aggregate-query-plan -->\s*```js\n([\s\S]*?)```/)?.[1];
   assert.ok(code);
@@ -26,15 +26,15 @@ export async function verifyAggregatePlan({ createDashboardService, createAnalys
   let entityReads = 0;
   const queries = [];
   const events = [];
-  let denyDelivery = false;
+  let deliveryAnswer = true;
   // Count at the simulated IAM port, separately from the server's guard callbacks.
   const readAccess = (stage, signal) => {
     events.push({ stage, signal });
-    return allowed && !(revokeDuringQuery && queries.length > 0)
-      && !(denyDelivery && stage === 'delivery');
+    if (!allowed || (revokeDuringQuery && queries.length > 0)) return false;
+    return stage === 'delivery' ? deliveryAnswer : true;
   };
   let samples, workbench;
-  // 0.1.9 uses one signal per source, plus the workbench signal for final delivery.
+  // Each version uses one signal per source, plus the workbench signal for final delivery.
   // Compare each source independently so concurrent sources may interleave.
   const checkExecution = fields => {
     assert.deepEqual([sessions, entityReads, queries.length], [1, 1, fields.length],
@@ -62,7 +62,7 @@ export async function verifyAggregatePlan({ createDashboardService, createAnalys
         timeZone: scope.timeZone,
         async assertActive(signal) {
           const stage = workbench && signal === dashboardSignal ? 'delivery' : 'check';
-          return initial && !signal.aborted && readAccess(stage, signal);
+          return initial && !signal.aborted && adaptDecision(readAccess(stage, signal));
         },
         async getEntity() {
           entityReads++;
@@ -151,8 +151,8 @@ export async function verifyAggregatePlan({ createDashboardService, createAnalys
   await assert.rejects(execute(), { code: 'CONTEXT_CHANGED' });
   assert.ok(queries.length > 0, 'the guard must also discard results after work has started');
   revokeDuringQuery = false;
-  denyDelivery = true;
-  await assert.rejects(execute(), { code: 'CONTEXT_CHANGED' });
-  assert.equal(queries.length, 3);
-  assert.equal(events.at(-1).stage, 'delivery');
+  for (deliveryAnswer of [false, 'false', 'true', 1, {}, null, undefined]) {
+    await assert.rejects(execute(), { code: 'CONTEXT_CHANGED' });
+    checkExecution([null, 'metric_a', 'metric_b']);
+  }
 }

@@ -10,7 +10,7 @@ DateTime 显式分桶及完整自然日范围自正式0.1.9提供，0.1.8及旧�
 
 - dimensions 中字段保留 Make.Field.DateTime，granularity 必填；Date 原有能力规则保持不变，普通字段不因存在粒度而获得权限。
 - dateRange 参数仍为两个有效日期的 `[start,end]`，结束日不包含。包按字段类型为 DateTime 生成 `YYYY-MM-DD 00:00:00` 的 gte／lt 边界，Date 仍传日期。不改成结束日 23:59:59，不使用本机时区或 toISOString 偏移业务日期。
-- 使用宿主已确认的业务时区；字段值遵守后端业务 DateTime 格式，不将带 Z／offset 的时刻直接截成日期。0.1.9 只承接完整自然日；日内时分秒范围不能套入日级共同范围，须另行定义合同。显式共同 baseFilter 仅支持同字段 gte／lt 的自然日零点边界；不能将 DateTime 等值瞬间解释为一整天。
+- 使用宿主已确认的业务时区；字段值遵守后端业务 DateTime 格式，不将带 Z／offset 的时刻直接截成日期。当前合同只承接完整自然日；日内时分秒范围不能套入日级共同范围，须另行定义合同。显式共同 baseFilter 仅支持同字段 gte／lt 的自然日零点边界；不能将 DateTime 等值瞬间解释为一整天。
 - 来源实际过滤、共同范围解释和分组字段必须一致。NULL、缺月、未来与未完整周期继续保留原语义，窗口／同比／排名沿用现有资格，不因新增字段类型放松。
 - 图表消费后端规范桶 value，复用现有 AnalysisView／AnalysisSeriesView、Help、明细、主题与分页；不新增原始记录查询、引擎配置或每桶请求。身份、权限及 Schema 继续复用宿主的受控快照。
 
@@ -23,17 +23,17 @@ DateTime 显式分桶及完整自然日范围自正式0.1.9提供，0.1.8及旧�
 - 悬浮提示、手机点击提示和汇总明细展示完整自然周区间，例如`2026-10-05 至 2026-10-11`。筛选仅覆盖半周时，同时标明查询实际纳入的日期范围：例如共同范围为`[2026-10-07,2026-10-10)`，该周仅纳入`2026-10-07 至 2026-10-09`，结束日不计入。范围取自已验证的实际过滤与该周的交集，不由第一条／最后一条有数据的日期推测，也不把整周标签解释为整周均已统计；业务时区沿用已确认合同。
 - 若类别轴跳过无数据的周，注明“仅展示有数据的周”，并说明等间距分类不代表连续的时间距离。缺周、真实零、NULL及部分结果沿用既有语义；不能仅为使图形连续而自动补零，返回不完整也不能用该说明冒充完整时间覆盖。
 
-这些是展示与验收要求，不是正式0.1.9已具备全部显示能力的声明。该制品支持周分桶，但尚未提供上述周区间轴、提示与明细的统一展示能力；通用格式化应收敛到公共包，宿主提供真实粒度、业务时区和可验证的筛选范围。接入前核对实际公开合同；缺少公开能力时记录包侧缺口，不修改后端桶value、不在宿主重写图形或补一套私有formatter。日期区间解释与响应式标签本身不需要新增后端聚合请求。
+### 周展示接入
 
-### 周展示候选的接入
-
-公共包本轮源码候选已增加上述展示及`AnalysisTimeContext`，尚未发布，正式0.1.9不能使用新增props。先按[制品门槛](integration-contract.md#先核对可用制品)核对目标制品的公开类型及实际行为；`validateDefinition`接受`week`、能画日期或已有同名组件，都不能证明它支持周区间和范围说明。用户授权的候选联调仍使用隔离副本，不修改正式宿主依赖或已安装Skill。
+0.1.10 正式提供周区间轴、提示、明细及 `AnalysisTimeContext`。0.1.9 支持周分桶，不能传入新版展示属性。按[制品门槛](integration-contract.md#先核对可用制品)验证实际导出和展示行为，不能仅凭 `validateDefinition` 接受 `week` 判定。保留后端桶值，不在宿主重写格式化或另发聚合请求。
 
 基础`AnalysisView`、`AnalysisPanel`与`AnalysisMultiMetricView`使用可选`timeContext: { fieldKey, timeRange }`；类型`AnalysisTimeContext`从包根入口或`/react`导入，timeRange复用既有`BusinessTimeRange`。字段必须绑定实际周维度，时区与已声明业务口径一致，范围取自当前结果已执行查询的服务端上下文或已确认请求快照，不能取未查询的筛选草稿。结束日仍不含；不新增请求，也不把这些展示参数写入`AnalysisDefinition`或查询DSL。
 
 <!-- analytics-week-example -->
-```js
-export const weekPresentationProps = {
+```ts
+import type { AnalysisTimeContext } from '@qfei-design/make-app-analytics';
+
+export const weekPresentationProps: { timeContext: AnalysisTimeContext } = {
   timeContext: {
     fieldKey: 'eventAt',
     timeRange: {
@@ -46,7 +46,7 @@ export const weekPresentationProps = {
 
 这是合成的半周接入示例，字段和范围须映射真实业务。基础图传上述props；独立使用`AnalysisDetails`或`AnalysisResultTable`时，另外传与结果匹配的`definition`，并复用同一timeContext，避免图表与明细口径不一致。只有result时其列不携带粒度，明细维持原始标签；未提供范围时只能解释完整自然周，不能声称已核对实际半周。
 
-低层映射使用`buildChartModel(definition, result, kind, { timeContext })`或`buildMultiMetricChartModel(definition, result, spec, { timeContext })`后接既有ECharts映射器，不直接拼option。分组序列及其明细自动复用`GroupedSeriesResult`的各来源／点范围，不需要额外props；多个来源期间不一致时分别说明，不伪造共同范围。候选目前覆盖基础柱／折线、同结果多指标柱线组合及分组序列，不据此宣称散点／热力等其他模板已有相同展示。
+低层映射使用`buildChartModel(definition, result, kind, { timeContext })`或`buildMultiMetricChartModel(definition, result, spec, { timeContext })`后接既有ECharts映射器，不直接拼option。分组序列及其明细自动复用`GroupedSeriesResult`的各来源／点范围，不需要额外props；多个来源期间不一致时分别说明，不伪造共同范围。0.1.10 覆盖基础柱／折线、同结果多指标柱线组合及分组序列，不据此宣称散点／热力等其他模板已有相同展示。
 
 ## 可执行正式配置
 
@@ -89,4 +89,4 @@ export const dateTimeRequest = {
 
 周粒度另覆盖完整周、起止边界落在周中、结束日恰为下周一、跨月／跨年及多年份同月同日、缺周、真实零与NULL。使用已知周一桶及分界日样本，核对记录只进入正确周、结束日排除、周区间与实际纳入范围一致；例如`2026-12-28`桶展示至`2027-01-03`，不能按年份拆开。桌面宽容器、窄容器与手机分别核对轴标签、轴标题、提示及明细；缩放和打开说明不得额外聚合，展示前后桶身份、数值、顺序和覆盖状态保持一致。正式制品尚缺上述显示能力时记录未完成，不将规则或分桶测试通过记为页面已修复。
 
-候选接入还须验证错误字段、错误时区、非法范围及返回周与范围不相交时明确失败；查询结果未更新时不能套用新筛选范围。图表、回退表及独立汇总明细使用同一结果与范围；`[2026-10-07,2026-10-10)`的实际纳入结束日期应为10月9日。缺周说明分别覆盖分类柱图省略首尾／中间周、折线NULL缺口，以及部分结果／Top N不冒充完整有数据周。
+使用周展示时还须验证错误字段、错误时区、非法范围及返回周与范围不相交时明确失败；查询结果未更新时不能套用新筛选范围。图表、回退表及独立汇总明细使用同一结果与范围；`[2026-10-07,2026-10-10)`的实际纳入结束日期应为10月9日。缺周说明分别覆盖分类柱图省略首尾／中间周、折线NULL缺口，以及部分结果／Top N不冒充完整有数据周。

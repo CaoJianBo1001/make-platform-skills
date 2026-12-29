@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir, access } from 'node:fs/promises';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const root = new URL('../', import.meta.url);
 const skillRoot = new URL('skills/make-app-analytics/', root);
@@ -21,7 +23,27 @@ test('分发的分析指南只引用随 Skill 可取得的脚本', async () => {
 test('仓库 CI 的实际制品与分析接入基线同版', async () => {
   const contract = await readFile(new URL('references/integration-contract.md', skillRoot), 'utf8');
   const baseline = contract.match(/@qfei-design\/make-app-analytics@(\d+\.\d+\.\d+)/)?.[1];
-  assert.ok(baseline, '接入合同须声明已验证的制品基线');
+  assert.equal(baseline, '0.1.10');
   const workflow = await readFile(new URL('.github/workflows/skill-metadata-lint.yml', root), 'utf8');
-  assert.equal(workflow.match(/--package=@qfei-design\/make-app-analytics@(\d+\.\d+\.\d+)/)?.[1], baseline);
+  const checks = [...workflow.matchAll(
+    /--package=@qfei-design\/make-app-analytics@(\S+).*\n\s*-- node scripts\/test-analytics-release-examples\.mjs (.*)/g,
+  )];
+  assert.deepEqual(checks.map(([, version, args]) => [version, args]), [
+    [baseline, '--installed'],
+    ['0.1.9', '--installed --legacy-019'],
+  ]);
+});
+
+test('周展示独立命令须执行验收，缺少制品时明确跳过，错误路径不能返回成功', () => {
+  const command = fileURLToPath(new URL('scripts/test-analytics-week-example.mjs', root));
+  const run = directory => spawnSync(process.execPath, [command], {
+    encoding: 'utf8',
+    env: { ...process.env, MAKE_ANALYTICS_WEEK_PACKAGE_ROOT: directory },
+  });
+  const skipped = run('');
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.match(skipped.stdout, /跳过周展示运行时验收/);
+  const missing = run(command + '.missing');
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /ENOENT/);
 });
