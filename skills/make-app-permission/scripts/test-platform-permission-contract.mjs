@@ -4,15 +4,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {correctAdapterSource} from './fixtures/correct-permission-adapter.mjs';
+import {correctAdapterSource, bulkCreateAdapterSource} from './fixtures/correct-permission-adapter.mjs';
 
 // Expected outcomes follow the bundled Make App permission and Schema contract,
 // not from the candidate fixture's list of supported permissions.
 const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'make-platform-permission-'));
 try {
-  const file = path.join(temp, 'model.mjs');
-  fs.writeFileSync(file, correctAdapterSource);
-  const model = await import(pathToFileURL(file).href);
+  const load = (name, source) => {
+    const file = path.join(temp, name);
+    fs.writeFileSync(file, source);
+    return import(pathToFileURL(file).href);
+  };
+  const model = await load('model.mjs', correctAdapterSource);
   const scope = 'make://tenant-1/meta/app/TestApp';
   const row = (permissionKey, fieldAccess = {}, extra = {}) => ({permissionKey, fieldAccess, effect: 'allow', resource: scope + '/entity/order', ...extra});
   const access = (...permissions) => model.normalizeAccess({scope, permissions});
@@ -31,6 +34,26 @@ try {
   assert.equal(model.canUpdateEntityField(bulk, 'order', 'title', 'data.record.bulkUpdate'), true, 'bulk must use its own operation');
   assert.equal(model.canUpdateEntityField(bulk, 'order', 'title'), false, 'bulk must not imply single update');
   assert.equal(model.canUpdateEntityField(update, 'order', 'title', 'data.record.bulkUpdate'), false, 'single update must not imply bulk');
+  const batch = 'data.record.bulkCreate';
+  for (const key of ['data.record.*', '*.*.*', batch]) {
+    assert.equal(model.canUseEntityOperation(access(row(key)), 'order', batch), false, 'disabled bulk create cannot be granted by ' + key);
+  }
+  const enabled = await load('bulk-create.mjs', bulkCreateAdapterSource);
+  const canBatch = (...permissions) => enabled.canUseEntityOperation(enabled.normalizeAccess({scope, permissions}), 'order', batch);
+  assert.equal(canBatch(row(batch)), true);
+  assert.equal(canBatch(row('data.record.create'), row('data.record.bulkUpdate')), false);
+  for (const [allow, deny] of [['data.record.*', batch], ['*.*.*', '*.record.bulkCreate']]) {
+    const grant = row(allow);
+    const refusal = row(deny, {}, {effect: 'deny'});
+    assert.equal(model.canUseEntityOperation(access(grant, refusal), 'order', batch), false);
+    assert.equal(canBatch(grant), true);
+    assert.equal(canBatch(grant, refusal), false);
+    assert.equal(canBatch(refusal, grant), false);
+    assert.equal(canBatch(grant, {...refusal, resource: scope + '/entity/other'}), true);
+    const malformed = {...refusal, fieldAccess: null};
+    assert.equal(model.canUseEntityOperation(access(grant, malformed), 'order', 'data.record.read'), true);
+    assert.deepEqual(enabled.normalizeAccess({scope, permissions: [grant, malformed]}).permissions, []);
+  }
   for (const key of ['data.record.*', 'data.*.*']) {
     assert.equal(model.canUpdateEntityField(access(row(key)), 'order', 'title'), true, 'registered data wildcard allows business edit');
   }

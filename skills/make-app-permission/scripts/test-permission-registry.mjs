@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import {registeredPermissionKeys, isRegisteredPermission, matchesRegisteredPermission} from './permission-registry.mjs';
-assert.equal(registeredPermissionKeys.length, 23);
-assert.equal(new Set(registeredPermissionKeys).size, 23);
+assert.equal(registeredPermissionKeys.length, 24);
+assert.equal(new Set(registeredPermissionKeys).size, 24);
 assert.ok(registeredPermissionKeys.every(key => /^(?:data|meta)\./.test(key)), 'the dictionary covers only documented Make App data/meta keys');
-for (const key of ['meta.field.create', 'meta.field.update', 'meta.schema.read', 'data.record.create', 'data.record.read', 'data.record.update', 'data.record.bulkUpdate', 'data.record.export', 'data.file.create', 'data.file.get', 'data.file.delete', 'data.file.download']) {
+for (const key of ['meta.field.create', 'meta.field.update', 'meta.schema.read', 'data.record.create', 'data.record.read', 'data.record.bulkCreate', 'data.record.update', 'data.record.bulkUpdate', 'data.record.export', 'data.file.create', 'data.file.get', 'data.file.delete', 'data.file.download']) {
   assert.equal(isRegisteredPermission(key), true, key);
 }
 for (const key of ['meta.record.create', 'make.platform.admin', 'data.record.unknown', '', null]) {

@@ -2,7 +2,7 @@
 name: make-app-runtime
 description: Use when generating, refactoring, reviewing, or debugging Make App project runtime structure, workspace manifests, Service runtime, local/dev scripts, build outputs, Docker/K8s image entrypoints, publish readiness, or packaging errors such as missing `apps/service/dist/server.js`. Covers `apps/` workspace contracts, `apps/ui/dist`, `apps/service` port/build/start contracts, runtime config file location, runtime artifact tests, forwarded host/proto header preservation, and publish gates that include auth, default Trace ID, and applicable permission audits. Does not cover UI layout, authentication implementation, Trace behavior, permission logic, Make adapter env semantics, DSL modeling, Make CLI resource deployment, or canvas-table internals.
 metadata:
-  version: 0.1.15
+  version: 0.1.16
 ---
 
 # make-app-runtime
@@ -122,7 +122,7 @@ For code synchronization or remote deployment, follow the installed [Make App co
 For Service-fronted Apps, the Service test suite (run via the project's declared package manager; `corepack pnpm run test` for a new/migrated pnpm App) must include the gateway-mode contract:
 
 - `MAKE_APP_LOCAL_PREVIEW=true`: Service uses `makecli configure resolve --target local-preview --output=json` field `make_api_origin` and `/api/make/**`.
-- published mode, where the flag is absent or false: Service uses the deployed k8s-internal gateway origin and `/make/**`.
+- With the flag absent or false, Service uses the deployed k8s-internal gateway origin. Published Auth/OAuth and Meta/Data paths use `/make/**`. [IAM](../make-app-permission/references/service-principal-permission.md#iam-request) keeps `/api/make/iam/**` in both modes.
 - The local-preview token branch is unreachable in published mode.
 
 ## Frontend build contract
@@ -251,7 +251,7 @@ Before reporting a Service-backed App as ready to publish or ready for user-doma
 4. Run the Service build.
 5. Verify `apps/service/dist/server.js` exists when the runtime entry points there.
 6. Run the Service contract test and the make-app-auth published audit for Service-fronted Apps.
-7. For Service-fronted Apps, verify the Service contract test covers both local-preview and published gateway modes. Published upstream requests must not use `/api/make/**`; local preview must consume makecli resolve `make_api_origin` and must not use k8s-internal `/make/**`.
+7. For Service-fronted Apps, verify the gateway-mode contract above for each adapter. Local preview must consume makecli resolve `make_api_origin` and must not use k8s-internal `/make/**`.
 8. Run the real-entry listener check above. If a start smoke is available, also start the built Service with the production start script and verify it reaches the expected health or root response, then stop it. After an authorized deployment, verify the external `/api/health` separately; platform/component `Ready` and a localhost-only smoke do not prove container ingress is reachable.
 
 For an existing App without runtime migration, first verify that its declared Node/package manager, lockfile, workspace and CI/install workflow agree with the target platform build image. Use that App's established frozen/clean install, test, build and release commands, then perform the same applicable auth, permission, gateway-mode, artifact and start checks above. Do not require the `22.20.0`/`10.20.0` triple, `pnpm-workspace.yaml`, or `corepack pnpm run verify:publish` merely because an unrelated UI feature changed. If the platform actually requires a runtime the legacy App cannot meet, report a publish blocker and request an explicit migration; a successful local build alone is not release readiness.

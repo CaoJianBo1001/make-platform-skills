@@ -150,7 +150,7 @@ if (inferredMode === 'service-fronted') {
     failures.push('service_fronted_missing_make_prefix: Service-fronted published Apps use /api/make/auth/** and normally /api/make/app/**, not /api/auth/** or /api/app/**');
   }
   if (!hasServiceFrontedGatewayBaseMakePrefix(uiText)) {
-    failures.push('service_fronted_gateway_base_wrong: Service-fronted UI must configure gatewayBaseUrl as /api/make so auth.api("/app/**") reaches /api/make/app/**');
+    failures.push('service_fronted_gateway_base_wrong: Service-fronted UI must configure gatewayBaseUrl as /api/make so auth.api methods on /app/** reach /api/make/app/**');
   }
   const hasAuthNamespaceProxy = hasServiceFrontedNamespaceProxy(serviceText, 'auth');
   const hasOauthNamespaceProxy = hasServiceFrontedNamespaceProxy(serviceText, 'oauth');

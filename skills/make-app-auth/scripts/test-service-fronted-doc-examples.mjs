@@ -19,6 +19,9 @@ const matches = (route, pathname) => new RegExp('^' + route.split('/').map(segme
   segment.startsWith(':') ? '[^/]+' : segment === '*' ? '.*' : segment.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 ).join('/') + '$').test(pathname);
 const traceHeaders = { traceparent: 'sample-trace', 'X-Log-Id': 'sample-trace' };
+const initSource = fs.readFileSync(path.join(skillDir, 'references/request-adapter.md'), 'utf8')
+  .match(/```ts\n(type TraceHeaders[\s\S]*?)\n```/u)?.[1];
+assert.ok(initSource?.includes('const makeRequestInit'));
 let examples = 0;
 let callsChecked = 0;
 
@@ -33,11 +36,10 @@ for (const filename of ['request-adapter.md', 'service-fronted-mode.md', 'servic
       calls.push({ method: method.toUpperCase(), pathname: new URL('/api/make' + requestPath, 'https://sample.invalid').pathname, init });
       return {};
     }])) };
-    const compiled = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
+    const compiled = ts.transpileModule(initSource + '\n' + code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS } }).outputText;
     const exported = await vm.runInNewContext('(async () => {' + compiled + '\nreturn exports;})()', {
       exports: {}, auth, createMakeAppAuth: () => auth,
       requestWithTrace: callback => callback(traceHeaders),
-      makeRequestInit: (headers, extraHeaders = {}, signal) => ({ credentials: 'include', signal, headers: { ...extraHeaders, ...headers } }),
     }, { timeout: 1000 });
     if (exported.loadSchema) await exported.loadSchema();
     if (exported.listRecords) {
@@ -47,6 +49,10 @@ for (const filename of ['request-adapter.md', 'service-fronted-mode.md', 'servic
     }
     assert.ok(calls.length >= 2, 'must execute schema and record-list requests: ' + filename);
     for (const call of calls) {
+      const headers = new Headers(call.init.headers);
+      assert.equal(headers.get('X-Make-Source'), 'app', filename);
+      assert.equal(headers.has('X-Make-App-Key'), false, filename);
+      for (const [key, value] of Object.entries(traceHeaders)) assert.equal(headers.get(key), value, filename);
       assert.ok(routes.some(route => route.method === call.method && matches(route.route, call.pathname)), filename + ' example does not reach a documented Service route: ' + call.method + ' ' + call.pathname);
       callsChecked++;
     }

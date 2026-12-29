@@ -50,7 +50,9 @@ try {
 
   const updateExpression = "fieldAllowed(access, entityKey, fieldKey, operation, new Set(['editable']))";
   for (const [name, source, failure] of [
-    ['metadata-fallback', correctAdapterSource.replace(updateExpression, updateExpression + " || fieldAllowed(access, entityKey, fieldKey, 'meta.field.update', new Set(['editable']))"), /metadata_wildcards_never_grant_business_edit/],
+    ['metadata-fallback', correctAdapterSource
+      .replace('!supportedBusinessPermissionKeys.includes(permissionKey)', "(!supportedBusinessPermissionKeys.includes(permissionKey) && permissionKey !== 'meta.field.update')")
+      .replace(updateExpression, updateExpression + " || fieldAllowed(access, entityKey, fieldKey, 'meta.field.update', new Set(['editable']))"), /metadata_wildcards_never_grant_business_edit/],
     ['exact-field-deny-ignored', correctAdapterSource.replace('.filter((item) => wildcardKeyMatches(item.permissionKey, permissionKey))', ".filter((item) => !(item.effect === 'deny' && item.permissionKey === 'data.record.update')).filter((item) => wildcardKeyMatches(item.permissionKey, permissionKey))"), /business_field_exact_deny_overrides_data_wildcards|principal_array_wildcard_keeps_named_restrictions_and_operation_bounds/],
   ]) {
     assert.notEqual(source, correctAdapterSource, name + ' mutation must change the fixture');
@@ -308,8 +310,8 @@ try {
     [
       'readonly-drops-update-row',
       correctAdapterSource.replace(
-        "          'data.record.update',\n",
-        '',
+        'return isPotentialBusinessPermissionKey(item.permissionKey);',
+        "return item.permissionKey !== 'data.record.update' && isPotentialBusinessPermissionKey(item.permissionKey);",
       ),
       /selected_write_operation_rows_are_retained|selected_write_row_malformed_poisons_read_snapshot|record_update_state_grants_edit_without_metadata_update/,
     ],

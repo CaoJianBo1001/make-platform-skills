@@ -20,6 +20,7 @@ export const registeredPermissionKeys = Object.freeze([
   "data.record.read",
   "data.record.update",
   "data.record.delete",
+  "data.record.bulkCreate",
   "data.record.bulkUpdate",
   "data.record.export",
   "data.file.create",

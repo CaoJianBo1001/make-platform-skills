@@ -1,9 +1,13 @@
-import { registeredPermissionKeys } from '../permission-registry.mjs';
+import { isRegisteredPermission } from '../permission-registry.mjs';
 // Test fixture only; host adapters must import production permission code.
 // Consume backend permission results without configuring policies, combining
 // resource maps, or ranking competing resources. Retain every returned access value.
-export const correctAdapterSource = `
-    const registered = new Set(${JSON.stringify(registeredPermissionKeys)});
+const defaultDecisions = [
+  'data.record.read', 'data.record.create', 'data.record.update', 'data.record.bulkUpdate',
+  'data.record.delete', 'meta.entity.read', 'meta.field.read',
+];
+const sourceFor = decisions => `
+    const supportedBusinessPermissionKeys = ${JSON.stringify(decisions.filter(isRegisteredPermission))};
     const APP = 'make://tenant-1/meta/app/TestApp';
     const knownFieldAccess = new Set(['*', 'creatable', 'editable', 'readonly', 'partialMask', 'fullMask', 'hidden']);
     const normalizeFieldState = (value) => {
@@ -12,7 +16,6 @@ export const correctAdapterSource = `
       return [...new Set(states.map(state => state.trim()))];
     };
     const wildcardKeyMatches = (actual, expected) => {
-      if (!registered.has(expected)) return false;
       if (actual === expected || actual === '*.*.*') return true;
       if (actual === 'data.record.*' && expected.startsWith('data.record.')) return true;
       const left = actual.split('.');
@@ -34,7 +37,7 @@ export const correctAdapterSource = `
       return Boolean(normalized) && normalized !== '*';
     };
     const matches = (access, entityKey, permissionKey) => {
-      if (!isValidRequestedIdentifier(entityKey)) return [];
+      if (!isValidRequestedIdentifier(entityKey) || !supportedBusinessPermissionKeys.includes(permissionKey)) return [];
       return access.permissions
         .filter((item) => wildcardKeyMatches(item.permissionKey, permissionKey))
         .filter((item) => resourceMatches(item.resource, entityResource(access, requestedIdentifier(entityKey))));
@@ -60,15 +63,6 @@ export const correctAdapterSource = `
       const inputPermissions = source?.permissions;
       const appResourceMatches = !Object.hasOwn(source ?? {}, 'appResource') || String(source.appResource ?? '') === scope;
       const validScope = /^make:\\/\\/[^/*]+\\/meta\\/app\\/[^/*]+$/.test(scope);
-      const supportedBusinessPermissionKeys = [
-          'data.record.read',
-          'data.record.create',
-          'data.record.update',
-          'data.record.bulkUpdate',
-          'data.record.delete',
-          'meta.entity.read',
-          'meta.field.read',
-      ];
       const classifyResource = (value) => {
         if (value === '*') return 'current-app';
         if (typeof value !== 'string') return 'unclassifiable';
@@ -135,3 +129,5 @@ export const correctAdapterSource = `
     ]).has(field.key);
     export const isEditCapableField = (field) => !new Set(['Make.Field.ID', 'IDField']).has(field.type);
   `;
+export const correctAdapterSource = sourceFor(defaultDecisions);
+export const bulkCreateAdapterSource = sourceFor([...defaultDecisions, 'data.record.bulkCreate']);

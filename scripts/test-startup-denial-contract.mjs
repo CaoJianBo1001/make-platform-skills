@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 
 const startup = await readFile(new URL('../skills/make-app-auth/references/sdk-integration.md', import.meta.url), 'utf8');
 const requests = await readFile(new URL('../skills/make-app-auth/references/request-adapter.md', import.meta.url), 'utf8');
+const authGuide = await readFile(new URL('../skills/make-app-auth/SKILL.md', import.meta.url), 'utf8');
 const startupBody = startup.match(/const auth = createMakeAppAuth\(\{[\s\S]*?\n\}\);\n([\s\S]*?)\n```/u)?.[1];
 assert.ok(startupBody, 'execute the actual documented SDK startup consumer');
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -15,6 +16,14 @@ const renderStartup = new AsyncFunction('auth', 'renderApp', 'renderLoginExpired
   'renderLoading', 'renderAuthFailure', 'validContext',
   startupBody + '\nreturn { startApp, invalidate: () => invalidateStartup() };');
 const contacts = [{ userId: 'admin-1', name: '管理员一', avatarUrl: null }];
+
+test('Service paths in auth guidance and diagnostics use SDK methods, never a callable api object', async () => {
+  for (const doc of [authGuide, startup, requests]) assert.doesNotMatch(doc, /\bauth\.api\s*\(/);
+  for (const file of ['make-app-auth/references/service-fronted-mode.md', 'make-app-auth/references/troubleshooting.md',
+    'make-app-auth/scripts/audit-auth-contract.mjs', 'make-app-service/references/testing-and-safety.md']) {
+    assert.doesNotMatch(await readFile(new URL('../skills/' + file, import.meta.url), 'utf8'), /\bauth\.api\s*\(/, file);
+  }
+});
 
 test('auth prose does not require login for every business 403', () => {
   for (const source of [startup, requests]) {
@@ -250,6 +259,37 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
   const ts = await import(pathToFileURL(join(sdkModules, 'typescript/lib/typescript.js')));
   const examples = [...requests.matchAll(/```ts\n([\s\S]*?)\n```/gu)].map(match => match[1]);
   const init = examples.find(code => code.includes('const makeRequestInit'));
+  const makeRequestInit = new Function(ts.transpile(init, { target: ts.ScriptTarget.ES2022 }) + '\nreturn makeRequestInit')();
+  await t.test('the entry-point permission example sends one authenticated GET to the Service', async () => {
+    const expression = authGuide.match(/`(auth\.api[^`]*\/app\/principal\/permission[^`]*)`/u)?.[1];
+    assert.ok(expression);
+    const calls = [];
+    const auth = sdk.createMakeAppAuth({
+      gatewayBaseUrl: '/api/make', unifiedLogin: true, locationLike: { href: 'https://app.example.invalid/' },
+      fetchImpl(url, init) {
+        calls.push([url, init.method, init.credentials]);
+        const headers = new Headers(init.headers);
+        assert.equal(headers.get('X-Make-Source'), 'app');
+        assert.equal(headers.get('X-Log-Id'), 'trace');
+        assert.equal(headers.get('traceparent'), 'parent');
+        assert.ok(!headers.has('X-Make-App-Key'));
+        return Response.json({ code: 200 });
+      },
+    });
+    await new Function('auth', 'init', 'return ' + expression)(auth, makeRequestInit({ 'X-Log-Id': 'trace', traceparent: 'parent' }));
+    assert.deepEqual(calls, [['/api/make/app/principal/permission', 'GET', 'include']]);
+  });
+  await t.test('Service supplies authoritative log headers without replacing routing or trace', async () => {
+    const guide = await readFile(new URL('../skills/make-app-service/references/make-data-adapter.md', import.meta.url), 'utf8');
+    const code = guide.match(/function withMakeLogContext\([\s\S]*?\n\}/u)?.[0];
+    assert.ok(code);
+    const setLogContext = new Function(ts.transpile(code, { target: ts.ScriptTarget.ES2022 }) + '\nreturn withMakeLogContext')();
+    const existing = { 'X-Make-Target': 'MakeService.ListResources', 'X-Log-Id': 'trace', traceparent: 'parent' };
+    const headers = setLogContext({ ...existing, 'X-Make-App-Key': 'browser', 'X-Make-Source': 'browser' }, { appKey: 'runtime' });
+    assert.equal(headers.get('X-Make-App-Key'), 'runtime');
+    assert.equal(headers.get('X-Make-Source'), 'app');
+    for (const [name, value] of Object.entries(existing)) assert.equal(headers.get(name), value);
+  });
   const adapters = examples.filter(code => code.includes('function listRecords('));
   assert.equal(adapters.length, 2);
   await t.test('gateway and Service list examples type-check with exact optional request options', async t => {
@@ -262,7 +302,7 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
     for (const [i, code] of adapters.entries()) {
       await writeFile(files[i], `${host}\ndeclare const auth: ReturnType<typeof createMakeAppAuth>;\n${init}\n${code}`);
     }
-    await writeFile(files[2], host + '\n' + nodeGuide.match(/```ts\n([\s\S]*?)\n```/u)[1]);
+    await writeFile(files[2], host + '\n' + init + '\n' + nodeGuide.match(/```ts\n([\s\S]*?)\n```/u)[1]);
     const program = ts.createProgram(files, { noEmit: true, strict: true, exactOptionalPropertyTypes: true,
       target: ts.ScriptTarget.ES2022, moduleResolution: ts.ModuleResolutionKind.Bundler, baseUrl: sdkModules, types: [] });
     assert.deepEqual(ts.getPreEmitDiagnostics(program).map(d => ts.flattenDiagnosticMessageText(d.messageText, '\n')), []);
@@ -273,7 +313,7 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
       const auth = sdk.createMakeAppAuth({
         unifiedLogin: true, apiAuthRedirect: true, locationLike: { href: 'https://app.example.invalid/' },
         fetchImpl(url, options) {
-          calls.push(options);
+          calls.push({ ...options, url });
           if (options.signal) return new Promise((_, reject) =>
             options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }));
           return Response.json({ code: 200 });
@@ -294,11 +334,16 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
       assert.equal(Object.hasOwn(calls[0], 'signal'), false);
       assert.equal(calls[1].signal, controller.signal);
       assert.equal(calls[1].credentials, 'include');
-      const headers = new Headers(calls[1].headers);
-      assert.equal(headers.get('X-Log-Id'), 'trace');
-      if (example.includes('appKey: string')) {
+      for (const call of calls) {
+        const headers = new Headers(call.headers);
+        const service = example.includes('entityKey: string');
+        assert.equal(call.url, service ? '/api/make/app/entities/sample/records' : '/api/make/data/v1/record');
+        assert.equal(call.method, service ? 'GET' : 'POST');
+        assert.equal(headers.get('X-Make-Target'), service ? null : 'MakeService.ListResources');
+        assert.equal(headers.get('X-Log-Id'), 'trace');
+        assert.equal(headers.get('traceparent'), 'parent');
         assert.equal(headers.get('X-Make-Source'), 'app');
-        assert.equal(headers.get('X-Make-App-Key'), 'example-app');
+        assert.equal(headers.get('X-Make-App-Key'), service || example === requestBody ? null : 'example-app');
       }
       controller.abort();
       await assert.rejects(pending, { name: 'AbortError' });
@@ -351,7 +396,6 @@ test('SDK 0.1.5 session rechecks through the documented request adapter', {
   assert.ok(bind);
   const guard = requests.match(/function checkReadDelivery\([\s\S]*?\n\}/u)?.[0];
   assert.ok(guard, 'the adapter must distinguish original transport loss from a lost SDK response');
-  const makeRequestInit = new Function(ts.transpile(init, { target: ts.ScriptTarget.ES2022 }) + '\nreturn makeRequestInit')();
   for (const [check, late, status = 403, secondOffline = false] of [
     [200, true], [503, true], ['offline', true], [503, false], ['offline', false],
     ['offline', false, 401], [200, false, 401], ['stale', false, 401],

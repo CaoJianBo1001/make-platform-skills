@@ -7,27 +7,24 @@ Use this reference when the generated App keeps a Service layer between UI and m
 Preserve this contract:
 
 ```text
-UI -> auth.api('/app/**') -> App Service -> make-gateway -> Make Platform
+UI -> auth.api methods on /app/** -> App Service -> make-gateway -> Make Platform
 ```
 
-UI business code calls Service-owned paths such as:
-
-`requestWithTrace` below denotes the App-owned shared adapter described in
-`request-adapter.md`; it adds the default Trace headers without changing the
-`auth.api` route contract.
+Use the [shared adapter](request-adapter.md#request-shape) for Service routes.
+`requestWithTrace` and `makeRequestInit` preserve the trace and application source.
 
 ```js
 await requestWithTrace((traceHeaders) =>
-  auth.api.get('/app/schema', { headers: traceHeaders }));
+  auth.api.get('/app/schema', makeRequestInit(traceHeaders)));
 await requestWithTrace((traceHeaders) =>
-  auth.api.get('/app/entities/customer/records', { headers: traceHeaders }));
+  auth.api.get('/app/entities/customer/records', makeRequestInit(traceHeaders)));
 ```
 
 UI must not bypass Service by calling `/data/**`, `/meta/**`, meta/data service domains, or k8s-internal service names directly.
 
 ## Local Preview
 
-Local preview keeps the same UI and Service source as published mode. UI still uses `createMakeAppAuth({ gatewayBaseUrl: "/api/make", unifiedLogin: true, apiAuthRedirect: true })` and business code still calls `auth.api("/app/**")`.
+Local preview keeps the same UI and Service source as published mode. UI still uses `createMakeAppAuth({ gatewayBaseUrl: "/api/make", unifiedLogin: true, apiAuthRedirect: true })` and the shared adapter still uses `auth.api` methods with relative `/app/**` paths.
 
 When `MAKE_APP_LOCAL_PREVIEW=true`, the local Service should run `makecli configure resolve --target local-preview --output=json` on the server side, read `make_api_origin`, and use the makecli token only for Service-to-Make requests. The browser must not receive the token, must not configure SDK token mode, and must not read `~/.make/credentials`.
 
@@ -52,9 +49,9 @@ Runtime mode matrix:
 | Mode | Trigger | Gateway origin | Gateway scope | Credential |
 | --- | --- | --- | --- | --- |
 | Local preview | temporary process env `MAKE_APP_LOCAL_PREVIEW=true` | `makecli configure resolve --target local-preview --output=json` field `make_api_origin` | `/api/make` | Service-side makecli token and configured tenant/operator headers |
-| Published | flag absent or false in deployed runtime | deployment-injected k8s internal origin, for example `http://make-gateway.make-dev` | `/make` | Browser App session Cookie plus forwarded host/proto |
+| Published | flag absent or false in deployed runtime | deployment-injected k8s internal origin, for example `http://make-gateway.make-dev` | `/make` for Auth/OAuth and Meta/Data, `/api/make/iam/**` for IAM | Browser App session Cookie plus forwarded host/proto |
 
-Generated code should model this explicitly, for example `runtimeMode -> gatewayOrigin + gatewayScope + credentialStrategy`. Do not let individual routes hard-code `/api/make` or `/make`, and do not use local-preview public gateway settings in published runtime.
+Select the gateway origin and credentials by runtime mode. Each adapter applies its upstream scope. Do not hard-code prefixes in individual routes or use local-preview public gateway settings in published runtime.
 
 In local preview, Service should handle:
 
@@ -100,10 +97,11 @@ if (isLocalPreviewEnabled() && req.originalUrl === '/api/make/auth/current-conte
 
 Browser calls stay same-origin under `gatewayBaseUrl=/api/make`.
 
-Business APIs:
+Meta/Data and [principal permission](../../make-app-permission/references/service-principal-permission.md#iam-request):
 
 ```text
 browser -> /api/make/app/** -> App Service -> http://make-gateway/make/meta|data/**
+browser -> /api/make/app/principal/permission -> App Service -> POST http://make-gateway/api/make/iam/v1/principal/permission
 ```
 
 Auth APIs:
@@ -115,13 +113,11 @@ browser -> /api/make/oauth/** -> App Service -> http://make-gateway/make/oauth/*
 
 Use the existing Make client with the [shared App context contract](auth-app-context.md) for upstream calls in this mode.
 
-Service code running inside the cluster must call k8s-internal make-gateway routes without the external `/api` prefix. UI code must not call internal routes directly.
-
-Published runtime must not reuse makecli public gateway settings. `MAKE_API_BASE_URL` / `MAKE_SERVER_URL` in deployed Service containers are k8s internal gateway origins, and Service adds `/make` before calling auth, meta, or data APIs.
+Use the k8s internal gateway origin from `MAKE_API_BASE_URL` / `MAKE_SERVER_URL` for all of these requests. UI code must not call internal routes directly.
 
 Do not publish a Service-fronted unified-login App without namespace-level auth and OAuth proxies. A missing `/api/make/auth/current-context` route means the browser cannot start or verify unified login, even if business routes such as `/api/make/app/schema` work. An endpoint-only allowlist is also incomplete because future auth routes and recovery callbacks must use the same proxy path.
 
-Do not drop the `/make` segment from browser-facing Service-fronted auth routes. The current platform entry uses `/api/make/auth/**` and `/api/make/oauth/**` for unified login, while Service-to-gateway upstream calls still use internal `/make/**` paths without the external `/api` prefix.
+Do not drop the `/make` segment from browser-facing Service-fronted auth routes. Keep the Auth and OAuth namespace mappings above.
 
 Do not fix auth proxy gaps by adding a broad `/api/make/** -> /make/**` passthrough. Auth and OAuth are the default transparent namespaces; Service-owned business APIs stay under explicit `/api/make/app/**` adapters, and unmatched `/api/make/**` paths should fail closed.
 
@@ -166,6 +162,12 @@ node skills/make-app-auth/scripts/current-context-conformance-suite.mjs <host-ad
 ```
 
 The adapter exports `createPermissionContractHandler({appKey,gatewayOrigin,fetchImpl})` and delegates to the production Node `RequestListener`, injecting only gateway I/O. The runner validates the existing identity → IAM route, session/host forwarding, App scope, failures and malformed success. It accepts missing/empty legacy fields and rejects Mock-based authorization shortcuts. Keep the runner project-local or versioned for CI, not dependent on a sibling checkout. Do not add envelope compatibility by default; `--legacy-envelope` is only for a host that explicitly retains it. Namespace proxies remain transparent.
+
+The standalone runner expects exactly `{scope}` by default. For a fixed filter, first pass the [permission filter audit](../../make-app-permission/references/principal-filter-verification.md), including any required fixed-page binding. Bundle both Skills' `scripts/` directories under their original paths. Use the same `--filter-adapter` module and independently pin `target` in the `currentTarget()` format, including both revisions and the ordered consumer keys. Never derive it from the handler, browser, live adapter result or captures.
+
+In the host test module only, use `export const iamFilterEvidence = { target, adapter, mode: 'expanded' };` for wildcard expansion. This requires matching `routeTarget` and `permissionKeys`. For a literal filter use `mode: 'literal'` or omit `mode`. Any supplied route and inventory must still match. They never select the mode.
+
+The runner rechecks the paired evidence with injected I/O and compares the entire IAM body on each valid identity. Missing or stale proof, a changed route, scope or expression, or extra request fields must fail. Keep the separate permission audit and all normal denial checks. This test adds no production requests.
 
 ## Attachment Download Proxy
 
@@ -296,13 +298,13 @@ These checks belong to the agent, generated tests, CI, or publish pipeline. Do n
 - `/api/make/auth/current-context` is reachable from the published domain and returns a challenge or authenticated context, not a Service 404.
 - In published mode, `/api/make/auth/current-context` and `/api/make/auth/runtime-view` are not served by local preview handlers and do not return `localPreview`, `local-preview-user`, `grantVersion: "local-preview"`, or `authMode: "token"`.
 - `/api/make/auth/session/complete` and at least one future/unknown auth-namespaced path use the same proxy mapping instead of a hand-written endpoint list.
-- UI uses `createMakeAppAuth({ gatewayBaseUrl: "/api/make", unifiedLogin: true, apiAuthRedirect: true })`, then calls `auth.api("/app/**")` for Service-owned business routes.
+- UI uses `createMakeAppAuth({ gatewayBaseUrl: "/api/make", unifiedLogin: true, apiAuthRedirect: true })`, then uses `auth.api` methods for Service-owned routes under `/app/**`.
 - Service calls internal business routes such as `http://make-gateway/make/meta/**` and `http://make-gateway/make/data/**`.
 - Service calls internal auth routes such as `http://make-gateway/make/auth/**`.
 - Run the [shared App context verification](auth-app-context.md#verification).
-- Service does not call k8s-internal `/api/make/auth/**`, `/api/make/oauth/**`, `/api/make/meta/**`, or `/api/make/data/**`; `/api/make` is only for browser/ingress access.
+- Service does not call k8s-internal `/api/make/auth/**`, `/api/make/oauth/**`, `/api/make/meta/**`, or `/api/make/data/**`.
 - Local preview calls makecli resolve `make_api_origin` with `/api/make/**`, not k8s-internal `/make/**`.
-- Published mode and local preview mode are both covered by contract tests; tests must fail if `MAKE_APP_LOCAL_PREVIEW=false` still routes upstream calls through `/api/make`.
+- Test both modes against the matrix above. With `MAKE_APP_LOCAL_PREVIEW=false` or absent, reject a public origin and verify the published paths, including the IAM POST when used.
 - Service does not expose a production catch-all for all `/api/make/**`; unknown paths outside documented auth/oauth/app routes fail closed.
 - Service forwards browser cookies on every auth and business request that depends on App session.
 - Service derives `X-Forwarded-Host` from inbound `Host`, does not pass through client-supplied `X-Forwarded-Host`, and adds `X-Forwarded-Proto`; auth and business requests share this helper.
