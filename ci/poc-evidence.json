@@ -1,0 +1,282 @@
+[
+  {
+    "id": "poc.record.patch",
+    "application": "巡检应用",
+    "observed": "从原值计算变化，最终仅写 0、空文本及单选标量，未携带隐藏、只读、未改值，HTTP 200 且上游写入一次。",
+    "fault": "把数值 0 变成 null 后，最终值断言失败。",
+    "contractSha256": "07b3b7e4530ad8f363a6143376ce7f13b0c3efbdb95346b30ddf5a9e92a83d75",
+    "recordSha256": "2b2134d3e34c19a9c5dd94b447c5ffbbf6bf0f2cfaba776db95e1ffcc6fc6e20"
+  },
+  {
+    "id": "poc.record.noop",
+    "application": "巡检应用",
+    "observed": "只有隐藏或只读字段变化时，原 UI 提交入口拒绝，HTTP 请求及实际上游写入均为零。可写对照一次写入。",
+    "fault": "移除原 UI 提交层的可编辑字段过滤，原拒绝原因或零请求断言失败。",
+    "contractSha256": "4445c87339694afb14c4307348fe88235fa18f17e933e2bc1fbfbd18815fab72",
+    "recordSha256": "5c4f8402b050e5afed5e6d943fa83fbe2c2b7a51b939fb1e6ec5f67074434bd0"
+  },
+  {
+    "id": "poc.record.terminal",
+    "application": "巡检应用",
+    "observed": "已通过、已拒绝、已撤回三种状态解锁后仍拒绝写入，正常未提交记录一次写入。",
+    "fault": "只放开被拒绝状态后，应用测试未收到预期拒绝。",
+    "contractSha256": "c72892e59a1e84a3723b87bd765510cbe55b59295ac26cd51865770ba8eac775",
+    "recordSha256": "94c620e78297e3cd63b4a892a85abe20eabaf9a748c91a87646e6af4b4847b55"
+  },
+  {
+    "id": "poc.record.nonfinite",
+    "application": "巡检应用",
+    "observed": "1.25 保留，正负无穷与 NaN 在 JSON 序列化前被真实表单提交构造器拒绝。",
+    "fault": "放过非有限值后未按预期抛错。",
+    "contractSha256": "cc43a2a1e48347bdd78515de6a8a0ddbf87560e5bb41eb78b7d0cd572db2dfff",
+    "recordSha256": "91426ef15b80cd976838d77a23ef9fa32c856d1dbe9b754de041b9a8fff0c360"
+  },
+  {
+    "id": "poc.task.pending",
+    "application": "合同应用",
+    "observed": "待办有办理动作时保留 editable、FIELDS、唯一授权字段、SUBMIT 和单选值回显。",
+    "fault": "令所有待办强制只读。",
+    "contractSha256": "c00cb9fdf4109fe986b62cc754b66be8de2d90b409e39a8a88b27c65855f1ffe",
+    "recordSha256": "81218f95ada2972a0752c4c0af395524b3e65d13f864ceaaaa95fba5b47d7b7b"
+  },
+  {
+    "id": "poc.task.completed",
+    "application": "合同应用",
+    "observed": "已办且残留 SUBMIT 时编辑权限为 NONE、动作清空，原单选回显保留。",
+    "fault": "只按动作判断只读，忽略已办状态。",
+    "contractSha256": "07eb7e193e957985b36ea2f9f041290163851b586bde522f3c729f0bf756fb11",
+    "recordSha256": "553febc78a7e72fdaafaaf815822dd34f04e3244aa2a082cccd4b619cb0baae7"
+  },
+  {
+    "id": "poc.task.no-actions",
+    "application": "合同应用",
+    "observed": "待办无动作时编辑权限为 NONE，原单选回显保留。",
+    "fault": "只按任务状态判断只读，忽略动作为空。",
+    "contractSha256": "e21f10f3bf041b38bdaa9084783be5e7b30cf20657ba05362ad1e5042cbd32a5",
+    "recordSha256": "0a1b30f77d494a123cbb6799a60408488511d79cde687b09788d52ee38267f6e"
+  },
+  {
+    "id": "poc.lookup.forward",
+    "application": "借用应用",
+    "observed": "真实应用解析器只返回当前单选依赖，目标对象、显示字段、类型与基数均匹配，忽略无关破损依赖。",
+    "fault": "将返回字段改错，真实结构断言失败。",
+    "contractSha256": "9aa416443d246a0825140631a57ac2e66122ad746560f0d7e1940898fbde58ce",
+    "recordSha256": "c721ca8b14d30ce28c8817c67db0f8cd67f3f48b8b3823b96cc70efebae402f4"
+  },
+  {
+    "id": "poc.lookup.reverse",
+    "application": "借用应用",
+    "observed": "真实应用解析器取反向目标端，many 解析为多选，单选与多选的双向组合均通过。",
+    "fault": "固定为单选，many 收到 false。",
+    "contractSha256": "a724700523f3654055dbf97b5effa0d1a8a7d167e33b1c24730ae49937db87fb",
+    "recordSha256": "00300f1ff1dd532443f8fad03bacf6b8bdfb83530a529c0350825700f0694642"
+  },
+  {
+    "id": "poc.lookup.foreign",
+    "application": "借用应用",
+    "observed": "当前应用关系成功，替换成外部应用后解析器返回 BPM_FORM_METADATA_INVALID。",
+    "fault": "移除应用一致性检查，跨应用关系被接受。",
+    "contractSha256": "7e42a236c292702e12e5d200201caa98efbbe9169c6da36cad4f9a342e350cb3",
+    "recordSha256": "bd2aa54f264d98f8cc17e8ddff11ddaf071a30ecbc2165eb7d407797ca664914"
+  },
+  {
+    "id": "poc.draft.intents",
+    "application": "合同应用",
+    "observed": "真实新建表单的保存、草稿、合并提交各 5 个输入，19 份写请求中的 15 份启用草稿。空白与显式清空均为 null，未参与字段省略，0 和 18 保持数字。回放真实 Service 后最终数据写入或流程提交各一次。",
+    "fault": "真实 Service 丢弃显式 null。",
+    "contractSha256": "3e389ee9172ea634d9f0cb64e4e5362dd16ee31361c057347220de2ce486de3f",
+    "recordSha256": "75b3bfd0afdd209b1ea4ac93240a12c1101de4160a98db16b2d167404e2220ad"
+  },
+  {
+    "id": "poc.draft.disabled",
+    "application": "合同应用",
+    "observed": "未启用草稿时，真实表单没有草稿入口。4 个缺省、清空、零、预填的实际请求分别经正常保存，最终 JSON 均无托管字段。",
+    "fault": "未启用时强行写入托管状态。",
+    "contractSha256": "79b184a691893945b922928578750e7c399ffe0b142a360200fd1c8b09ae777d",
+    "recordSha256": "bd74cd614184b7014a41332f4ea132c79e41ec5b8e6859b20519db73dc32cbfd"
+  },
+  {
+    "id": "poc.managed.actions",
+    "application": "合同应用",
+    "observed": "随包验收器的 12 个样本经真实 UI 任务策略与 HTTP 办理路由。原始字段授权越界明确抛错。托管字段可见只读，普通字段仍可编辑，保留动作。缺管理值时同意、拒绝、提交均可写合法普通补丁。",
+    "fault": "在真实任务详情中去掉托管字段只读限制。",
+    "contractSha256": "a35c42cfcc33b69e74020d5dc6fac17b5407c9495100e2447583ce5572e64f0a",
+    "recordSha256": "c55a11917ce2fc4343bfa30b2b0fbbfc6f6123a86e9159eef0a184dd64b9dfca"
+  },
+  {
+    "id": "poc.reference.pagination",
+    "application": "合同应用",
+    "observed": "真实 HTTP 处理器将搜索和正式状态合并传入同一次查询，第 2 页每页 20 项，透传 1 条记录和总数 21。退回不查目标，正式提交一次，草稿拒绝。",
+    "fault": "将实际查询固定为第一页，分页断言失败。",
+    "contractSha256": "d6b53150d356e145e6b9fa187ccfde417bc20e06e7750ebdf046c5af5ee909b9",
+    "recordSha256": "40ceac0bc921f773c674cef549c8e7eda031c3e25873fa9c0e0e27f2134f3728"
+  },
+  {
+    "id": "poc.draft.state",
+    "application": "合同应用",
+    "observed": "保存、草稿、合并提交写入状态依次为正式、草稿、正式。仅草稿在 URL 传递 isDraft=true，提交流程不带草稿参数。",
+    "fault": "颠倒三种意图下的正式与草稿状态。",
+    "contractSha256": "29da227ae671ce6d05f1dd2f1c60bc2859523d48b94acdc5f442ed78d5c9af74",
+    "recordSha256": "0d14438dd480bd486125b0be11f9e3f4bf0c1b02bc5ce62c7ab2e1e26a91695c"
+  },
+  {
+    "id": "poc.draft.zero",
+    "application": "合同应用",
+    "observed": "三种意图的真实数字输入从 18 改为 0，UI 保存为 JSON 数字 0，真实 Service 发往上游的 JSON 值仍为数字 0。",
+    "fault": "真实 Service 把数字 0 当成 null。",
+    "contractSha256": "541fa9df8b6c95547702952c37889a6e6ef76c6366effde7f3365a6f8064fba3",
+    "recordSha256": "e5d49f45f81b30189fa82d72a1b47592b29299a630ce5b5812c7ba8c61b8f04f"
+  },
+  {
+    "id": "poc.managed.mixed",
+    "application": "合同应用",
+    "observed": "同意、拒绝、提交 × 草稿、正常、null × 草稿功能开启或关闭，18 组混合补丁均明确 409、未发送且零办理。",
+    "fault": "删除托管字段后继续部分提交。",
+    "contractSha256": "92ed70812ec93e48bad5d29deee770bcc79acf41b02e3248255760f706c017ed",
+    "recordSha256": "3c8366bba092bed4cfef21423206dd439eb2b352a3efaf22baa5323d2c1e71ca"
+  },
+  {
+    "id": "poc.managed.same-value",
+    "application": "合同应用",
+    "observed": "随包验收器只提交原状态同值的单字段补丁，真实办理路由拒绝并返回 409，后端办理请求为 0。原测试另有 6 个同值混合补丁。",
+    "fault": "同值写入托管字段时错误放行。",
+    "contractSha256": "a0f2e0f2a35f24a6e40c95065b58ab68925c2fbf3c188a294c358df9ebaca287",
+    "recordSha256": "dcd2de72bc6d9a346880e440047a49abf6d71a39884769497eb8ddb06f8dad42"
+  },
+  {
+    "id": "poc.managed.unregistered",
+    "application": "合同应用",
+    "observed": "未登记对象的同名字段在授权内仍可修改，真实 Workflow 请求中保留完整补丁。",
+    "fault": "把实体范围的托管限制扩大到所有同名字段。",
+    "contractSha256": "ca83794260894273970855211fd74704d76875514f0e83c160951393245b59cd",
+    "recordSha256": "5523f5e6cde6d189be2ce366d88a82fbd7e35368da9149a98933eb08e7493b16"
+  },
+  {
+    "id": "poc.managed.return",
+    "application": "合同应用",
+    "observed": "真实退回动作只发送一次办理。最终 JSON 的补丁为空，目标为唯一授权节点，不发生数据读取请求。",
+    "fault": "错误地把原始补丁带入退回请求。",
+    "contractSha256": "0b444a813411470d4f38a0ae657a4db86b8e19ae047295b1c6a48af2634090f9",
+    "recordSha256": "5467282e24218e28236c604706446a4bb9783a5084319ad44687e5eb26035ae1"
+  },
+  {
+    "id": "poc.reference.draft-target",
+    "application": "合同应用",
+    "observed": "选中后把已登记目标改为草稿，重查一次后 HTTP 409，零写入。原项目也验证未知及空状态拒绝，未登记对象不强加草稿规则。",
+    "fault": "跳过正式状态校验，409 变为 200。",
+    "contractSha256": "3e7f897c831d469aac09429b8087fa955138560e54fc35d961cca82a5d9dca19",
+    "recordSha256": "456342e27b0db6c4a9643744b730d96ef1d1d717aa017f9d5e744f942bdbac87"
+  },
+  {
+    "id": "poc.reference.order",
+    "application": "合同应用",
+    "observed": "选中后重新读任务，再以实际应用、对象和 ID 读取目标，最后发一次 Workflow 办理。",
+    "fault": "把真实工作流写入提前到目标重读之前，验收器报目标重查晚于办理。",
+    "contractSha256": "0019b68c78a2732edcf695ead8ad276bd0d842f8be75567de8acdb95d68b29af",
+    "recordSha256": "313c03bf848a7a8aeea3cc32696d376a7f8bb0caa846dda8ac468f8c9616100d"
+  },
+  {
+    "id": "poc.reference.filter",
+    "application": "合同应用",
+    "observed": "真实列表请求同时带目标显示字段搜索和目标正式状态限制，关键词及分页参数保留。",
+    "fault": "移除正式状态条件，最终序列化查询断言失败。",
+    "contractSha256": "534c9800ed2631ae62fbab43da605bff2f3e544a4db800ec0eb8ecca4f18dcad",
+    "recordSha256": "826b413e7f2619dab546885010e7c5318a79ff16328d2411593398b6168c2456"
+  },
+  {
+    "id": "poc.reference.submit",
+    "application": "合同应用",
+    "observed": "真实搜索选中一项后重新读任务和目标，HTTP 200，正好一次 Workflow 写入，保留原 ID 补丁。授权镜像项目可保留其他合法字段。",
+    "fault": "重复发起审批，预期一次写入，实得两次。",
+    "contractSha256": "111eb88fee75471ad6b1f1ca1786fd51d0bc58e236a485df2200025efb34695e",
+    "recordSha256": "5bcf8fa83f195841f10b380c19fd35aaebb8deeba9521df1e79cc70c52adfc5b"
+  },
+  {
+    "id": "poc.reference.node-revoked",
+    "application": "合同应用",
+    "observed": "实际搜索选中后撤销节点编辑权，重新取得当前任务，HTTP 409，目标记录读取和写入均为零。",
+    "fault": "用可见权替代编辑权，409 变为 200。",
+    "contractSha256": "0fe32f2939ec15082a83b54b551f368a9d53d54391326ad19114b97d23b99405",
+    "recordSha256": "7aae389cdfea68da2bb148f4bcaa7a248a3b41c88bed7f2879224150997137ee"
+  },
+  {
+    "id": "poc.access.ready",
+    "application": "权限应用",
+    "observed": "已打开详情后刷新。IAM 收窄字段且新 Schema 尚未返回时只发布 checking。返回后使用新版 Schema、关闭旧详情、只投影获准字段，业务请求新增 1 次。",
+    "fault": "让 IAM 返回后立即发布 ready，Schema 等待期间出现额外发布。",
+    "contractSha256": "4a0efa8394c99a260c66d88048681cca93d202971b85ebcb7219001986168f22",
+    "recordSha256": "ca9ae9e3d2dec89efc593e202eb5689487dcc0f264f50db12c2543ec6db55ace"
+  },
+  {
+    "id": "poc.access.block",
+    "application": "权限应用",
+    "observed": "发起 IAM 的瞬间仅保留 checking。等待时强制读取、重新打开均未产生请求。确认 IAM 后重新读取 Schema，随后发起 1 次业务请求。",
+    "fault": "保留旧授权导致旧数据仍可读取。延迟清理也会失败。",
+    "contractSha256": "b14c209953a0cb5564b89644a0e69071f8b717fe1c5525815a72360dac01ac9b",
+    "recordSha256": "6a2138ed3f3357d6361b4322b642a6228d09e9dcc978fd44a77c582e49d10f08"
+  },
+  {
+    "id": "poc.access.failure",
+    "application": "权限应用",
+    "observed": "两次从可用态开始，分别令 IAM、Schema 返回失败。均只发布 checking 和 error，手动强制读取也没有业务请求。IAM 失败时未请求 Schema。",
+    "fault": "将失败状态误发为 ready，两个阶段均被识别。",
+    "contractSha256": "8c6310e8096c99e0f8856d1aec4811b12570141ff04252670e4eed637b69c283",
+    "recordSha256": "ebc081c6effa2464cf9eb2c8157100eb262053ffd0ad25d592c0ba1d943cc45a"
+  },
+  {
+    "id": "poc.access.identity",
+    "application": "权限应用、客户应用",
+    "observed": "换人及首次 Schema 失败后换人重试均要求重新进入，Schema 各只请求 1 次。错误 IAM 范围未进入 Schema，错误 Schema 应用无业务请求。客户应用 还验证首次主体冲突、缺失或空白身份、Schema 主体不一致均不发布。",
+    "fault": "分别覆盖已绑定主体、去除 IAM 或 Schema 范围校验，均为 20 → 19 → 20。移除第二应用主体匹配校验为 10 → 7 → 10。",
+    "contractSha256": "80722f780c4f3c5a6f7a6d218abb6846f362823df36de93683d4dfcce6b24945",
+    "recordSha256": "310c7f0338d611e9e789cab0161390700e4252ebb5610cf3e3d1d33b565f1a92"
+  },
+  {
+    "id": "poc.access.iam-late",
+    "application": "权限应用",
+    "observed": "新会话完成后才放行旧 IAM，分别使用与新会话相同及不同的主体。均未再请求 Schema 或业务，无重登或状态更新。",
+    "fault": "移除 IAM 返回后的代次检查，同主体多请求 Schema，异主体误触发重登。",
+    "contractSha256": "7f98ab89b872437df15df9b4635c849b8d589649a03cae40aa63773a21d39b9d",
+    "recordSha256": "daee28d60f728b0d4c860a7ca9d5f594562354216feb337f2dab98715b68a234"
+  },
+  {
+    "id": "poc.access.schema-late",
+    "application": "权限应用",
+    "observed": "旧 Schema 挂起后切换身份并完成新会话。随后放行旧 Schema，未增加业务请求或状态通知，新界面保持原样。",
+    "fault": "移除 Schema 返回后的代次检查，旧结果多触发业务读取。",
+    "contractSha256": "50ddb677e2bec384cdf5eb8d8ba0be206deec3255f9b5a54f08a04a830ca9b19",
+    "recordSha256": "df3f55a73d9c02451b67cd8fcca094343f0a72bdda3264b06323ad2ecef5763b"
+  },
+  {
+    "id": "poc.access.stale-failure",
+    "application": "权限应用",
+    "observed": "新会话就绪后，旧 IAM、旧 Schema 分别返回网络失败或 SDK 认证已过期错误。4 种组合均无事件、无额外读取，新会话保持 ready。",
+    "fault": "移除异常分支的代次检查，网络失败让新界面变成 error，旧认证过期触发重登。",
+    "contractSha256": "c0cf5d804730e684a4c0fb5e2a7309c20741e031618a929e31146c23edd04ca6",
+    "recordSha256": "49cd0eb959510f4339f70cceacb9c4ebba3cf613f09f5b166a9813ebaca6c76e"
+  },
+  {
+    "id": "poc.access.reentry",
+    "application": "权限应用",
+    "observed": "首次身份 A 的 Schema 挂起，切到 B 后以 A 重新进入。再放行首次 Schema，无状态通知或额外业务请求，当前仍是新 A 的 Schema。",
+    "fault": "与 schema-late 共用一次故障。删除 Schema 代次检查，重入后旧结果多发业务请求。",
+    "contractSha256": "cecd9ebcdb8c6f13302a417118a270be6327bacd49150e371b2e3725d5c399c5",
+    "recordSha256": "82b1ead6abd36b77c0283bb7bdb86a009dc5c97fecc2e9b78a5980519332f93b"
+  },
+  {
+    "id": "poc.access.query",
+    "application": "客户应用",
+    "observed": "真实查询成功后重取授权。Schema 移除原筛选字段时，重新订阅未新增读取，用户明确刷新才新增 1 次。字段仍可用时保留原条件并新增 1 次读取。",
+    "fault": "去掉原查询失效后的确认要求，查询请求从预期 1 次变成 2 次。",
+    "contractSha256": "c216c446f56e80b9176a69f5a1ad12b341f43dbfdbff2b27c2d37e384d3fc709",
+    "recordSha256": "f26b032569e73240f98f126f2683f2ee751a74846af9b0c6fe596430f1c9a674"
+  },
+  {
+    "id": "reuse.subscription",
+    "application": "分析应用",
+    "observed": "同代三人共享一次读取，一人退出后其余两人都收到成功值或同一失败。跨代隔离，末位退出中止上游，迟到结果不覆盖新值。",
+    "fault": "分别提前取消上游、漏发成功值、漏发原始错误，三次实测均失败，恢复后通过。",
+    "contractSha256": "eec2feda5e4bb05ab1945e2134c7d6436b88909a7c7d086b874ec1a1991d1906",
+    "recordSha256": "42552596e6332ecdba90c697c995a144bad02fef258dccdac9d641eb6cd454d5"
+  }
+]

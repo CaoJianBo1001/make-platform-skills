@@ -1,0 +1,285 @@
+{
+  "checkers": {
+    "runtime-artifacts": "91fd673dafa06b33ffb80109d2c84bb260d3e40ae520ecaaf86c8ad3dd5b4a4d",
+    "config-source": "8b3c493ecacc720c3c450855d68e4468dfc72ef12cc1bec7b83c8494498212aa",
+    "release-command": "59faa2e79cc501a60f7be77beed5a6d8967d2a548325a2b08e259a5bcaaf37f4",
+    "readonly": "9a88326c4a3d5974022045d3f6c7057fb6e763a1e89297378791253816579e17",
+    "permission": "373971df922a1dbfca1caa3611c9a0d0e77e59f71d747862d2a4c360bb5ac8ef"
+  },
+  "lock": "5360c9f625f06bf02ad98bc3d793c8ff0123497fb3b6916aa18b2d396c68ca45",
+  "runtime": {
+    "inputs": [
+      {
+        "application": "合同",
+        "scope": "真实 Service 代理模块，以固定 SDK 构建并隔离启动",
+        "source": "becf3bc58f658cfd4133a706eeaafbe9fb44695c7331439ca0f1ec99d8eb4e66",
+        "record": "4d83a01e0b45efec5e66893cb1f1c2a60753dba075e9454580a4a39d7f7cb4dc"
+      }
+    ],
+    "before": {
+      "production": {
+        "load": "ready",
+        "audit": "accepted"
+      },
+      "bundle": {
+        "load": "ready",
+        "audit": "rejected"
+      },
+      "split-bundle": {
+        "load": "ready",
+        "audit": "rejected"
+      },
+      "external": {
+        "load": "missing-package",
+        "audit": "rejected"
+      },
+      "no-output": {
+        "audit": "rejected",
+        "control": "ready",
+        "load": "missing-entry",
+        "restored": "ready"
+      },
+      "outdir": {
+        "load": "missing-package",
+        "audit": "rejected"
+      },
+      "split": {
+        "load": "missing-package",
+        "audit": "rejected"
+      }
+    },
+    "after": {
+      "production": {
+        "load": "ready",
+        "audit": "accepted"
+      },
+      "bundle": {
+        "load": "ready",
+        "audit": "accepted"
+      },
+      "split-bundle": {
+        "load": "ready",
+        "audit": "accepted"
+      },
+      "external": {
+        "load": "missing-package",
+        "audit": "rejected"
+      },
+      "no-output": {
+        "audit": "accepted",
+        "control": "ready",
+        "load": "missing-entry",
+        "restored": "ready"
+      },
+      "outdir": {
+        "load": "missing-package",
+        "audit": "accepted"
+      },
+      "split": {
+        "load": "missing-package",
+        "audit": "accepted"
+      }
+    },
+    "failures": [
+      "runtime.outdir",
+      "runtime.split"
+    ]
+  },
+  "config": {
+    "inputs": [
+      {
+        "application": "合同",
+        "scope": "真实入口与 148 份辅助源文件的静态审计，固定 SDK，原项目 0.4.1",
+        "source": "467acc2db055d19de7bf62ff220345e8baf7cd0a4c8479e1eb2a75cb7b1b3e58",
+        "support": "fe59f139063a01ae35bae0c7573ee9a07cf47cc479a09d14c463db78ffcd8a3c",
+        "record": "a2d14bbd50a1a5e42512272892b55e24d1597b9bcbab1bf3888684e2f7d2d034"
+      },
+      {
+        "application": "巡检",
+        "scope": "真实入口与 161 份辅助源文件的静态审计，固定 SDK，原项目 0.4.5",
+        "source": "71e2982a7ae2c01cbb79afa5d9f9ac133b864af3eacc0f05633d1f9acbcffd3d",
+        "support": "f59f0a293347deb8c4cbdf553136c8e9732f125371e01a948e0c8f2a2ed40220",
+        "record": "e7698c0d963d19b74deb56c35f98176605861cf9eb9240cf9078ad862644331b"
+      },
+      {
+        "application": "费用",
+        "scope": "真实入口与 281 份辅助源文件的静态审计，固定 SDK，原项目 0.4.5",
+        "source": "610785be5cdcf3b0b7ea9fd0070b755efd472cea3a60da80714ac9af68c216e1",
+        "support": "0f6c2f34a1c80671e07174da505b40956860d4511654bce27af7e258e71a6f42",
+        "record": "f4b93cf2f187e8ef99fc30aac423c13924216b6f693283549abd17da22ea483a"
+      }
+    ],
+    "before": {
+      "config.clean": {
+        "audit": "accepted"
+      },
+      "config.unrelated": {
+        "audit": "accepted"
+      },
+      "config.unrelated-label": {
+        "audit": "agent_id_external_source"
+      },
+      "config.unrelated-timeout": {
+        "audit": "agent_id_external_source"
+      },
+      "config.direct": {
+        "audit": "agent_id_external_source"
+      },
+      "config.indexed": {
+        "audit": "agent_id_external_source"
+      },
+      "config.process-direct": {
+        "audit": "agent_id_external_source"
+      },
+      "config.process-indexed": {
+        "audit": "agent_id_external_source"
+      },
+      "config.optional": {
+        "audit": "agent_id_external_source"
+      },
+      "config.optional-indexed": {
+        "audit": "agent_id_external_source"
+      },
+      "config.compact": {
+        "audit": "agent_id_external_source"
+      },
+      "config.compact-indexed": {
+        "audit": "agent_id_external_source"
+      }
+    },
+    "after": {
+      "config.clean": {
+        "audit": "accepted"
+      },
+      "config.unrelated": {
+        "audit": "accepted"
+      },
+      "config.unrelated-label": {
+        "audit": "accepted"
+      },
+      "config.unrelated-timeout": {
+        "audit": "accepted"
+      },
+      "config.direct": {
+        "audit": "agent_id_external_source"
+      },
+      "config.indexed": {
+        "audit": "agent_id_external_source"
+      },
+      "config.process-direct": {
+        "audit": "agent_id_external_source"
+      },
+      "config.process-indexed": {
+        "audit": "agent_id_external_source"
+      },
+      "config.optional": {
+        "audit": "accepted"
+      },
+      "config.optional-indexed": {
+        "audit": "accepted"
+      },
+      "config.compact": {
+        "audit": "accepted"
+      },
+      "config.compact-indexed": {
+        "audit": "accepted"
+      }
+    },
+    "failures": [
+      "config.optional",
+      "config.optional-indexed",
+      "config.compact",
+      "config.compact-indexed"
+    ],
+    "beforeFailures": [
+      "config.unrelated-label",
+      "config.unrelated-timeout"
+    ]
+  },
+  "release": {
+    "inputs": [
+      {
+        "application": "分析 Service",
+        "scope": "临时工作区保留真实包名和用例，使用独立 reporter 核实执行",
+        "source": "0199144cbf085c511854ae53dd4feca903f1107fd6232445365fbe6496eb665f",
+        "record": "88dd0a616c3bf57dfa71baf30f2cd98a1d46c1e3d48f53b8f3c2309fb14c281a",
+        "matched": "executed",
+        "executed": 10,
+        "unmatched": 0,
+        "strictUnmatched": 1,
+        "strictExecuted": 10
+      },
+      {
+        "application": "权限 UI",
+        "scope": "临时工作区保留真实包名和用例，使用独立 reporter 核实执行",
+        "source": "cc52d20285e251138ce0f4c60c05f25c34a04f033c02ad6845e854bb8da4bde6",
+        "record": "f05ad752054833c939a70b8256c1988c68a73f6e3d9ed56c667232bc1ee8096e",
+        "matched": "executed",
+        "executed": 4,
+        "unmatched": 0,
+        "strictUnmatched": 1,
+        "strictExecuted": 4
+      },
+      {
+        "application": "客户管理 UI",
+        "scope": "临时工作区保留真实包名和用例，使用独立 reporter 核实执行",
+        "source": "ec0280243c58bf8381108921ef2d2f7e14a2f3806d6792480204df2249fd4a8f",
+        "record": "f7e77c58b65557b8646e7483e8b66f3f7dee95566f922fbf2a7c20c16fdc9285",
+        "matched": "executed",
+        "executed": 10,
+        "unmatched": 0,
+        "strictUnmatched": 1,
+        "strictExecuted": 10
+      }
+    ],
+    "direct": {
+      "commands": [
+        {
+          "matched": "executed",
+          "wrongCase": "wrong-test",
+          "empty": "wrong-test",
+          "missing": 1,
+          "misplaced": 1
+        }
+      ]
+    }
+  },
+  "readonly": {
+    "inputs": [
+      {
+        "application": "企业分析",
+        "scope": "完整 UI、Service 和共享源码，显式只读配置，保留其他失败",
+        "source": "8f7e04a214e981b406214366fafb8c98f13d851e0adad4e14e7da869f74edeb8",
+        "record": "d259647a3f884b8ee1371bee102d767b04a372ec114d628adf1eeac93c64c878"
+      },
+      {
+        "application": "企业分析",
+        "scope": "两个真实模块与五组成对静态样例，分离附带诊断",
+        "source": "6c8bfb3c0118769f019ccc6fef674d9112165666e3ecfb2313f83ce0616631f2",
+        "ui": "934134ebf438314eccdb581e0958464ce1180520095d7ae3c6b9266b8c1a1646",
+        "record": "0e4ce924a8b32afa508db9e71eef1e8eb33eadbbc783e4b05765ac3496c67901"
+      }
+    ],
+    "variants": [
+      "permission.readonly.preset.options",
+      "permission.readonly.cache.member",
+      "permission.readonly.foundation.make-tabs",
+      "permission.readonly.tabs.namespace",
+      "permission.readonly.state.alias"
+    ],
+    "renamed": [
+      "permission.readonly.preset.options",
+      "permission.readonly.cache.member",
+      "permission.readonly.foundation.make-tabs",
+      "permission.readonly.tabs.namespace",
+      "permission.readonly.state.alias"
+    ],
+    "mixed": [
+      "permission.readonly.preset.options",
+      "permission.readonly.cache.member",
+      "permission.readonly.foundation.make-tabs",
+      "permission.readonly.tabs.namespace",
+      "permission.readonly.state.alias"
+    ]
+  }
+}

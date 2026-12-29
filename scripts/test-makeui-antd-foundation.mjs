@@ -1727,7 +1727,7 @@ try{
 })().then(()=>process.exit(0),error=>{console.error(error);process.exit(1);});
 `;
 
-test('a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection', { skip: !dependencyRoot && 'pass --dependencies=/absolute/path/node_modules for the official package check' }, async () => {
+test('a copied foundation compiles against official Ant Design and keeps Form.Item contracts and Tabs selection', { skip: !dependencyRoot && 'pass --dependencies=/absolute/path/node_modules for the official package check' }, async (context) => {
   const dependencies = path.resolve(dependencyRoot);
   const require = createRequire(path.join(dependencies, '__makeui_foundation_test__.cjs'));
   const { buildSync } = require('esbuild');
@@ -1879,7 +1879,7 @@ test('a copied foundation compiles against official Ant Design and keeps Form.It
     assert.match(disabledCards, /已确认业务统计/);
     const secondaryRegion = disabledCards.match(/<section class="makeui-antd-shell-secondary[^>]+>/)?.[0] ?? '';
     assert.doesNotMatch(secondaryRegion, /hidden=/, 'disabling decoration must not hide an existing business region');
-    if (domDependencyRoot) {
+    if (domDependencyRoot) await context.test('StrictMode verifies live foundation DOM contracts', () => {
       for (const asset of ['scripts/record-surface-acceptance.mjs', 'assets/record-page-patterns/record-detail-browser-acceptance.mjs']) {
         fs.copyFileSync(new URL('../skills/makeui/' + asset, import.meta.url), path.join(temporary, path.basename(asset)));
       }
@@ -1909,7 +1909,7 @@ test('a copied foundation compiles against official Ant Design and keeps Form.It
       assert.match(dom.stdout, /official record surface preserves close focus, page keyboard behavior and portal cleanup: PASS/);
       assert.match(dom.stdout, /official record surfaces preserve the active Escape owner across pages and repeated Drawer openings: PASS/);
       assert.match(dom.stdout, /official record surface popup layers, clicks and values across page, Modal, Drawer and public popup base: PASS/);
-    }
+    });
     for (const [name, actions, present] of [
       ['undefined', undefined, false], ['null', null, false], ['false', false, false], ['empty', '', false],
       ['zero', 0, true], ['true', true, true], ['button', React.createElement('button', null, 'Existing action'), true],

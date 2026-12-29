@@ -5,6 +5,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import test from 'node:test';
+import {documentedNodeCommands} from './ci/probes/document-commands.mjs';
 import {correctAdapterSource} from '../skills/make-app-permission/scripts/fixtures/correct-permission-adapter.mjs';
 import {feedbackFixture} from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 
@@ -12,13 +13,7 @@ const source = path.resolve(process.argv[2] ?? fileURLToPath(new URL('../skills/
 const runners = new Set(['audit-make-app-permission.mjs', 'permission-conformance-suite.mjs',
   'write-permission-conformance-suite.mjs', 'principal-response-conformance-suite.mjs']);
 const read = file => fs.readFileSync(path.join(source, file), 'utf8');
-const commands = document => [
-  ...[...document.matchAll(/```(?:bash|sh)\n([\s\S]*?)\n```/g)]
-    .flatMap(match => match[1].replace(/\\\r?\n\s*/g, ' ').split('\n')),
-  ...[...document.replace(/```[\s\S]*?```/g, '').matchAll(/`([^`\n]+)`/g)].map(match => match[1]),
-].map(line => line.trim()).filter(line => line.startsWith('node '))
-  .map(line => ({line, args: line.match(/"[^"]*"|'[^']*'|\S+/g).slice(1)
-    .map(token => token.replace(/^(["'])(.*)\1$/, '$2'))}))
+const commands = document => documentedNodeCommands(document)
   .filter(command => runners.has(path.basename(command.args[0])));
 
 const installedWorkspace = check => {
@@ -70,7 +65,11 @@ const execute = (command, fixture) => {
 for (const file of ['SKILL.md', 'references/testing-and-audit.md']) {
   test(`${file} 的文档命令可在仅安装 Skill 的含空格目录执行`, () => {
     const entries = commands(read(file));
-    for (const runner of runners) assert.ok(entries.some(entry => path.basename(entry.args[0]) === runner), `遗漏验证入口：${runner}`);
+    for (const runner of runners) {
+      // A project copy is a different entry point and cannot cover an omitted installed command.
+      const installed = entries.some(({args, quoted}) => args[0] === '<skill-dir>/scripts/' + runner && quoted[0]);
+      assert.ok(installed, '遗漏验证入口 ' + runner);
+    }
     installedWorkspace(fixture => entries.forEach(entry => execute(entry, fixture)));
   });
 }
@@ -215,8 +214,8 @@ test('权限 0.4.20 同包交接严格只读核验、固定页面、过滤与严
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');
-  assert.match(workflow,/node --test skills\/make-app-permission\/scripts\/test-fixed-service-conformance.mjs/);
-  assert.match(workflow,/node skills\/make-app-permission\/scripts\/test-readonly-write-surface-audit.mjs/);
+  assert.match(workflow,/^\s*node --test --test-reporter=\.\/scripts\/ci\/case-reporter\.mjs skills\/make-app-permission\/scripts\/test-fixed-service-conformance\.mjs\s*$/m);
+  assert.match(workflow,/^\s*node --test-reporter=\.\/scripts\/ci\/case-reporter\.mjs skills\/make-app-permission\/scripts\/test-readonly-write-surface-audit\.mjs\s*$/m);
   assert.doesNotMatch(guide, /--filter\s+@app\/service\s+test\s+--\s+readonly-write-reject/);
   assert.match(guide, /--dir apps\/service exec node --test test\/readonly-write-reject\.test\.mjs/);
   for (const text of [entry,guide]) assert.match(text,/fixed-service-verification\.md/);
