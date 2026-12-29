@@ -575,3 +575,195 @@ test('跨组件行源的映射分页源也要求同一输入和正确依赖',t=>
       code===2 ? /record_row_owner_requires_review: .*Owner\.tsx:4/ : rowFailure);
   }
 });
+
+const hookProvider = `import { createContext, useContext, useMemo } from 'react';
+import { canUseEntityOperation } from './runtime';
+const PermissionContext = createContext(null);
+export function PermissionProvider({ access, children }) {
+  const value = useMemo(() => ({
+    access,
+    canUse: (entityKey, permissionKey) => canUseEntityOperation(access, entityKey, permissionKey),
+  }), [access]);
+  return <PermissionContext.Provider value={value}>{children}</PermissionContext.Provider>;
+}
+export const usePermission = () => useContext(PermissionContext) ?? { access: null, canUse: () => false };`;
+
+const hookObjectPage = `import { usePermission } from '../permissions/PermissionProvider';
+export function HookObjectPage({ entity, visibleFields, result, items }) {
+  const permission = usePermission();
+  const canRead = permission.canUse(entity.key, DATA_RECORD_READ);
+  return (
+    <div>
+      {visibleFields.length > 0 ? (
+        <RecordTable entityKey={entity.key} rows={canRead ? result.records : []} />
+      ) : null}
+    </div>
+  );
+}`;
+
+for (const [label, provider, page, code] of [
+  ['已证明 Context Hook + JSX 条件分支清行', hookProvider, hookObjectPage, 0],
+  ['解构 Context Hook + 匹配 access 属性', hookProvider,
+    hookObjectPage
+      .replace('const permission = usePermission();\n  const canRead = permission.canUse(entity.key, DATA_RECORD_READ);',
+        'const { canUse, access } = usePermission();\n  const canRead = canUse(entity.key, DATA_RECORD_READ);')
+      .replace('<RecordTable entityKey={entity.key}', '<RecordTable entityKey={entity.key} access={access}'), 0],
+  ['Provider 伪造 canUse 恒为 true 必拒', hookProvider.replace('canUseEntityOperation(access, entityKey, permissionKey)', 'true'), hookObjectPage, 1],
+  ['Provider fallback 恒为 true 必拒', hookProvider.replace('canUse: () => false', 'canUse: () => true'), hookObjectPage, 1],
+  ['JSX 分支内未清行必拒', hookProvider, hookObjectPage.replace('canRead ? result.records : []', 'result.records'), 1],
+  ['对象键不一致必拒', hookProvider, hookObjectPage.replace('permission.canUse(entity.key', 'permission.canUse(other.key'), 1],
+  ['误用元数据权限替代记录读权必拒', hookProvider, hookObjectPage.replace('DATA_RECORD_READ', 'META_ENTITY_READ'), 1],
+  ['内层箭头形参遮蔽 canRead 必拒', hookProvider,
+    hookObjectPage.replace('<RecordTable entityKey={entity.key} rows={canRead ? result.records : []} />',
+      '{items.map(canRead => <RecordTable entityKey={entity.key} rows={canRead ? result.records : []} />)}'), 1],
+  ['表格 access 属性与 Hook 权威不一致必拒', hookProvider,
+    hookObjectPage.replace('<RecordTable entityKey={entity.key}', '<RecordTable entityKey={entity.key} access={otherAccess}'), 1],
+]) test('Context Hook 行清零静态证明 ' + label, t => {
+  const result = fixture(t, {
+    'apps/ui/src/features/permissions/PermissionProvider.tsx': provider,
+    'apps/ui/src/features/objects/HookObjectPage.tsx': page,
+  })('--strict-warnings');
+  expect(result, code, code ? rowFailure : undefined);
+});
+
+const repoGateway = `export class GatewayClient {
+  constructor(readonly config: { gatewayOrigin: string }) {}
+  url(path: string, scope: 'make' | 'iam' = 'make'): string {
+    return \`\${this.config.gatewayOrigin}\${scope === 'iam' ? '/api/make' : '/make'}\${path}\`;
+  }
+  async fetchRaw(context: any, path: string, options: { method?: string; target?: string; body?: unknown; rawBody?: Uint8Array; scope?: 'make' | 'iam'; signal?: AbortSignal } = {}): Promise<Response> {
+    let body: BodyInit | undefined;
+    if (options.rawBody) {
+      body = options.rawBody as BodyInit;
+    } else if (options.body !== undefined) {
+      body = JSON.stringify(options.body);
+    }
+    const method = options.method ?? (body ? 'POST' : 'GET');
+    return fetch(this.url(path, options.scope ?? 'make'), {
+      method,
+      headers: {
+        cookie: context?.cookie ?? '',
+        authorization: context?.authorization ?? '',
+        'x-forwarded-host': context?.forwardedHost ?? '',
+        'x-make-target': options.target ?? '',
+      },
+      body,
+      signal: options.signal,
+    });
+  }
+  async requestJson<T>(context: any, path: string, options: { method?: string; target?: string; body?: unknown; rawBody?: Uint8Array; scope?: 'make' | 'iam'; signal?: AbortSignal } = {}): Promise<{ data: T }> {
+    const response = await this.fetchRaw(context, path, options);
+    return { data: await response.json() as T };
+  }
+}`;
+
+const repoCurrentContext = `import type { GatewayClient } from './gateway.js';
+export class CurrentContextRepo {
+  constructor(private readonly gateway: GatewayClient) {}
+  async get(context: unknown, signal?: AbortSignal): Promise<{ userId: string; tenantId: string }> {
+    const res = await this.gateway.requestJson<{ userId?: string; tenantId?: string }>(context, '/auth/current-context', { method: 'GET', signal });
+    if (!res.data.userId || !res.data.tenantId) throw new Error('UNAUTHENTICATED');
+    return { userId: res.data.userId, tenantId: res.data.tenantId };
+  }
+}`;
+
+const repoPermission = `import type { CurrentContextRepo } from './context.js';
+import type { GatewayClient } from './gateway.js';
+export class PermissionRepo {
+  constructor(
+    private readonly gateway: GatewayClient,
+    private readonly currentContext: CurrentContextRepo,
+    private readonly appKey: string,
+  ) {}
+  async getPrincipalPermission(context: unknown, signal?: AbortSignal): Promise<unknown> {
+    const user = await this.currentContext.get(context, signal);
+    const scope = \`make://\${user.tenantId}/meta/app/\${this.appKey}\`;
+    const response = await this.gateway.requestJson<unknown>(
+      context,
+      '/iam/v1/principal/permission',
+      {
+        method: 'POST',
+        target: 'MakeService.GetResource',
+        body: { scope },
+        signal,
+        scope: 'iam',
+      },
+    );
+    return response.data;
+  }
+}`;
+
+const repoConfig = `export function loadConfig(env = process.env) {
+  const appKey = env.MAKE_APP_KEY;
+  if (!appKey) throw new Error('MAKE_APP_KEY required');
+  return { appKey, gatewayOrigin: 'https://gateway.example' };
+}`;
+
+const repoBootstrap = `import { loadConfig } from './config.js';
+import { CurrentContextRepo } from './context.js';
+import { GatewayClient } from './gateway.js';
+import { PermissionRepo } from './permission.js';
+export function registerRoutes(app: any) {
+  const config = loadConfig();
+  const gateway = new GatewayClient(config);
+  const currentContext = new CurrentContextRepo(gateway);
+  const permissions = new PermissionRepo(gateway, currentContext, config.appKey);
+  app.get('/api/make/app/principal/permission', (req: any) => permissions.getPrincipalPermission(req));
+  app.get('/api/make/app/schema', () => ({ entities: [{ key: 'order', properties: { fields: [], createFields: [] } }] }));
+}`;
+
+const repoFiles = (overrides = {}) => ({
+  [serviceFile]: '',
+  'apps/service/src/gateway.ts': repoGateway,
+  'apps/service/src/context.ts': repoCurrentContext,
+  'apps/service/src/permission.ts': repoPermission,
+  'apps/service/src/config.ts': repoConfig,
+  'apps/service/src/bootstrap.ts': repoBootstrap,
+  ...overrides,
+});
+
+for (const [label, overrides, code] of [
+  ['标准 Repository 三参类方法透传 + 可信上下文与配置 appKey', {}, 0],
+  ['调用侧注入浏览器 filter 必拒', {
+    'apps/service/src/permission.ts': repoPermission.replace('body: { scope },', 'body: { scope, filter: req.body.filter },'),
+  }, 1],
+  ['调用侧硬编码 filter 未对照须复核', {
+    'apps/service/src/permission.ts': repoPermission.replace('body: { scope },', 'body: { scope, filter: { expression: "permissionKey in [\'data.record.read\']" } },'),
+  }, 2],
+  ['调用侧使用非 POST 须复核', {
+    'apps/service/src/permission.ts': repoPermission.replace("method: 'POST'", "method: 'GET'"),
+  }, 2],
+  ['调用侧传浏览器 rawBody 必拒', {
+    'apps/service/src/permission.ts': repoPermission.replace('body: { scope },', 'body: { scope }, rawBody: req.body,'),
+  }, 1],
+  ['调用侧传动态 rawBody 须复核', {
+    'apps/service/src/permission.ts': repoPermission.replace('body: { scope },', 'body: { scope }, rawBody: rawPayload,'),
+  }, 2],
+  ['Gateway 封装内部注入浏览器 filter 必拒', {
+    'apps/service/src/gateway.ts': repoGateway.replace('JSON.stringify(options.body)', 'JSON.stringify({ ...options.body, filter: req.body.filter })'),
+  }, 1],
+  ['Gateway 封装内部改写 body 须复核', {
+    'apps/service/src/gateway.ts': repoGateway.replace('JSON.stringify(options.body)', 'JSON.stringify({ ...options.body, extra: true })'),
+  }, 2],
+  ['实例化传入浏览器 appKey 必拒', {
+    'apps/service/src/bootstrap.ts': repoBootstrap.replace('config.appKey', 'req.query.appKey'),
+  }, 1],
+  ['实例化传入未证明动态 appKey 须复核', {
+    'apps/service/src/bootstrap.ts': repoBootstrap.replace('config.appKey', 'resolveDynamicKey()'),
+  }, 2],
+  ['CurrentContext 从请求头读 tenantId 必拒', {
+    'apps/service/src/context.ts': repoCurrentContext.replace('res.data.tenantId', 'context.headers["x-tenant-id"]'),
+  }, 1],
+  ['CurrentContext 未请求 current-context 须复核', {
+    'apps/service/src/context.ts': repoCurrentContext.replace('/auth/current-context', '/custom/me'),
+  }, 2],
+  ['gateway 字段非 readonly 须复核', {
+    'apps/service/src/permission.ts': repoPermission.replace('private readonly gateway:', 'private gateway:'),
+  }, 2],
+  ['config 动态派生非环境变量 appKey 须复核', {
+    'apps/service/src/config.ts': repoConfig.replace('env.MAKE_APP_KEY', 'computeDynamicKey()'),
+  }, 2],
+]) test('Repository 静态 IAM 传输与范围核验 ' + label, t => {
+  const result = fixture(t, repoFiles(overrides))('--strict-warnings');
+  expect(result, code, iamDiagnostic[code]);
+});

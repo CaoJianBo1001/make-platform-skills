@@ -1,8 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, rmSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { hasDirectCiNodeCommand } from './lib/ci-node-test-command.mjs';
 
 async function example() {
   const guide = await readFile(new URL('../skills/make-app-auth/references/auth-app-context.md', import.meta.url), 'utf8')
@@ -130,5 +136,24 @@ test('secondary chapters link to the app context authority', async () => {
     'skills/make-app-auth/references/service-fronted-node-example.md']) {
     const text = await readFile(new URL(`../${file}`, import.meta.url), 'utf8');
     assert.match(text, /\]\([^\n)]*auth-app-context\.md(?:#[^\n)]*)?\)/u, file);
+  }
+});
+
+test('current-context conformance suite stays in CI and runs from an isolated installed skill copy', async () => {
+  const workflow = await readFile(new URL('../.github/workflows/skill-metadata-lint.yml', import.meta.url), 'utf8');
+  assert.ok(hasDirectCiNodeCommand(workflow, 'skills/make-app-auth/scripts/test-current-context-conformance-suite.mjs'),
+    'the executable auth contract regression must remain a continuous CI gate');
+
+  const sourceSkillDir = fileURLToPath(new URL('../skills/make-app-auth', import.meta.url));
+  const tempRoot = mkdtempSync(path.join(tmpdir(), 'make auth portable '));
+  try {
+    const copiedSkill = path.join(tempRoot, 'make-app-auth');
+    cpSync(sourceSkillDir, copiedSkill, { recursive: true });
+    const script = path.join(copiedSkill, 'scripts/test-current-context-conformance-suite.mjs');
+    const result = spawnSync(process.execPath, [script], { encoding: 'utf8', timeout: 60000 });
+    assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+    assert.match(`${result.stdout}${result.stderr}`, /2 valid hosts, 14 regression hosts/);
+  } finally {
+    rmSync(tempRoot, { recursive: true, force: true });
   }
 });

@@ -24,6 +24,34 @@ export function importedSource(sources, files, owner, name) {
   return targets.length === 1 ? targets[0] : undefined;
 }
 
+export function importedTypeSource(sources, files, owner, name) {
+  const file = files[sources.indexOf(owner)];
+  if (!file) return;
+  const mask = codeMask(owner);
+  const targets = [];
+  for (const match of owner.matchAll(/\bimport(?:\s+type)?\s*\{([^}]+)\}\s*from\s*(['"])([^'"]+)\2/g)) {
+    if (!mask.startsWith('import', match.index)) continue;
+    const specifier = match[3];
+    if (!/^\.[\s\S]+$/.test(specifier)) continue;
+    let exportedName = null;
+    for (const raw of match[1].split(',')) {
+      const clean = raw.trim().replace(/^type\s+/, '').trim();
+      if (!clean) continue;
+      const parts = clean.split(/\s+as\s+/).map(part => part.trim()).filter(Boolean);
+      if (parts.length === 1 && parts[0] === name) exportedName = parts[0];
+      else if (parts.length === 2 && parts[1] === name) exportedName = parts[0];
+    }
+    if (!exportedName) continue;
+    const target = path.resolve(path.dirname(file), specifier).replace(/\.[cm]?[jt]sx?$/, '');
+    for (const [index, candidate] of files.entries()) {
+      if (path.resolve(candidate).replace(/\.[cm]?[jt]sx?$/, '') === target) {
+        targets.push({ source: sources[index], exportedName });
+      }
+    }
+  }
+  return targets.length === 1 ? targets[0] : undefined;
+}
+
 export function functionParts(source, name, local = false) {
   if (!source) return;
   const mask = codeMask(source);

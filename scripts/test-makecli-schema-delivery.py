@@ -46,7 +46,6 @@ class DeliverySchema(unittest.TestCase):
         self.cfg = self.folder / "config"
         self.cfg.mkdir()
         (self.cfg / "credentials").write_text("[fixture]\naccess_token = fixture-profile\n")
-        (self.cfg / "config").write_text("[fixture]\nX-Tenant-ID = 117\nX-Operator-ID = 23\n")
         self.db = {"entity": {}, "relation": {}}
         self.writes = []
         self.requests = []
@@ -108,9 +107,11 @@ class DeliverySchema(unittest.TestCase):
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        (self.cfg / "config").write_text(
+            f"[fixture]\nmeta-server-url = http://127.0.0.1:{server.server_port}\nX-Tenant-ID = 117\nX-Operator-ID = 23\n"
+        )
         self.env = {"HOME": str(self.folder), "PATH": str(bindir) + os.pathsep + os.environ["PATH"],
                     "MAKE_CLI_CONFIG_DIR": str(self.cfg), "MAKE_CLI_UPDATE_NOTIFIER": "false",
-                    "MAKE_META_SERVER_URL": "http://127.0.0.1:" + str(server.server_port),
                     "MAKECLI_SKILL_DIR": str(root / "skills/makecli"), "MAKE_SCHEMA_DIR": str(self.docs),
                     "MAKE_SCHEMA_CONTEXT": "test", "MAKE_SCHEMA_PROFILE": "fixture", "MAKE_SCHEMA_APP_KEY": "trial",
                     "HTTP_PROXY": "http://127.0.0.1:1", "HTTPS_PROXY": "http://127.0.0.1:1", "NO_PROXY": "127.0.0.1,localhost"}
