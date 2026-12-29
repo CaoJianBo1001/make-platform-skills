@@ -1,14 +1,39 @@
 #!/usr/bin/env node
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const [sourceRootArg, installedRootArg] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const [sourceRootArg, installedRootArg, expected] = args;
+const scriptsMode = sourceRootArg === '--scripts-sha256';
 
-if (!sourceRootArg || !installedRootArg) {
+if (!sourceRootArg || !installedRootArg || args.length > (scriptsMode ? 3 : 2)
+  || (expected !== undefined && !/^[a-f0-9]{64}$/.test(expected))) {
   console.error(
-    'usage: node check-installed-skill-sync.mjs <source-skill-dir> <installed-skill-dir>',
+    'usage: node check-installed-skill-sync.mjs <source-skill-dir> <installed-skill-dir>\n' +
+    '       node check-installed-skill-sync.mjs --scripts-sha256 <scripts-dir> [expected-sha256]',
   );
   process.exitCode = 2;
+} else if (scriptsMode) {
+  try {
+    const files = collectFiles(installedRootArg).map(file => file.split(path.sep).join('/')).sort();
+    if (!files.includes('audit-make-app-permission.mjs')) throw new Error('missing audit entry');
+    const digest = createHash('sha256');
+    for (const file of files) {
+      const bytes = fs.readFileSync(path.join(installedRootArg, file));
+      digest.update(file).update('\0').update(createHash('sha256').update(bytes).digest());
+    }
+    const actual = digest.digest('hex');
+    if (expected === undefined) console.log(actual);
+    else if (actual === expected) console.log(`scripts sha256: PASS (${actual})`);
+    else {
+      console.error(`scripts sha256: FAIL expected=${expected} actual=${actual}`);
+      process.exitCode = 1;
+    }
+  } catch (error) {
+    console.error(`scripts sha256: ERROR: ${error.message}`);
+    process.exitCode = 2;
+  }
 } else {
   const sourceRoot = path.resolve(sourceRootArg);
   const installedRoot = path.resolve(installedRootArg);

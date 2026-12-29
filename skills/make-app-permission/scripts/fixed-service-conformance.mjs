@@ -6,7 +6,7 @@ import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { closingIndex, escapePattern, splitTopLevel, stripComments } from './permission-source-expressions.mjs';
 import { jsxTags, mutated, scopeAt } from './permission-source-bindings.mjs';
-import { cataloguePaths, localPath, replacementPath, routeLiteral, routeUnits, sessionPath } from './fixed-route-bindings.mjs';
+import { cataloguePaths, comparisonPaths, localPath, replacementPath, routeLiteral, routeUnits, sessionPath } from './fixed-route-bindings.mjs';
 
 import { observeFixedRows } from './fixed-service-rows.mjs';
 
@@ -105,7 +105,7 @@ function routePaths(units,unit,imports) {
     const value = text.slice(m.index+m[0].length);
     if (/^path\s*:/.test(m[0]) && localPath(unit,tags,scopeAt(mask,m.index).at(-1),m.index))continue;
     if (m[0].startsWith('.')) {
-      const path=replacementPath(text,mask,m.index);
+      const path=replacementPath(unit,m.index);
       if(path){add(path);continue}
     }
     const path = value.match(/^(['"\x60])([^'"\x60]+)\1(?=\s*(?:[,;)}\/>]|$))/u)?.[2];
@@ -119,8 +119,17 @@ function routePaths(units,unit,imports) {
     }
     const comparison=/^pathname/.test(m[0]);
     const literal=comparison?value.match(/^(['"\x60])([^'"\x60]+)\1(?=\s*(?:&&|\|\||\?(?![?.])))/)?.[2]:undefined;
-    const route=path??literal??(comparison||/^path\s*:/.test(m[0])?routeLiteral(units,unit,value,comparison,m.index):undefined);
-    add(route,m);
+    if(comparison&&!literal&&!path){
+      const choices=comparisonPaths(unit,m.index,value);
+      if(choices){for(const choice of choices)add(choice,m);continue;}
+    }
+    try {
+      const route=path??literal??(comparison||/^path\s*:/.test(m[0])?routeLiteral(units,unit,value,comparison,m.index):undefined);
+      add(route,m);
+    } catch (error) {
+      error.site={file:unit.file,line:text.slice(0,m.index).split('\n').length};
+      throw error;
+    }
   }
   for (const m of text.matchAll(/(['"])path\1\s*:\s*/g)) {
     if (mask[m.index]==='_' && /^\s*:\s*$/.test(mask.slice(m.index+6,m.index+m[0].length))) {

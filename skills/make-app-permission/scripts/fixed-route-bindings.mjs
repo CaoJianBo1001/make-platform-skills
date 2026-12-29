@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
-import {closingIndex,codeMask,escapePattern,splitTopLevel,stripComments} from './permission-source-expressions.mjs';
-import {mutated,namedImports,scopeAt} from './permission-source-bindings.mjs';
+import {closingIndex,codeMask,declarations,escapePattern,parseCall,splitTopLevel,stripComments} from './permission-source-expressions.mjs';
+import {blockEnd,mutated,namedImports,scopeAt} from './permission-source-bindings.mjs';
+import {permissionKeyBindings} from './readonly-write-surface-audit.mjs';
 
 function exportedSource(units,owner,name,specifier) {
   if(specifier.startsWith('.')) {
@@ -129,10 +130,34 @@ export function cataloguePaths(units,consumer,path,result,end,input) {
 export function routeUnits(sources,files) {
   return sources.map((source,index)=>{
     const text=stripComments(source);
-    return {text,mask:codeMask(text),file:files?.[index]};
+    // Only files with a relevant call need lexical resolution.
+    let bindings;
+    return {text,mask:codeMask(text),file:files?.[index],
+      bindingAt:(name,at)=>(bindings??=permissionKeyBindings(text)).resolve(name,at)};
   });
 }
 
+const routerHook=({text,mask,bindingAt},name,at)=>!bindingAt(name,at)&&namedImports(text,mask).some(i=>
+  /^react-router(?:-dom)?$/.test(i.specifier)&&i.names.includes(name));
+
+// React Router supplies both locations to this predicate. Comparing them
+// declares no destination. Other pathname expressions are still scanned.
+export function comparisonPaths(unit,at,value) {
+  const {text,mask}=unit;
+  const before=mask.slice(0,at);
+  if (/^nextLocation\.pathname\s*(?:&&|\|\||[),;]|$)/.test(value) &&
+      /(?<![\w$.])useBlocker\s*\(\s*\(\s*\{\s*currentLocation\s*,\s*nextLocation\s*\}\s*\)\s*=>[\w\s(!&|]*\bcurrentLocation\.$/.test(before) &&
+      routerHook(unit,'useBlocker',at)) return [];
+
+  // A local conditional address contributes BOTH paths to coverage.
+  const name=value.match(/^(\w+)\s*(?=&&|\|\||\?(?![?.])|[,;)}]|$)/)?.[1];
+  if(!name)return;
+  const open=scopeAt(mask,at).at(-1);
+  const bindings=declarations(text).filter(d=>d.name===name && d.end<at && scopeAt(mask,d.index).at(-1)===open);
+  if(bindings.length!==1 || new RegExp('\\b'+name+'\\b|=>').test(before.slice(bindings[0].end)))return;
+  const choice=bindings[0].expression.match(/^\w+\s*\?\s*(['"])(\/[\w./-]*)\1\s*:\s*(['"])(\/[\w./-]*)\3$/);
+  if(choice)return [choice[2],choice[4]];
+}
 
 // A data object's path is not a route when it is a typed member, a local
 // pathname bookmark, or a value passed inline to a non-routing UI control.
@@ -168,14 +193,30 @@ export function sessionPath(mask,open) {
 
 // An editor can remember a replacement address. Require its encoded record
 // builder and include that page in the same bidirectional coverage check.
-export function replacementPath(text,mask,at) {
+export function replacementPath(unit,at) {
+  const {mask,bindingAt}=unit;
   const owner=mask.slice(0,at).match(/\b(\w+)$/)?.[1];
   if(!owner||!/^\.path\s*=\s*path\s*;/.test(mask.slice(at)))return;
   const call=mask.slice(0,at).match(/\bconst\s+path\s*=\s*(\w+)\s*\(\s*\w+\s*\)\s*;\s*if\s*\([^;]*\b(\w+)\.path\s*===\s*path\)\s*return;\s*\w+$/);
   if(!call||call[2]!==owner)return;
-  const builders=[...mask.matchAll(new RegExp('\\bconst\\s+'+escapePattern(call[1])+'\\s*=\\s*','g'))];
-  if(builders.length!==1)return;
-  const pos=builders[0].index+builders[0][0].length;
-  const match=text.slice(pos).match(/^\((\w+)\s*:\s*string\)\s*=>\s*(['"])(\/[\w/-]+\/)\2\s*\+\s*encodeURIComponent\(\1\)\s*;/);
-  if(match&&/^\s*\.path\s*=\s*path\s*;\s*(?:const\s+[^;]+;\s*)*void\s+\w+\(\{pathname:path[,}]/.test(mask.slice(at)))return match[3]+':id';
+  const builder=bindingAt(call[1],call.index)?.decl;
+  const match=builder?.kind==='const' && builder.expression.match(/^\((\w+)\s*:\s*string\)\s*=>\s*(['"])(\/[\w/-]+\/)\2\s*\+\s*encodeURIComponent\(\1\)$/);
+  if(!match)return;
+  const block=scopeAt(mask,at).at(-1);
+  const after=mask.slice(at,blockEnd(mask,block));
+  for (const statement of splitTopLevel(after,';').slice(1)) {
+    if(/^void\s+/.test(statement)){
+      const move=parseCall(statement.slice(4));
+      const nav=move && bindingAt(move.name,at)?.decl;
+      if(nav?.kind!=='const'||nav.end>=at||!/^useNavigate\s*\(\s*\)$/.test(nav.expression)||
+          !routerHook(unit,'useNavigate',nav.index))return;
+      const target=move.args[0];
+      if(!target.startsWith('{')||closingIndex(target,0)!==target.length-1)return;
+      const [pathname,...rest]=parts(target);
+      if(!/^pathname\s*:\s*path$/.test(pathname)||!rest.every(field=>/^(?:search|hash)(?:\s*:.+)?$/s.test(field)))return;
+      return match[3]+':id';
+    }
+    if(!/^(?:const\s+|if\s*\([^()]*\)\s*[\w.]+\()/.test(statement) ||
+      /\b(?:path|pathname|navigate|return|throw|break|continue)\b|=>/.test(statement))return;
+  }
 }

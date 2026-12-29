@@ -696,6 +696,9 @@ export function principalFilterSignals(source, resolveImport = () => undefined, 
     });
     const directTarget = call.args.length===3 && urlIndex===0 && /^(['"])MakeService\.GetResource\1$/.test(stable(call.args[1]));
     const gateway = option ? undefined : gatewayBinding(text,code,call);
+    // A joined target is evidence only on a bound IAM transport, never on
+    // another helper in the same file. Scope is checked separately below.
+    if (!option) extra.observeTarget?.(known && gateway?.bodyIndex===2);
     function inspect(value, fixed) {
       if (supplied(value)) note('untrusted');
       else if (fixed && known && transports.has(call.name)) note('literal','literal filter requires paired evidence',fixed);

@@ -1,7 +1,7 @@
 import { mixed } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { navigationGate } from '../skills/make-app-permission/scripts/permission-navigation-signals.mjs';
+import { navigationEvidence, navigationGate } from '../skills/make-app-permission/scripts/permission-navigation-signals.mjs';
 
 const gate = 'canUseEntityOperation(access, item.entityKey, META_ENTITY_READ)';
 const file = '/app/Page.tsx', wrapperFile = '/app/ObjectListViews.tsx';
@@ -473,5 +473,23 @@ test('Major #2: conditional rendering slots, logical &&, chained ternaries, let 
       `;
       assert.equal(navigationGate([entry(source, '/app/ConditionalShell.tsx')]), expected, `${wrapperKind}: ${label}`);
     }
+  }
+});
+
+test('组件内构造的菜单按实际消费位置诊断，不将隐藏菜单的外壳调用判为未授权入口', () => {
+  const shell = entry(`export function Frame({pending = false, compact}) {
+    const links = [{key:'/list'}];
+    return !pending && (compact
+      ? <Menu items={links}/>
+      : <Sidebar items={links}/>);
+  }`, wrapperFile);
+  const callers = entry(`import {Frame, Frame as Layout} from './ObjectListViews';
+    function View({waiting}) { return waiting
+      ? <Frame pending/>
+      : <Layout/>; }`);
+  for (const entries of [[callers, shell], [shell, callers]]) {
+    const result = navigationEvidence(entries);
+    assert.equal(result.verified, false);
+    assert.deepEqual(result.missingGates, [4,5].map(line => ({file: wrapperFile, line})));
   }
 });
