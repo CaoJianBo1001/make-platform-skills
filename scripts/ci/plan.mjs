@@ -1,6 +1,7 @@
 // Plan from the protected target's floor plus newly discovered tests. A PR
 // dropping a script must not silently remove the obligation to execute it.
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { isTestEntry } from './entry-types.mjs';
 import { releaseChannels } from './publication.mjs';
 import { preflightDistribution } from './skill-review/scan.mjs';
 import { ignoredEntry } from './skill-review/installation.mjs';
@@ -9,7 +10,6 @@ import { join } from 'node:path';
 const rootScript = /^scripts\/test-[^/]+\.mjs$/;
 // Only direct, non-hidden files are covered by the separate shell glob.
 const selfTest = /^scripts\/ci\/tests\/[^./][^/]*\.test\.mjs$/;
-const testEntry = /^(?:test(?:[-_].+)?|.+[._-](?:test|spec))\.(?:[cm]?[jt]s|py)$/;
 const present = (s) => typeof s === 'string' && Boolean(s.trim());
 
 export function discover(root, policy = {}) {
@@ -20,7 +20,7 @@ export function discover(root, policy = {}) {
       if (ignoredEntry(entry.name)) continue;
       const file = folder + '/' + entry.name;
       if (entry.isDirectory()) visit(file);
-      if (entry.isFile() && (explicit.has(file) || testEntry.test(entry.name))) files.push(file);
+      if (entry.isFile() && (explicit.has(file) || isTestEntry(entry.name))) files.push(file);
     }
   }
   for (const folder of ['scripts', 'skills']) visit(folder);

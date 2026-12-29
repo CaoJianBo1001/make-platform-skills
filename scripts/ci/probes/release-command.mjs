@@ -35,12 +35,25 @@ function safeSegment(value) {
 // still reject interpolation, shell operators and concatenated fragments.
 const unquote = (word) => word.replace(/^(['"])(.+)\1$/, '$2');
 
+// These switches take no value. They locate the script but are not replayed:
+// silently dropping a switch on a real test would change its semantics.
+const runFlags = new Set([
+  '--parallel',
+  '--stream',
+  '--silent',
+  '--recursive',
+  '-r',
+  '--aggregate-output',
+  '--if-present',
+]);
+
 function command(text) {
-  if (!candidate(text)) return [];
   const words = text
     .trim()
     .split(/[ \t]+/)
     .map(unquote);
+  if (!candidate(words.join(' '))) return [];
+  if (/[;&|\r\n]/.test(text.trim())) return [null];
   if (words[0] === 'corepack') words.shift();
   if (words.shift() !== 'pnpm') return [null];
   if (words[0] === '--dir') {
@@ -60,22 +73,36 @@ function command(text) {
     return [{ dir, selector }];
   }
   let name,
-    strict = false;
+    strict = false,
+    unsupported = false;
   while (words[0]?.startsWith('-')) {
     const flag = words.shift();
     if (flag === '--fail-if-no-match' && !strict) strict = true;
     else if (!name && ['--filter', '-F'].includes(flag)) name = words.shift();
     else if (!name && flag.startsWith('--filter=')) name = unquote(flag.slice('--filter='.length));
+    else if (runFlags.has(flag)) unsupported = true;
     else return [null];
   }
   if (!name || name.length > 160 || !literal.test(name)) return [null];
-  if (words[0] === 'run') words.shift();
-  // Only the script name identifies a test. Neither a filter nor a build argument does.
-  if (words[0] !== 'test') {
-    if (/^(?:-|test\b)/.test(words[0]) || words.includes('--test') || /[;&|]/.test(text)) return [null];
+  const run = words[0] === 'run';
+  if (run) {
+    words.shift();
+    while (runFlags.has(words[0])) {
+      unsupported = true;
+      words.shift();
+    }
+  }
+  const script = words.shift();
+  if (script !== 'test') {
+    // An explicit script owns its arguments. Without run, distinguish
+    // forwarded arguments after -- from a possible runner's own --test.
+    if (!script || /^(?:-|test\b)/.test(script) || /[$`]/.test(script)) return [null];
+    const option = words.indexOf('--test');
+    const separator = words.indexOf('--');
+    if (!run && option >= 0 && (separator < 0 || option < separator)) return [null];
     return [];
   }
-  words.shift();
+  if (unsupported) return [null];
   if (words[0] === '--') words.shift();
   if (!words.length) return [{ name, strict }];
   const selector = localPath(words[0]);
@@ -208,7 +235,8 @@ export function workspaceTests(document) {
         if (typeof script === 'string') result.push(...command(script));
       }
     } catch {
-      if (candidate(body)) result.push(null);
+      // Broken JSON cannot be replayed. Keep quoted options visible for review.
+      if (candidate(body.replace(/\\?["']/g, ' '))) result.push(null);
     }
   }
   return result;

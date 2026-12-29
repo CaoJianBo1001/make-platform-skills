@@ -11,45 +11,71 @@ function advance(column, spaces) {
 }
 
 const listMarker = /^([-+*]|\d{1,9}[.)])([ \t]+|$)/;
-// 引用正文允许下一行省略 >，引用标题则不能延续为同一段。
-const heading = /^(?:>[ \t]{0,4})*#{1,6}(?:\s|$)/;
+const heading = /^#{1,6}(?:\s|$)/;
 const separator = /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 const fenceStart = /^(`{3,}|~{3,})(.*)$/;
 
-const startsBlock = (text) => [listMarker, heading, separator, fenceStart].some((pattern) => pattern.test(text));
+const startsBlock = (text) => [/^>/, listMarker, heading, separator, fenceStart].some((pattern) => pattern.test(text));
 
 const withoutCodeBlocks = (content) => {
   let fence;
   let boundary = true;
   let emptyItem = false;
-  // 保存各层列表正文的起始列。退出子列表后，父项续段仍以父项为缩进基准。
-  const columns = [0];
+  // 列表记录相对于父级的正文缩进。引用前的可选空格每行重新计算。
+  const containers = [];
   return content.replace(/<!--[\s\S]*?-->/g, blank).split(/(?<=\n)/).map((line) => {
     const body = line.replace(/\r?\n$/, '');
-    if (!body.trim()) {
-      // 空列表项只可在紧邻的下一行开始正文。
-      if (emptyItem) columns.pop();
-      emptyItem = false;
-      boundary = true;
-      return line;
-    }
-    emptyItem = false;
     const spaces = body.match(/^[ \t]*/)[0];
     let column = advance(0, spaces);
     let text = body.slice(spaces.length);
-    if (fence && column >= columns.at(-1)) {
-      const close = text.match(/^(`+|~+)[ \t]*$/);
-      if (column < columns.at(-1) + 4 && close?.[1].startsWith(fence)) fence = undefined;
-      return blank(line);
+    let base = 0;
+    function enterQuote() {
+      const padding = text.match(/^>([ \t]*)/)[1];
+      base = column + 1 + (padding ? 1 : 0);
+      column = advance(column + 1, padding);
+      text = text.slice(1 + padding.length);
     }
-    // 围栏随其列表项结束。普通段落可省略续行缩进，直到空行或下一个块。
-    fence = undefined;
-    if (column < columns.at(-1)) {
-      if (!boundary && !startsBlock(text)) return line;
-      while (column < columns.at(-1)) columns.pop();
+
+    let depth = 0;
+    for (const width of containers) {
+      if (width === 'quote') {
+        if (column >= base + 4 || !text.startsWith('>')) break;
+        enterQuote();
+      } else {
+        if (text && column < base + width) break;
+        base += width;
+      }
+      depth++;
+    }
+    if (depth < containers.length) {
+      // 普通段落可省略容器前缀。新块结束引用或列表，编号不再受前一段落限制。
+      if (!boundary && text && (column >= base + 4 || !startsBlock(text))) return line;
+      containers.length = depth;
+      fence = undefined;
+      emptyItem = false;
       boundary = true;
     }
-    while (column < columns.at(-1) + 4 && !separator.test(text)) {
+    if (!text) {
+      // 空列表项只可在紧邻的下一行开始正文。
+      if (emptyItem) containers.pop();
+      emptyItem = false;
+      boundary = true;
+      return blank(line);
+    }
+    emptyItem = false;
+    if (fence) {
+      const close = text.match(/^(`+|~+)[ \t]*$/);
+      if (column < base + 4 && close?.[1].startsWith(fence)) fence = undefined;
+      return blank(line);
+    }
+    while (column < base + 4 && !separator.test(text)) {
+      if (text.startsWith('>')) {
+        enterQuote();
+        containers.push('quote');
+        boundary = true;
+        if (!text) return blank(line);
+        continue;
+      }
       const marker = text.match(listMarker);
       // 打断已有段落新开有序列表时起始编号必须为 1；同级换项不受此限制。
       if (!marker || (!boundary && /^\d/.test(marker[1]) && !/^1[.)]$/.test(marker[1]))) break;
@@ -62,14 +88,16 @@ const withoutCodeBlocks = (content) => {
       column = advance(end, marker[2]);
       text = text.slice(marker[0].length);
       // 标记后超过四列的空白中仅一列归标记，其余可构成缩进代码。
-      columns.push(column > end && column <= end + 4 ? column : end + 1);
+      const contentColumn = column > end && column <= end + 4 ? column : end + 1;
+      containers.push(contentColumn - base);
+      base = contentColumn;
       boundary = true;
       if (!text) {
         emptyItem = true;
         return blank(line);
       }
     }
-    const indent = column - columns.at(-1);
+    const indent = column - base;
     if (boundary && indent >= 4) return blank(line);
     const open = indent < 4 && text.match(fenceStart);
     if (open && (open[1][0] !== '`' || !open[2].includes('`'))) {

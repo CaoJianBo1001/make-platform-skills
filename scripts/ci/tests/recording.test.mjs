@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { verifyResults } from '../verify-results.mjs';
@@ -191,3 +191,60 @@ test('跳过父套件时同次运行的同名分组不能代替它，独立补�
   assert.equal(check(record(run.replace('total', 'other') + run)), 'pass');
   assert.equal(check([...record(skip), ...record(run)]), 'pass');
 });
+
+if (process.env.CI_PLATFORM_MODULES) {
+  test('JSX 和 TSX 入口经加载器执行后按真实文件记录成功与失败', (t) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'ci JSX entries '));
+    t.after(() => rmSync(cwd, { recursive: true, force: true }));
+    const loader = join(cwd, 'loader.mjs');
+    writeFileSync(
+      loader,
+      String.raw`
+      import { registerHooks } from 'node:module';
+      import { readFileSync } from 'node:fs';
+      const { transformSync } = await import(process.env.CI_PLATFORM_MODULES + '/esbuild/lib/main.js');
+      registerHooks({
+        load(url, context, next) {
+          const loader = url.match(/\.(jsx|tsx)$/)?.[1];
+          if (!loader) return next(url, context);
+          const { code } = transformSync(readFileSync(new URL(url), 'utf8'), { loader, jsxFactory: 'h' });
+          return { format: 'module', shortCircuit: true, source: code };
+        },
+      });
+    `,
+    );
+    const env = {
+      ...process.env,
+      CI_SUITE: suite,
+      CI_EVIDENCE_DIR: cwd,
+      NODE_OPTIONS: '--import=' + new URL('../record-entry.mjs', import.meta.url).href,
+    };
+    delete env.NODE_TEST_CONTEXT;
+    for (const file of ['scripts/card.test.tsx', 'skills/grid/cell.spec.jsx']) {
+      mkdirSync(dirname(join(cwd, file)), { recursive: true });
+      const task = { ...plan, tasks: [{ file, suite }] };
+      const code = `
+        import assert from 'node:assert/strict';
+        const h = (tag) => tag;
+        assert.equal(<section />, process.argv[2]);
+      `;
+      writeFileSync(join(cwd, file), code);
+      for (const expected of ['section', 'span']) {
+        const passed = expected === 'section';
+        const r = spawnSync(process.execPath, ['--import', loader, file, expected], {
+          cwd,
+          env,
+          encoding: 'utf8',
+        });
+        assert.equal(r.status, passed ? 0 : 1, r.stderr);
+        if (!passed) assert.match(r.stderr, /ERR_ASSERTION/);
+        const log = join(cwd, 'events.jsonl');
+        const events = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(JSON.parse) : [];
+        const status = passed ? 'pass' : 'fail';
+        assert.deepEqual(events, [{ file, suite, status }]);
+        assert.equal(verifyResults(task, { scope: {}, events }).status, status);
+        rmSync(log);
+      }
+    }
+  });
+}

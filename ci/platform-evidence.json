@@ -2,7 +2,7 @@
   "checkers": {
     "runtime-artifacts": "91fd673dafa06b33ffb80109d2c84bb260d3e40ae520ecaaf86c8ad3dd5b4a4d",
     "config-source": "8b3c493ecacc720c3c450855d68e4468dfc72ef12cc1bec7b83c8494498212aa",
-    "release-command": "59faa2e79cc501a60f7be77beed5a6d8967d2a548325a2b08e259a5bcaaf37f4",
+    "release-command": "5d289194881580dcff309c593d1f549e3beccb518161a643315083c320c43b32",
     "readonly": "9a88326c4a3d5974022045d3f6c7057fb6e763a1e89297378791253816579e17",
     "permission": "373971df922a1dbfca1caa3611c9a0d0e77e59f71d747862d2a4c360bb5ac8ef"
   },

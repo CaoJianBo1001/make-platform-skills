@@ -1,4 +1,5 @@
 """Run one registered Python suite and retain its real unittest outcomes."""
+import inspect
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,8 @@ from uuid import uuid4
 if __name__ == "__main__":
     sys.argv = sys.argv[1:]
     script = Path(sys.argv[0]).resolve()
-    target = script.relative_to(Path.cwd().resolve())
+    root = Path.cwd().resolve()
+    target = script.relative_to(root)
     sys.path[0] = str(script.parent)
     sys.dont_write_bytecode = True
     output = Path(os.environ["CI_EVIDENCE_DIR"])
@@ -27,12 +29,37 @@ if __name__ == "__main__":
                     versions[name] = json.loads(manifest.read_text())["version"]
                     break
 
+    def case_parents(case):
+        # unittest discovers imported classes and inherited methods too. Keep
+        # the runner as the entry, but qualify non-local definitions so they
+        # can be required explicitly without satisfying a local namesake.
+        cls = type(case)
+        # runpy restores __main__ before discovery for scripts without a guard.
+        class_file = script if cls.__module__ == "__main__" else getattr(
+            sys.modules.get(cls.__module__), "__file__", None
+        )
+        method = inspect.unwrap(getattr(case, case._testMethodName))
+        code = getattr(method, "__code__", None)
+        sources = []
+        for filename, module in (
+            (class_file, cls.__module__),
+            (getattr(code, "co_filename", None), getattr(method, "__module__", cls.__module__)),
+        ):
+            path = (root / filename).resolve() if filename and not str(filename).startswith("<") else None
+            if path == script:
+                continue
+            # Never emit absolute paths from the runner environment.
+            source = path.relative_to(root).as_posix() if path and root in path.parents else f"<{module}>"
+            if source not in sources:
+                sources.append(source)
+        return [*sources, cls.__qualname__]
+
     def record(status, case=None):
         entry = dict(suite=os.environ["CI_SUITE"], file=str(target), status=status, packages=versions)
         if case is not None:
             entry["invocation"] = invocation
             entry["test"] = case.id().split(".")[-1]
-            entry["parents"] = [type(case).__qualname__]
+            entry["parents"] = case_parents(case)
         with (output / "events.jsonl").open("a", encoding="utf8") as stream:
             print(json.dumps(entry), file=stream)
 

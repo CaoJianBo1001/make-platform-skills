@@ -187,6 +187,42 @@ test('不完整事件和不可信统计不能证明目标执行', () => {
   }
 });
 
+test('短筛选参数整体加引号与无引号等价，测试入口和选择器仍按字面量校验', () => {
+  for (const flag of ['-F', '"-F"', "'-F'", '"--filter"', "'--filter'"]) {
+    const prefix = 'corepack pnpm ' + flag + ' "@scope/catalog" ';
+    assert.deepEqual(workspaceTests(sample(prefix + 'test')), [{ name: '@scope/catalog', strict: false }]);
+    assert.deepEqual(workspaceTests(sample(prefix + '"--fail-if-no-match" run test -- "spec/unit.mjs"')), [
+      { name: '@scope/catalog', strict: true, selector: 'spec/unit.mjs' },
+    ]);
+    assert.deepEqual(workspaceTests(sample('pnpm ' + flag + ' "$PACKAGE" test')), [null]);
+    assert.deepEqual(workspaceTests(sample(prefix + 'test -- "../outside"')), [null]);
+    assert.deepEqual(workspaceTests(sample(prefix + 'test').replace('}}', '}')), [null]);
+  }
+});
+
+test('命令定位区分并行选项、脚本参数和真正无法验证的测试', () => {
+  for (const command of [
+    'pnpm --filter @acme/test --parallel run build',
+    'pnpm --parallel -F @acme/test build',
+    'pnpm -F @acme/test run --parallel build',
+    'pnpm --filter @acme/test run build -- --test',
+    'pnpm --filter worker run lint --test',
+    'corepack pnpm "-F" worker package -- --test',
+  ])
+    assert.deepEqual(workspaceTests(sample(command)), [], command);
+  for (const command of [
+    'pnpm --filter worker --parallel run test',
+    'pnpm -F worker run --parallel test',
+    'pnpm -F worker exec node --test',
+    'pnpm -F worker node --test',
+    'pnpm -F worker run "$ENTRY" --test',
+    'pnpm -F worker run build && pnpm -F worker test',
+    'pnpm -F worker run build\npnpm -F worker test',
+    "pnpm '-F' worker test -- $(command)",
+  ])
+    assert.deepEqual(workspaceTests(sample(command)), [null], command);
+});
+
 test('工作区筛选、目录和构建参数中的 test 不能把构建脚本变成测试示例', () => {
   const commands = [
     'pnpm --filter @foo/test-ui build',
@@ -226,8 +262,9 @@ test('按相同的规范化命令去重排序，无示例与无法解析的示�
 if (process.env.CI_PLATFORM_MODULES) {
   test('观察结果与去重排序后的工作区命令逐一对应', async (t) => {
     const strict = sample('pnpm --filter z --fail-if-no-match test');
-    const loose = sample('pnpm --filter a test');
-    const { root, work } = docs(t, [strict, loose, strict].join('\n'));
+    const loose = sample("pnpm '-F' a test");
+    const build = sample('pnpm --filter @acme/test --parallel run build -- --test');
+    const { root, work } = docs(t, [strict, loose, strict, build].join('\n'));
     const [row] = await releaseCommands(root, work, { modules: process.env.CI_PLATFORM_MODULES });
     assert.deepEqual(row.actual.commands, [
       { spec: { name: 'a', strict: false }, matched: 'executed', unmatched: 0 },

@@ -194,6 +194,8 @@ test('new test entry points are discovered on both platforms, excluding installa
   const files = [
     'scripts/test-sdk.py',
     'scripts/tool.test.js',
+    'scripts/widgets/cell.test.tsx',
+    'skills/new-skill/tests/panel.spec.jsx',
     'skills/new-skill/scripts/test-sdk.py',
     'skills/new-skill/scripts/test_domain.py',
     'skills/new-skill/scripts/test-client.js',
@@ -205,6 +207,8 @@ test('new test entry points are discovered on both platforms, excluding installa
   for (const name of ['.tmp', '.cache', 'node_modules', '__pycache__'])
     write(candidate, 'skills/new-skill/' + name + '/test-ignored.mjs');
   write(candidate, 'skills/new-skill/scripts/contest.js');
+  write(candidate, 'scripts/widgets/test-should-not-run.tsx.snap');
+  write(candidate, 'skills/new-skill/assets/list.jsx');
   write(candidate, 'scripts/test-added.mjs');
   const { plan } = build();
   assert.deepEqual(plan.problems.sort(), files.map((file) => 'unregistered test: ' + file).sort());

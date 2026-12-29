@@ -1,5 +1,5 @@
 // 受保护版本的评审指令。路径仅选择要问的问题，不能证明某条约定适用或已经被违反。
-export const SKILL_POLICY_VERSION = '1.2.5';
+export const SKILL_POLICY_VERSION = '1.2.6';
 
 export const SKILL_RULES = Object.freeze(
   [

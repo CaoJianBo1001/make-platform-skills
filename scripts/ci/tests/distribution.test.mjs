@@ -371,3 +371,42 @@ test('引用标题后未继续引用的缩进代码不算链接，正文可延�
     assert.deepEqual(scan().issues.map(({ target }) => target), ['real.md', 'lazy.md', 'quoted.md'], quote);
   }
 });
+
+test('引用结束后可直接另起任意编号的列表，续段链接与代码按新层级区分', (t) => {
+  const { unit, write, scan } = repository(t);
+  const file = 'skills/reader/references/steps.md';
+  unit('reader', '[安装](references/steps.md)');
+  for (const [prefix, marker, indent] of [
+    ['1. 准备\n\n> 注意版本', '2.', ''],
+    ['1. 准备\n\n> 注意版本\n', '2.', ''],
+    ['> 注意版本\n省略引用标记的续行', '12)', ''],
+    ['- 父项\n  > > 引用', '3.', '  '],
+  ]) {
+    const body = indent + ' '.repeat(marker.length + 1);
+    const lines = [
+      ...prefix.split('\n'), indent + marker + ' 安装依赖', '',
+      body + ' [说明](guide.md)', '', body + '    [代码](sample.md)',
+    ];
+    write(file, lines.join('\r\n'));
+    assert.deepEqual(
+      scan().issues.map(({ reason, target, location }) => [reason, target, location]),
+      [['missing_link_target', 'guide.md', file + ':' + (lines.length - 2)]],
+      prefix,
+    );
+  }
+  write('skills/reader/references/guide.md', '# 指南');
+  assert.deepEqual(scan().issues, []);
+});
+
+test('引用中的懒续行保留真实链接，同段编号不新开列表，引用内外代码互不干扰', (t) => {
+  const { unit, scan } = repository(t);
+  unit('reader', [
+    '> 说明', '    [续行](lazy.md)', '> 2. 同一段中的编号', '>', '>     [引用内代码](sample.md)',
+    '', '- 已结束的列表', '> 新引用', '', '    [引用外代码](sample.md)',
+    '', '> > 嵌套说明', '> 8) 引用中的列表', '>', '>     [链接](item.md)',
+    '>', '>        [列表内代码](sample.md)',
+    '', '> ~~~md', '> [引用围栏](sample.md)', '2. 引用结束', '', '    [链接](real.md)',
+    '', '普通段落', '2. 仍属段落', '', '    [代码](sample.md)',
+  ].join('\n'));
+  assert.deepEqual(scan().issues.map(({ target }) => target), ['lazy.md', 'item.md', 'real.md']);
+});

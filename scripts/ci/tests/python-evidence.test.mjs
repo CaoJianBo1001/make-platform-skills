@@ -175,3 +175,65 @@ if __name__ == '__main__': unittest.main()
     );
   }
 });
+
+test('Python 导入或继承的同名方法按来源登记，不能补足入口文件的必测用例', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'ci-python-origin-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const suite = 'payments';
+  const file = 'scripts/test-ledger.py';
+  const local = 'Ledger::test_total';
+  const imported = 'scripts/shared.py::' + local;
+  mkdirSync(join(cwd, 'scripts'));
+  writeFileSync(
+    join(cwd, 'scripts/shared.py'),
+    `import unittest, functools
+class Ledger(unittest.TestCase):
+    def test_total(self): self.assertTrue(True)
+def decorate(method):
+    @functools.wraps(method)
+    def wrapped(self): return method(self)
+    return wrapped
+`,
+  );
+  function run(body) {
+    writeFileSync(join(cwd, file), 'import unittest, shared\n' + body + '\n');
+    const output = mkdtempSync(join(cwd, 'run-'));
+    const result = spawnSync('python3', [resolve(import.meta.dirname, '../record-unittest.py'), file], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...process.env, CI_EVIDENCE_DIR: output, CI_SUITE: suite },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const events = readFileSync(join(output, 'events.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    const check = (...tests) =>
+      verifyResults({ scope: {}, problems: [], tasks: [{ suite, file, tests }] }, { scope: {}, events });
+    return check;
+  }
+  const alias = 'from shared import Ledger as Backup';
+  for (const body of [
+    alias + '\nunittest.main()',
+    'class Ledger(shared.Ledger): pass',
+    'class Ledger(unittest.TestCase): test_total = shared.Ledger.test_total',
+  ]) {
+    const check = run(body);
+    assert.equal(check(local).status, 'incomplete', body);
+    assert.equal(check(imported).status, 'pass', body);
+  }
+  const normal = run(`${alias}
+class Ledger(unittest.TestCase):
+    @shared.decorate
+    def test_total(self): self.assertEqual(1 + 1, 2)
+class Report:
+    class Ledger(unittest.TestCase):
+        def test_total(self): self.assertEqual(2 + 2, 4)
+Nested = Report.Ledger
+`);
+  assert.equal(normal(local, imported, 'Report.Ledger::test_total').status, 'pass');
+  const skipped = run(`${alias}
+class Ledger(unittest.TestCase):
+    @unittest.skip("not available")
+    def test_total(self): pass
+`);
+  assert.equal(skipped(local).status, 'incomplete');
+  assert.equal(skipped(imported).status, 'pass');
+});

@@ -2,7 +2,7 @@
 name: qfei-review-skills
 description: 用于评审 Make 平台及其他 Agent Skill 的入口、触发、职责交接、版本管理、分发、脚本与兼容性。适用于 Skill 体检、未提交改动、GitHub PR 提交人自评和合并前后核验。覆盖平台仓库混合 PR 的文档、配置、代码、共享组件和 CI。不负责执行被审 Skill 的业务任务。
 metadata:
-  version: "1.2.5"
+  version: "1.2.6"
 ---
 
 # Qfei Skill 评审
