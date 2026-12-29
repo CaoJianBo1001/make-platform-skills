@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import test from 'node:test';
 import { readFile, realpath } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -71,7 +72,7 @@ if (!root) {
   console.info(
     'analytics examples: SKIP runtime (set MAKE_ANALYTICS_PACKAGE_ROOT to an installed 0.1.9 package); example modules parsed',
   );
-} else {
+} else await test('released analytics examples use installed package APIs', async () => {
   const manifest = JSON.parse(
     await readFile(resolve(root, 'package.json'), 'utf8'),
   );
@@ -415,4 +416,4 @@ if (!root) {
   console.info(
     'analytics 0.1.9 examples: PASS (aggregate plan, context revocation, DateTime, cumulative, rolling, period comparison, ranking, target, combo, composition, scatter, heatmap; explicit zero/default missing/NULL; public exports)',
   );
-}
+});

@@ -35,7 +35,22 @@ try {
     }
     if (name === 'node-env-dependent') assert.match(result.stderr, /FAIL service_listener_node_env_unset/);
   }
-  console.log('service listener contract: PASS (3 valid entrypoints, 6 regression entrypoints)');
+  // A valid source audit says nothing about what was actually delivered.
+  const entry = path.join(temporary, 'explicit-ipv4.mjs');
+  const saved = fs.readFileSync(entry);
+  fs.unlinkSync(entry);
+  const missing = spawnSync(process.execPath, [suite, entry], { encoding: 'utf8', timeout: 15000 });
+  assert.ifError(missing.error);
+  assert.equal(missing.status, 1, 'a missing delivery entry must fail');
+  for (const mode of ['unset', 'production'])
+    assert.ok(missing.stderr.includes(`FAIL service_listener_node_env_${mode}`), missing.stderr);
+  fs.writeFileSync(entry, saved);
+  const restored = spawnSync(process.execPath, [suite, entry], { encoding: 'utf8', timeout: 15000 });
+  assert.ifError(restored.error);
+  assert.equal(restored.status, 0, restored.stderr);
+  for (const mode of ['unset', 'production'])
+    assert.ok(restored.stdout.includes(`PASS service_listener_node_env_${mode}`), restored.stdout);
+  console.log('service listener contract: PASS (3 valid, 6 invalid, delivery removal and restore)');
 } finally {
   fs.rmSync(temporary, { recursive: true, force: true });
 }
