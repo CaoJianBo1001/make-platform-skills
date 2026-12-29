@@ -2,13 +2,13 @@
 
 ## 先核对可用制品
 
-能力说明以正式包 `@qfei-design/make-app-analytics@0.1.9` 为基线，发布源为 npmjs；这不是对 registry 最新版本的判断。读取宿主 manifest、锁文件和实际安装产物的 `package.json`、exports、类型声明；UI 与 Service 固定同一正式版本，完整性由锁文件记录。通过宿主既有包管理器安装，不再维护本地压缩包、指向相邻源码的 file/link 依赖或验证包别名，不直接编辑 node_modules。
+能力说明以正式包 `@qfei-design/make-app-analytics@0.1.10` 为基线，发布源为 npmjs；这不是对 registry 最新版本的判断。读取宿主 manifest、锁文件和实际安装产物的 `package.json`、exports、类型声明；UI 与 Service 固定同一正式版本，完整性由锁文件记录。通过宿主既有包管理器安装，不再维护本地压缩包、指向相邻源码的 file/link 依赖或验证包别名，不直接编辑 node_modules。
 
 升级时先核验目标 registry 的实际版本、公开合同和兼容性，再更新清单、锁文件并执行冻结安装、宿主回归和构建。包源码通过不替代发布产物验证；安装正式包不授权重新发布、推送或覆盖全局 Skill。正式包不可获取时保留清晰的失败状态，不偷偷退回旧本地制品或伪装接入成功。
 
 若随包文档的历史发布状态与当前制品冲突，记录文件和冲突，再用该制品的公开 exports、类型及最小执行测试核验可用性；不能仅凭旧状态文字拒绝已提供的能力，也不能只凭版本号猜测 API。参数、结果或行为仍有冲突时，先明确缺口，不自行拼造合同。不要为修正文档而修改 node_modules 或回退为私有入口。
 
-按宿主真实的 TypeScript 模块解析、React 和构建链分别验证 UI／Service，不以另一工程构建通过代替兼容性。依赖声明在 NodeNext 等模式报错时，应记录最小复现并评估兼容正式版本或公共依赖修复；不为通过接入擅改存量项目的解析模式、关闭类型检查、使用 any 或修改 node_modules。隔离演练使用不同工具链时明确其验证范围，不能据此宣称原工具链已通过。
+按宿主实际 TypeScript、React 和构建链分别验证 UI／Service。已复现的限制是 TypeScript 5.9.3 严格检查 ESM 的 `/server` 入口时，0.1.9 和 0.1.10 依赖的 `@qfei-design/make-app-filter@1.1.2` 在 NodeNext 下因声明缺少扩展名报 TS2834／TS2305。Bundler 模式通过不能代替 NodeNext 验收。遇到该问题暂停接入，记录最小复现并评估兼容正式版本或依赖修复，不擅改解析模式、关闭类型检查、使用 any 或修改 node_modules。
 
 按需求核对最低能力：高级模板自 0.1.2 起、Top N 总体上界校验自 0.1.3 起、分组序列与专用展示自 0.1.4 起提供；0.1.6 包含所选系列的单月回退及明细列选择。旧宿主按所需能力评估升级，不把历史版本文档当作当前实际制品。只有用户明确授权本地研发联调时，允许隔离副本使用指定候选 tarball 并记录校验值；这不改变正式宿主依赖，也不代表对应版本已发布。
 
@@ -22,19 +22,19 @@
 
 此表不代替安装产物检查。0.1.7新增能力、0.1.8目标紧凑格式及剩余边界见[能力与示例](release-017.md)。基础结果、工作台、分组序列分别消费自己的公开合同；散点／热力消费原标准结果，目标消费分组序列。该基线仍无独立`AnalysisPresentation`协议、运行时分析Agent、BI设计器、复合键对齐、降低型／负值目标或记录加权滚动均值；漏斗、留存、层级及分位数仍需对应数据和公共合同。0.1.9 的 DateTime 显式分桶与自然日范围见 [DateTime 合同](datetime.md)，目标环境仍须核对后端支持。
 
-## 计数分布与轴文字的候选能力
+## 计数分布与轴文字
 
-正式0.1.9没有`buildCountDistribution`、`countDistributionSpecSchema`、`AnalysisCountDistribution`或`chartDisplay`。这些是本轮公共包源码候选，尚不能作为所有App已可用的功能；正式接入须先核对包含这些公开导出、类型及行为的已发布制品，UI／Service同版。用户授权的本地候选验证只在隔离环境进行，不改写正式依赖或全局Skill。
+自 0.1.10 起，根入口提供 `countDistributionSpecSchema` 和 `buildCountDistribution`，`/react` 提供 `AnalysisCountDistribution`。0.1.9 及更早版本缺少这些接口，保留已验证的查询和结果表，需要新展示时再同版升级。
 
-候选根入口的`buildCountDistribution(spec, sources)`接收稳定分类key、标签、source／metric及互斥说明，校验已返回的完整全局count，并生成图形与同份计算明细；它不执行查询，不证明宿主条件确实互斥，也不把计算类别注册成Make字段。`AnalysisCountDistribution`通过既有Provider复用图表、问号和汇总明细；宿主仅提供真实来源、分类顺序、业务口径及主题。
+根入口的`buildCountDistribution(spec, sources)`接收稳定分类key、标签、source／metric及互斥说明，校验已返回的完整全局count，并生成图形与同份计算明细；它不执行查询，不证明宿主条件确实互斥，也不把计算类别注册成Make字段。`AnalysisCountDistribution`通过既有Provider复用图表、问号和汇总明细；宿主仅提供真实来源、分类顺序、业务口径及主题。
 
-基础`AnalysisView`／`AnalysisPanel`的候选`chartDisplay={{ valueAxisTitle: '记录数', showValueLabels: true }}`只控制轴文字和数值标签，金额轴保留币种，原数值不变；不传时保留旧展示。`/echarts`的`createChartOption`使用第四个受控参数，不开放任意ECharts option。不能向正式0.1.9传入这些未声明props。
+基础`AnalysisView`／`AnalysisPanel`的可选`chartDisplay={{ valueAxisTitle: '记录数', showValueLabels: true }}`只控制轴文字和数值标签，金额轴保留币种，原数值不变；不传时保留旧展示。`/echarts`的`createChartOption`使用第四个受控参数，不开放任意ECharts option。0.1.9 及更早版本不传这些属性。
 
-候选`chartDisplay.categoryLabels: 'all'`保留全部分类标签，竖图采用受控倾斜和留边；计数分布至多三类时自动使用，更多分类仍核对实际密度。默认`auto`沿用既有标签策略，不能以固定省略关键区间通过验收。
+`chartDisplay.categoryLabels: 'all'`保留全部分类标签，竖图采用受控倾斜和留边；计数分布至多三类时自动使用，更多分类仍核对实际密度。默认`auto`沿用既有标签策略，不能以固定省略关键区间通过验收。
 
 按[区间与币种验收](acceptance.md#数值区间混币种与精度验收)核对成功0、失败／NULL、边界及图表明细一致；能力发布、Skill分发和宿主启用分别验收。
 
-周粒度区间轴、提示与明细是另一项未发布源码候选，新增`timeContext`及`AnalysisTimeContext`的字段、范围来源与组件传递规则见[周展示候选接入](datetime.md#周展示候选的接入)。正式0.1.9的分桶支持不代表包含该展示接口；服务端既有查询、身份、权限、Schema及UI适配器的归属不变。
+周区间轴、提示与明细的 `timeContext` 传递规则见[周展示接入](datetime.md#周展示接入)。展示配置不进入统计定义，不增加聚合请求。
 
 ## 服务端：注册业务，注入可信端口
 
@@ -53,7 +53,9 @@
 2. 应用 `timeZone`，与定义的日期口径一致；缺少或冲突先查证，不使用本机时区替代。
 3. `getEntity(entityKey, signal)`：当前授权字段快照、filterFields 和 canRead。复用当前应用权限方法及后端过滤后的 Schema，不另建 IAM 匹配规则；条件引用的字段同样受授权约束。
 4. `aggregate(body, signal)`：使用现有 Make 适配器，将包提供的查询绑定当前 App 与登录上下文，维持原错误合同。
-5. `assertActive(signal)`：识别会话／权限变化，阻止过期结果返回。
+5. `assertActive(signal)`：由宿主按权威授权结果严格返回布尔值，只有明确的 `true` 才放行。禁止用真值转换处理字符串或对象，复核异常沿原错误链路传播。
+
+`createDashboardService` 自 0.1.10 起在全部来源完成后严格检查 `assertActive` 返回值和会话身份。0.1.9 的最终检查可能接受非布尔真值，存量宿主必须在权限适配器内对最终授权布尔值使用 `decision === true`，不能依赖旧包兜底。任何版本都要保留对象读取、每页请求前后、来源返回和工作台交付的复核。
 
 这些回调不等于每次都重新请求整套身份／权限／Schema；包的来源、分页和返回阶段可能多次检查。按 [Service 查询规划](../../make-app-service/references/aggregate-query-planning.md#元数据复用与授权复核) 复用宿主已有快照与受控请求租约，保留必要权威复核、取消及失效；不能简单把守卫改成总为 true。跨请求缓存须遵守已有授权生命周期，不由分析组件自行引入。
 
@@ -67,7 +69,7 @@ API 前缀及路由沿用宿主 `apps/docs/api.md`，分析包不强制 `/analyt
 
 ### 参数形状与日期边界
 
-以下为正式0.1.9基线。DateTime 在维度中须显式指定粒度；dateRange 仍传自然日数组，由包生成业务 DateTime 零点边界。完整约束见 [DateTime 配套合同](datetime.md)，0.1.8 及旧版须先升级。
+以下按 0.1.10 验证。DateTime 在维度中须显式指定粒度；dateRange 仍传自然日数组，由包生成业务 DateTime 零点边界。完整约束见 [DateTime 配套合同](datetime.md)，0.1.8 及旧版须先升级。
 
 本基线的 `kind: "dateRange"` 参数值是两个日期字符串组成的数组 `[start, end]`，不是 `{ start, end }`。例如已确认完整自然月范围可以传 `parameters: { period: ["2026-07-01", "2026-10-01"] }`，实际条件为所注册日期字段 `>= start && < end`，结束日不包含；参数名及日期按本次业务范围替换。授权 Schema 中对应字段可为 `Make.Field.Date` 或 `Make.Field.DateTime`：Date 保留日期边界，DateTime 使用已确认业务时区的 `YYYY-MM-DD 00:00:00` 边界。日内范围和带 Z／offset 的时刻不能截成日期套入；真实 DateTime 的 `aggregable=false` 保持不变。
 

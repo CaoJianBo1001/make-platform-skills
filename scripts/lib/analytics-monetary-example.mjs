@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { stripTypeScriptTypes } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+const document = await readFile(new URL('../../skills/make-app-analytics/references/selection-and-scope.md', import.meta.url), 'utf8');
+export const distributionCode = document.match(/<!-- analytics-distribution-example -->\s*```ts\n([\s\S]*?)```/)?.[1];
+assert.ok(distributionCode, '缺少计数分布配置');
+
 export async function loadMonetaryExample() {
-  const document = await readFile(new URL('../../skills/make-app-analytics/references/selection-and-scope.md', import.meta.url), 'utf8');
   const code = document.match(/<!-- analytics-monetary-example -->\s*```js\n([\s\S]*?)```/)?.[1];
   assert.ok(code, '缺少可执行的区间与单币种接入示例');
-  const example = await import(`data:text/javascript,${encodeURIComponent(code)}`);
+  const example = await import(`data:text/javascript,${encodeURIComponent(stripTypeScriptTypes(distributionCode) + '\n' + code)}`);
   assert.deepEqual(example.amountBands.map(b => b.label), ['[0,1000)', '[1000,5000)', '[5000,+∞)']);
   const samples = [0, 999.99, 1000, 5000, null, -1];
   assert.deepEqual(example.amountBands.map(b => samples.filter(n => n !== null && n >= b.lower && (b.upper === null || n < b.upper)).length), [2, 1, 1]);
@@ -51,4 +55,38 @@ export async function verifyMonetaryExample(root) {
   }
   assert.equal(calls.length, 2);
   console.info('monetary examples: 单币种真实编译条件、单位、四位精度及区间边界通过（合成接口）');
+  return example;
+}
+
+export function verifyDistribution({ amountDistribution: spec, countDisplay }, sdk, charts, render) {
+  assert.equal(sdk.countDistributionSpecSchema.safeParse(spec).success, true);
+  const sources = Object.fromEntries(['low', 'middle', 'high'].map((key, i) => [key, {
+    schemaVersion: 1, analysisId: key, definitionVersion: '1', queryFingerprint: key,
+    executedAt: '2026-10-01T00:00:00Z', warnings: [],
+    columns: [{ alias: 'records', kind: 'number', aggregate: 'count', unit: { kind: 'number' } }],
+    rows: [{ records: [2, 1, 1][i] }],
+    coverage: { kind: 'complete', returnedGroups: 1, totalGroups: 1 },
+  }]));
+  const result = sdk.buildCountDistribution(spec, sources);
+  assert.ok(result.ok, JSON.stringify(result));
+  const { model, table } = result.value;
+  const theme = { colors: ['#1765c5'], text: '#222', muted: '#555', grid: '#ddd', fontFamily: 'sans-serif' };
+  const panel = () => render({ title: '区间分布', spec, sources, theme });
+  assert.match(panel(), /<h2>区间分布<\/h2>/);
+  const option = charts.createChartOption(model, theme, {}, countDisplay);
+  assert.deepEqual(option.xAxis.data, ['[0,1000)', '[1000,5000)', '[5000,+∞)']);
+  assert.equal(option.yAxis.name, '记录数');
+  assert.equal(option.series[0].label.show, true);
+  assert.deepEqual(option.series[0].data, [2, 1, 1]);
+  assert.deepEqual(table.rows.map(row => row.records), [2, 1, 1]);
+  sources.middle.rows[0].records = 0;
+  assert.equal(sdk.buildCountDistribution(spec, sources).value.table.rows[1].records, 0);
+  sources.middle.rows[0].records = null;
+  assert.equal(sdk.buildCountDistribution(spec, sources).ok, false);
+  sources.middle.rows[0].records = 1;
+  sources.middle.coverage.kind = 'partial';
+  assert.equal(sdk.buildCountDistribution(spec, sources).ok, false);
+  delete sources.middle;
+  assert.match(panel(), /role="alert"/);
+  assert.equal(sdk.buildCountDistribution(spec, sources).ok, false);
 }

@@ -6,7 +6,9 @@ import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 import { resolveAnalyticsInstall } from './lib/analytics-install-location.mjs';
 import { verifyDateTimeExample } from './lib/analytics-datetime-example.mjs';
-import { verifyMonetaryExample } from './lib/analytics-monetary-example.mjs';
+import { verifyExampleTypes } from './lib/analytics-example-types.mjs';
+import { verifyWeekExample, weekCode } from './lib/analytics-week-example.mjs';
+import { distributionCode, verifyDistribution, verifyMonetaryExample } from './lib/analytics-monetary-example.mjs';
 import { verifyAggregatePlan } from './lib/analytics-query-plan.mjs';
 
 const dateTimeDocument = await readFile(new URL('../skills/make-app-analytics/references/datetime.md', import.meta.url), 'utf8');
@@ -63,27 +65,32 @@ const examples = await import(
   `data:text/javascript,${encodeURIComponent(code)}`
 );
 assert.deepEqual(examples.targetViewOptions, { numberNotation: 'compact' });
-const root =
-  process.env.MAKE_ANALYTICS_PACKAGE_ROOT ??
-  (process.argv.includes('--installed')
-    ? await resolveAnalyticsInstall(process.env.PATH)
-    : undefined);
+const legacy = process.argv.includes('--legacy-019');
+const version = legacy ? '0.1.9' : '0.1.10';
+const root = process.argv.includes('--installed')
+  ? await resolveAnalyticsInstall(process.env.PATH, version)
+  : process.env.MAKE_ANALYTICS_PACKAGE_ROOT;
 if (!root) {
   console.info(
-    'analytics examples: SKIP runtime (set MAKE_ANALYTICS_PACKAGE_ROOT to an installed 0.1.9 package); example modules parsed',
+    `analytics examples: SKIP runtime (set MAKE_ANALYTICS_PACKAGE_ROOT to an installed ${version} package); example modules parsed`,
   );
 } else await test('released analytics examples use installed package APIs', async () => {
   const manifest = JSON.parse(
     await readFile(resolve(root, 'package.json'), 'utf8'),
   );
   assert.equal(manifest.name, '@qfei-design/make-app-analytics');
-  assert.equal(manifest.version, '0.1.9');
-  await verifyMonetaryExample(root);
+  assert.equal(manifest.version, version);
+  if (!legacy && process.argv.includes('--installed')) {
+    await verifyExampleTypes(root, distributionCode + '\n' + weekCode);
+  }
+  await verifyWeekExample(root, legacy);
+  const monetary = await verifyMonetaryExample(root);
   await verifyDateTimeExample(dateTimeExample, root, true);
   const load = (entry) =>
     import(pathToFileURL(resolve(root, manifest.exports[entry].import)).href);
   const server = await load('./server');
-  await verifyAggregatePlan(server);
+  // 旧版验证宿主严格判断，新版直接注入异常返回值，防止宿主掩盖包内回归。
+  await verifyAggregatePlan(server, legacy ? value => value === true : undefined);
   await assert.rejects(verifyAggregatePlan({
     ...server,
     createAnalysisService(options) {
@@ -312,21 +319,28 @@ if (!root) {
   const require = createRequire(resolve(await realpath(root), 'package.json'));
   const { createElement } = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
-  const html = renderToStaticMarkup(
+  const render = (component, props) => renderToStaticMarkup(
     createElement(react.AnalysisUIProvider, {
       value: {
         Help: ({ children }) => createElement('aside', null, children),
         DetailsTrigger: () => null,
         DetailsSurface: () => null,
       },
-    }, createElement(react.AnalysisTargetView, {
-      title: '示例目标',
-      definition: examples.monthlyDefinition,
-      state: { status: 'success', result: large.value },
-      spec: examples.targetSpec,
-      ...examples.targetViewOptions,
-    })),
+    }, createElement(component, props)),
   );
+  if (legacy) {
+    assert.equal(sdk.buildCountDistribution, undefined);
+    assert.equal(react.AnalysisCountDistribution, undefined);
+  } else {
+    verifyDistribution(monetary, sdk, charts, props => render(react.AnalysisCountDistribution, props));
+  }
+  const html = render(react.AnalysisTargetView, {
+    title: '示例目标',
+    definition: examples.monthlyDefinition,
+    state: { status: 'success', result: large.value },
+    spec: examples.targetSpec,
+    ...examples.targetViewOptions,
+  });
   for (const value of ['¥313.01万', '¥1507.84万', '-¥1194.83万'])
     assert.ok(html.includes(value), `紧凑金额未显示：${value}`);
   for (const value of ['¥3,130,112.11', '¥15,078,400.22', '-¥11,948,288.11']) {
@@ -414,6 +428,6 @@ if (!root) {
     assert.equal(typeof react[name], 'function');
   assert.equal(typeof charts.createExplorationChartOption, 'function');
   console.info(
-    'analytics 0.1.9 examples: PASS (aggregate plan, context revocation, DateTime, cumulative, rolling, period comparison, ranking, target, combo, composition, scatter, heatmap; explicit zero/default missing/NULL; public exports)',
+    `analytics ${version} examples: PASS (aggregate plan, context revocation, DateTime, cumulative, rolling, period comparison, ranking, target, combo, composition, scatter, heatmap; explicit zero/default missing/NULL; public exports)`,
   );
 });
