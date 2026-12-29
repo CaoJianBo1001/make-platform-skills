@@ -112,9 +112,11 @@ test('local UI state paths are distinct from computed or omitted router addresse
 
 test('address replacement must use a local record builder whose route is covered',()=>{
   const replace="const path=address(id);if(next.path===path)return;next.path=path;void navigate({pathname:path},{replace:true});";
-  const source="const address=(id:string)=>'/entries/'+encodeURIComponent(id);function save(){"+replace+"}";
+  const source="import {useNavigate} from 'react-router-dom'; const address=(id:string)=>'/entries/'+encodeURIComponent(id);"+
+    "function useSave(){const navigate=useNavigate();return function save(id,next){"+replace+"}}";
   verifyRouteCoverage([source],['/entries/44']);
-  for(const text of [source.replace('/entries/','/other/'),source.replace('address(id)','unknown(id)'),source.replace('encodeURIComponent(id)','random()')]){
+  for(const text of [source.replace('/entries/','/other/'),source.replace('address(id)','unknown(id)'),source.replace('encodeURIComponent(id)','random()'),
+    source.replace('const navigate=useNavigate();',''),source.replace('useNavigate();','report;')]){
     assert.throws(()=>verifyRouteCoverage([text],['/entries/44']));
   }
 });

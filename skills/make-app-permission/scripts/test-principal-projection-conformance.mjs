@@ -226,3 +226,34 @@ test('route evidence rejects changed scope, fabricated payload, repeat sends and
     await assert.rejects(probe());
   }
 });
+
+test('scope-only 核对六次独立出站，拒绝错误目标、范围、租户头和额外过滤',async()=>{
+  const run=async(change=()=>{})=>{
+    const {adapter,target,calls}=sample();
+    adapter.mutateRequest=init=>{
+      init.headers['Content-Type']='application/json';
+      const operation='GetResource';
+      init.headers['X-Make-Target']='MakeService.'+operation;
+      init.body=JSON.stringify({scope});
+    };
+    const route=(input,send)=>adapter.exerciseRoute(input,(url,init)=>{change(init,input);return send(url,init);});
+    await verifier.verifyScopeRoute(route,{appOrigin,gatewayOrigin,scope:target.scope});
+    assert.deepEqual(calls,[200,200,200,401,403,503]);
+  };
+  await run();
+  await run(init=>init.headers['X-Tenant-Id']='sample');
+  for(const trusted of [{},{'X-Tenant-Id':'sample'}]) {
+    await assert.rejects(run((init,{headers})=>{
+      if(headers['x-tenant-id']) Object.assign(init.headers,trusted,{'x-tenant-id':headers['x-tenant-id']});
+    }),/X-Tenant-Id/);
+  }
+  for(const change of [
+    (init,{query})=>init.body=JSON.stringify({scope:'make://'+(query.tenantId??'sample')+'/meta/app/books'}),
+    (init,{body})=>init.body=JSON.stringify({scope:'make://sample/meta/app/'+(body.appKey??'books')}),
+    init=>delete init.headers['X-Make-App-Key'],
+    init=>init.headers['X-Make-Target']='MakeService.ListResources',
+    init=>init.headers['Content-Type']='text/plain',
+    init=>init.body=JSON.stringify({scope:scope.replace('sample','other')}),
+    init=>init.body=JSON.stringify({scope,filter:{expression}}),
+  ])await assert.rejects(run(change));
+});
