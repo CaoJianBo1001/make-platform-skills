@@ -499,6 +499,12 @@ function verifyReadDenial(root,context,c) {
   return links;
 }
 
+function checkDeniedList(root,context,c,menus,marker,table) {
+  sameMenu(menus,'latched',verifyReadDenial(root,context,c));
+  table?.denied(root);
+  assert.ok(!root.textContent.includes(marker) && !root.querySelector(c.filter),'stale list after 403');
+}
+
 export function deniedRoutes(c,full,trimmed) {
   const denied = (entity,key='meta.entity.read') => ({...full,grant:deny(full.grant,c,entity,key)});
   const nav=readDenial(c);
@@ -647,9 +653,11 @@ async function checkSiblingList(host,mount,access,links,desktop,checkRows) {
       await page.flush();
       const current=()=>list.markers[0] ?? (step==='return' ? visible : undefined);
       await until(page,()=>current() && rendered().includes(current()),'current list row missing');
-      await list.verify(business.slice(start),step==='return' && !list.markers.length ? 0 : 1);
       markers.push(...list.markers);
       visible=current();
+      // A later summary must not hide stale fields in the first visible row.
+      checkVisible();
+      await list.verify(business.slice(start),step==='return' && !list.markers.length ? 0 : 1);
       checkVisible();
       assert.deepEqual(reads,[principal,c.capabilities]);
     }
@@ -820,16 +828,15 @@ export async function checkPageReload(host,service,control,full,context,mount,re
     list=listInteraction(host,{deny:true});
     await page.click(filter);
     await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'no denial after 403');
-    await list.verify(business.slice(initial));
     const deniedCount=business.length;
     const checkLatched=()=>{
-      sameMenu(menus,'latched',verifyReadDenial(root,context,c));
-      table?.denied(root);
-      assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale list after 403');
+      checkDeniedList(root,context,c,menus,marker,table);
       assert.deepEqual(reads,[principal,c.capabilities]);
       assert.equal(business.length,deniedCount,'unexpected protected retry');
       assert.equal(control.trace.length,start,'automatic access recovery');
     };
+    checkLatched();
+    await list.verify(business.slice(initial));
     await page.flush();
     checkLatched();
     await page.navigate(c.list);
@@ -888,13 +895,14 @@ export async function checkRefresh(host,service,control,full,context,mount,revok
     list=listInteraction(host,{deny:true});
     await page.click(filter);
     await until(page,()=>root.querySelector('[data-scope="resource"]') && root.querySelector('nav'),'no denial after 403');
-    // An ordinary 403 latches denial. Neither a retry nor a navigation may
-    // silently refresh access. Keep authorized navigation through a read revoke.
-    sameMenu(menus,'latched',verifyReadDenial(root,context,c));
-    assert.ok(!root.textContent.includes(marker) && !root.querySelector(c.filter),'row or controls survived revocation');
-    assert.deepEqual(reads,[principal,c.capabilities]);
-    await list.verify(business.slice(initial));
+    // Check as soon as denial is visible and again after concurrent responses.
     const beforeRetry=business.length;
+    checkDeniedList(root,context,c,menus,marker);
+    await list.verify(business.slice(initial));
+    await page.flush();
+    checkDeniedList(root,context,c,menus,marker);
+    assert.deepEqual(reads,[principal,c.capabilities]);
+    assert.equal(business.length,beforeRetry,'unexpected protected retry');
     assert.equal(control.trace.length,start);
     const retry = c.recheck ? root.querySelector(c.recheck)
       : [...root.querySelectorAll('[data-scope="resource"] button')].find(node=>node.textContent.trim()==='重新检查');

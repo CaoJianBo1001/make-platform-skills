@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.24
+// make-app-permission contract version: 0.4.25
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
