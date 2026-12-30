@@ -268,12 +268,19 @@ test('启用按页交接后，首次加载与恢复都使用页面当次发出�
       {code:200,data:{scope:'make://10/meta/app/app',principal:'user:11',permissions:[{}]}}:
       {read:true,create:!control.trim});
   }};
-  const mount=async(path,read,check)=>{
+  const mount=async(path,read,check,query)=>{
     const reads=[principal,c.capabilities];
     for(const url of reads)await read(url,{headers});
-    await check({},reads,[c.query]);
+    const business=[];
+    const send=view=>{
+      business.push(c.query);
+      assert.equal(query({view}).view,view);
+    };
+    send(control.trim?'summary':'list');
+    await check({flush:()=>send('list')},reads,business);
+    assert.equal(business.length,control.trim?2:1);
   };
-  const host={contract:c,rowPage:v=>v};
+  const host={contract:c,rowPage:(marker,{body:{view}})=>view==='list'?{view,marker}:{view,count:1}};
   for(const trimmed of [false,true]){
     const {caps}=await readAccess(service,host,control,trimmed,mount);
     assert.equal(caps.create,!trimmed);

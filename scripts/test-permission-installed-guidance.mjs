@@ -213,7 +213,7 @@ test('仓库入口与权限验收保持相同的拒绝反馈、刷新和静态�
 
 test('权限 0.4.21 同包交接多对象首存、整页刷新、过滤与严格警告，CI 执行专项测试', () => {
   const entry = read('SKILL.md');
-  assert.match(entry, /version: 0\.4\.22\b/);
+  assert.match(entry, /version: 0\.4\.24\b/);
   const guide = read('references/testing-and-audit.md');
   const fixed = read('references/fixed-service-verification.md');
   const workflow = fs.readFileSync(new URL('../.github/workflows/skill-metadata-lint.yml',import.meta.url),'utf8');

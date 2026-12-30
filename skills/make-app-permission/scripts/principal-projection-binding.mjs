@@ -1,7 +1,7 @@
 // One bounded class wrapper and one closed module initializer. The result is
 // only a candidate: the host must also prove the actual request and decisions.
 import {calls, closingIndex, codeMask, declarations, escapePattern, splitTopLevel} from './permission-source-expressions.mjs';
-import {mutated,scopeAt} from './permission-source-bindings.mjs';
+import {blockEnd,functionParts,importedSource,mutated,scopeAt} from './permission-source-bindings.mjs';
 import {projectionExpression} from './principal-projection.mjs';
 
 const segment = /^(['"])((?:data|meta)\.[A-Za-z][\w-]*\.[A-Za-z][\w-]*)\1$/;
@@ -149,7 +149,7 @@ function iamMetadataHeader(name,value,appKey,contentType) {
     /^[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*$/.test(value) && !/\b(?:req|request)\b/.test(value);
 }
 
-function requestForwards({body,params},scopeOnly) {
+function requestForwards({body,params},scopeOnly,configured) {
   const [path,verb,payload,target]=params;
   const sends=calls(body,'this\\.fetchImpl');
   if(params.length<5||params.length>7||sends.length!==1)return false;
@@ -170,11 +170,11 @@ function requestForwards({body,params},scopeOnly) {
   const binding=name=>locals.find(item=>item.name===name)?.expression;
   const config=destination(mask,url,path,binding);
   const initial=binding(headers)?.match(/^new Headers\(([\s\S]*)\)$/)?.[1].trim();
-  // The projected request binds this.config in its payload and requires wire evidence.
-  // A scope-only call cannot assume that a separate config matches the deployment.
+  // The scope selects the source. A configuration reference still needs
+  // independent deployment, authenticated tenant and wire evidence.
   if(scopeOnly && (params.includes('process') || /\b(?:const|let|var)\s+process\b/.test(mask)))return false;
   if(scopeOnly && mutated({mask},'process',0,mask.length))return unverified(prefix);
-  const appKey=scopeOnly?'process.env.MAKE_APP_KEY':config+'.appKey';
+  const appKey=scopeOnly && !configured ? 'process.env.MAKE_APP_KEY' : config+'.appKey';
   if(!config || initial===undefined)return false;
   const metadata=initial ? headerBinding(initial,appKey) : true;
   if(metadata!==true)return metadata;
@@ -192,6 +192,18 @@ function requestForwards({body,params},scopeOnly) {
       const set=after.match(/^\.set\(\s*(['"])([\w-]+)\1\s*,\s*(.+?)\s*\)\s*;/s);
       const key=set?.[2].toLowerCase();
       if(set && iamMetadataHeader(key,set[3],appKey,params[4]))continue;
+      if(configured && set) {
+        const value=set[3];
+        if(key==='x-forwarded-host' && /^\w+$/.test(value) && iamMetadataHeader(key,binding(value),appKey) &&
+          !mutated({mask},value,locals.find(item=>item.name===value).end,mask.length))continue;
+        if(key==='x-forwarded-proto' && /^\w+\(\w+\)\s*\?\s*(['"])http\1\s*:\s*(['"])https\2$/.test(value))continue;
+        // A separate configured identity branch cannot supply the session probe.
+        if(['authorization','x-tenant-id','x-operator-id'].includes(key)) {
+          const group=value.replace(/^['"]Bearer ['"]\s*\+\s*/,'').match(/^((?:this\.)?config\.\w+)(?:\.\w+)+$/)?.[1];
+          if(group?.startsWith(config+'.') && scopeAt(mask,match.index).some(open=>
+            mask.slice(0,open).replace(/\s/g,'').endsWith('if('+group+')')))continue;
+        }
+      }
       if(set && hasBrowserInput(set[3]))return 'untrusted';
       const scope=scopeAt(mask,match.index);
       // A trailing optional argument is absent on this exact call.
@@ -205,7 +217,85 @@ function requestForwards({body,params},scopeOnly) {
       if(!(/\bif\s*\(\s*$/.test(before)||/\+\s*$/.test(before))||!/^\s*\)/.test(after))return false;
     }else if(!/^(?:\.startsWith\(|\.split\(|\s*[,)])/.test(after))return false;
   }
+  // A destructured config has one binding. Only field reads may follow it.
+  if(configured && (configTransfers(mask,'this','config') ||
+    (config==='config' && configTransfers(mask,config)!==1)))return false;
   return bound && !occurrences(mask,payload);
+}
+
+// Count whole-object transfers separately from field reads. Unknown callees
+// can mutate the shared deployment config without a visible assignment.
+function configTransfers(mask,name,field){
+  // Masked computed keys cannot establish which member was handed off.
+  const member=field ? String.raw`\s*(?:\??\.\s*${field}|(?:\?\.\s*)?\[[^\]]*\])` : '';
+  const whole=new RegExp(String.raw`(?<![\w$])${escapePattern(name)}${member}(?![\w$]|\s*\.)`,'g');
+  return mask.match(whole)?.length ?? 0;
+}
+
+function unsafeEnvironment(mask){
+  return configTransfers(mask,'process','env') || mutated({mask},'process',0,mask.length);
+}
+
+// Only follow a single deployment entry through named, relative imports.
+// Never import or invoke host startup/configuration code during static analysis.
+export function deployedConfig(sources,files,client,info){
+  if(!files || !info)return false;
+  const {className,classStart,classEnd}=info;
+  const body=codeMask(client.slice(classStart+1,classEnd));
+  const ctor=body.match(/\bconstructor\s*\(\s*(?:(?:public|private|protected)\s+)?(readonly\s+)?config\b[^)]*\)\s*\{\s*/);
+  if(!ctor)return false;
+  const start=ctor.index+ctor[0].length;
+  const init=ctor[1]?'':body.slice(start).match(/^this\.config\s*=\s*config\s*;/)?.[0];
+  const end=closingIndex(body,ctor.index+ctor[0].lastIndexOf('{'));
+  if(init===undefined || end<0 || configTransfers(body.slice(start+init.length,end),'config'))return false;
+  // The parameter and the instance keep the same object. Exclude only the
+  // initializer, then track writes and aliases of either spelling together.
+  const shared=(body.slice(0,start)+body.slice(start+init.length)).replace(/\bthis\s*\.\s*config\b/g,'config');
+  if(mutated({mask:shared},'config',0,shared.length))return false;
+  const entries=sources.filter(s=>/\.listen\s*\(/.test(codeMask(s)));
+  if(entries.length!==1)return false;
+  const entry=entries[0], mask=codeMask(entry);
+  const boot=mask.match(/\bconst\s+(\w+)\s*=\s*await\s+(\w+)\s*\(\s*\)\s*;\s*(\w+)\s*\(\s*\1\s*\)\.listen\(/);
+  if(!boot || occurrences(mask,boot[2])!==2 || occurrences(mask,boot[3])!==2 ||
+    unsafeEnvironment(mask.slice(0,boot.index)))return false;
+  const tail=mask.slice(boot.index+boot[0].length);
+  if(configTransfers(tail,boot[1]) || mutated({mask:tail},boot[1],0,tail.length))return false;
+  const resolve=(owner,name)=>importedSource(sources,files,owner,name);
+  const app=resolve(entry,boot[3]),loader=resolve(entry,boot[2]);
+  if(!app||!loader||resolve(app,className)!==client)return false;
+  const factory=functionParts(app,boot[3]);
+  const config=factory?.args[0]?.match(/^(\w+)(?:\s*:\s*\w+)?$/)?.[1];
+  if(!config)return false;
+  const make=codeMask(factory.body);
+  const constructors=calls(factory.body,escapePattern(className)).filter(c=>/\bnew\s+$/.test(make.slice(0,c.index)));
+  if(constructors.length!==1 || constructors[0].args[0]!==config ||
+    configTransfers(make,config)!==1 || mutated({mask:make},config,0,make.length))return false;
+  // The factory can still change the shared configuration through the instance.
+  const instance=declarations(factory.body).find(d=>d.end===constructors[0].end);
+  if(!instance)return false;
+  const owner=blockEnd(factory.body,scopeAt(make,instance.index).at(-1));
+  const uses=make.slice(instance.end,owner).replace(/\s*\.\s*/g,'.');
+  if(configTransfers(uses,instance.name,'config') || mutated({mask:uses},instance.name,0,uses.length))return false;
+  const code=codeMask(loader);
+  const header=code.match(new RegExp('\\bexport\\s+async\\s+function\\s+'+boot[2]+'\\s*\\(\\s*(\\w+)\\s*=\\s*process\\.env\\s*[,)]'));
+  if(!header||/\b(?:const|let|var|import|function)\s+process\b/.test(code) ||
+    unsafeEnvironment(code.replace(header[0],' ')))return false;
+  const close=closingIndex(loader,code.indexOf('(',header.index)),open=code.indexOf('{',close);
+  const scope=loader.slice(open+1,closingIndex(loader,open)), block=codeMask(scope);
+  const key=block.match(new RegExp('^\\s*const\\s+appKey\\s*=\\s*'+header[1]+'\\.MAKE_APP_KEY(?:\\?\\.trim\\(\\))?\\s*;'));
+  if(!key || mutated({mask:block},'appKey',key[0].length,block.length))return false;
+  const returns=[...block.matchAll(/\breturn\b\s*/g)];
+  return returns.length>0 && returns.every(match=>{
+    // Nested returns must be simple branches with no local appKey binding.
+    if(scopeAt(block,match.index).some(open=>!/\b(?:if\s*\([^{};]*\)|else)\s*$/.test(block.slice(0,open)) ||
+      /\bappKey\b/.test(block.slice(open+1,match.index))))return false;
+    const at=match.index+match[0].length;
+    if(scope[at]!=='{')return false;
+    const fields=list(scope.slice(at+1,closingIndex(scope,at)));
+    return fields.filter(f=>f==='appKey').length===1 && fields.every(f=>f==='appKey' ||
+      /^(?!appKey\b)\w+\s*(?:$|:)/.test(f) ||
+      /^\.\.\.\(\w+\s*&&\s*\{\s*(?!appKey\b)\w+\s*(?::\s*\w+)?\s*\}\)$/.test(f));
+  });
 }
 
 export function gatewayBinding(text,code,call){
@@ -224,13 +314,15 @@ export function gatewayBinding(text,code,call){
   if(!request)return;
   const payloadFields=fieldsOf(call.args[2]);
   const scopeOnly=payloadFields.length===1 && payloadFields[0].key==='scope';
-  const forwarded=requestForwards(request,scopeOnly);
+  if(scopeOnly && hasBrowserInput(payloadFields[0].value))return {untrusted:true};
+  const configured=scopeOnly && payloadFields[0].value.endsWith('this.config.appKey');
+  const forwarded=requestForwards(request,scopeOnly,configured);
   if(forwarded==='untrusted')return {untrusted:true};
   const names=`(?:${escapePattern(call.name)}|${name})`;
   const replaced=new RegExp(String.raw`\b${names}\s*=|\[\s*(['"])${names}\1\s*\]\s*=`);
   const rebound=new RegExp(String.raw`\bJSON\b(?!\.(?:parse|stringify)\s*\()|\.\s*(?:${names}|fetchImpl)\s*=(?!=)`);
   if(!forwarded||replaced.test(text.slice(owner,closingIndex(text,owner)))||rebound.test(code)||!postForwards(post,relay))return;
-  if(scopeOnly)return {bodyIndex:2};
+  if(scopeOnly && !configured)return {bodyIndex:2};
   const entry=code.slice(owner+1,start).match(/\b(\w+)\s*\([^()]*\)\s*$/)?.[1];
   const principal=entry && method(text,code,owner,entry);
   if(!principal||principal.start!==start||principal.params.length!==1||/^(req|request)$/.test(principal.params[0]))return;
@@ -238,6 +330,11 @@ export function gatewayBinding(text,code,call){
   const before=code.slice(start+1,call.index).replace(new RegExp('\\b'+actor+'(?=\\.tenantId\\b)','g'),'identity');
   if(!/^\s*(?:if\s*\(\s*_\s*\.test\(identity\.tenantId\)\s*\|\|\s*_\s*\.test\(this\.config\.appKey\)\s*\)\s*throw[ \t]+[A-Za-z_$][\w$]*\(\);\s*)?return[ \t]+this\.$/.test(before)||
     !/^\s*;\s*$/.test(code.slice(call.end,principal.end)))return;
+  if(configured){
+    const tenant=payloadFields[0].value.match(/^(['"])make:\/\/\1\s*\+\s*(\w+)\.tenantId\s*\+\s*(['"])\/meta\/app\/\3\s*\+\s*this\.config\.appKey$/);
+    if(tenant?.[2]===actor)return {bodyIndex:2,configured:true};
+    return;
+  }
   const payload=call.args[2].match(/^\{\s*scope\s*:\s*(['"])make:\/\/\1\s*\+\s*(\w+)\.tenantId\s*\+\s*(['"])\/meta\/app\/\3\s*\+\s*this\.config\.appKey\s*,\s*filter\s*:\s*(\w+)\s*,?\s*\}$/);
   if(payload?.[2]!==actor)return;
   return projection(text,code,payload[4],owner);
