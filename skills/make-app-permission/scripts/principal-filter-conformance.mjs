@@ -168,6 +168,19 @@ async function checkPairs(pairs, {scope, permissionKeys}, expression, decisions,
   assert.deepEqual(covered, new Set(['empty', 'allow', 'deny', 'multi', 'reduction']));
 }
 
+// Legacy transports may omit the App tags. A tag, when present, must agree
+// with the independently expected scope. It never authenticates the caller.
+export function verifyIamBinding(url,headers,scope,origin,requireApp=false) {
+  const [, , tenantId, , , appKey] = scope.split('/');
+  const endpoint = url instanceof URL ? url : new URL(url);
+  assert.ok(['https:','http:'].includes(endpoint.protocol) && !endpoint.username && !endpoint.password &&
+    (!origin || endpoint.origin===origin) && endpoint.pathname==='/api/make/iam/v1/principal/permission' &&
+    !endpoint.href.includes('#'),'incorrect IAM endpoint or App');
+  if (requireApp || endpoint.href.includes('?')) assert.deepEqual([...endpoint.searchParams],[['appKey',appKey]],'incorrect IAM endpoint or App');
+  if (requireApp || headers.has('X-Make-App-Key')) assert.equal(headers.get('X-Make-App-Key'),appKey);
+  if (headers.has('X-Tenant-Id')) assert.equal(headers.get('X-Tenant-Id'),tenantId,'X-Tenant-Id must match the trusted tenant');
+}
+
 async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, status, payload, tamper, actorId) {
   const scopeOnly = !Object.hasOwn(expected,'filter');
   const [, , tenantId, , , appKey] = expected.scope.split('/');
@@ -191,15 +204,10 @@ async function checkRoute(exerciseRoute, {appOrigin, gatewayOrigin}, expected, s
   });
   assert.equal(observed.length, 1);
   const request = observed[0];
-  const endpoint = gatewayOrigin + '/api/make/iam/v1/principal/permission';
-  const query = new URLSearchParams({appKey}).toString();
+  verifyIamBinding(request.url,request.headers,expected.scope,gatewayOrigin,scopeOnly);
   if (scopeOnly) {
-    assert.equal(request.url,endpoint+'?'+query,'scope-only IAM must bind the configured App');
-    const tenant = request.headers.get('X-Tenant-Id');
-    if (tenant !== null) assert.equal(tenant, tenantId, 'X-Tenant-Id must match the trusted tenant');
     assert.match(request.headers.get('Content-Type') ?? '',/^application\/json(?:;\s*charset=utf-8)?$/i);
-  } else assert.ok(request.url === endpoint || request.url === endpoint+'?'+query, 'incorrect IAM endpoint or App');
-  if (scopeOnly || request.headers.has('X-Make-App-Key')) assert.equal(request.headers.get('X-Make-App-Key'), appKey);
+  }
   assert.equal(request.method, 'POST');
   assert.equal(request.headers.get('Cookie'), cookie);
   assert.equal(request.headers.get('X-Forwarded-Host'), app.host);

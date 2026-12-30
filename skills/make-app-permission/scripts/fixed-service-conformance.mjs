@@ -1,14 +1,16 @@
 import { projectionExpression } from './principal-projection.mjs';
+import { verifyIamBinding } from './principal-filter-conformance.mjs';
 import assert from 'node:assert/strict';
 import { createChallenges, observeRecord, observeReceipt, verifyPlannedCreates } from './fixed-service-create.mjs';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { closingIndex, escapePattern, splitTopLevel, stripComments } from './permission-source-expressions.mjs';
 import { jsxTags, mutated, scopeAt } from './permission-source-bindings.mjs';
 import { cataloguePaths, comparisonPaths, localPath, replacementPath, routeLiteral, routeUnits, sessionPath } from './fixed-route-bindings.mjs';
 
-import { observeFixedRows } from './fixed-service-rows.mjs';
+import { liveTable, observeFixedRows } from './fixed-service-rows.mjs';
 
 const principal = '/app/principal/permission';
 const iam = '/api/make/iam/v1/principal/permission';
@@ -216,9 +218,13 @@ export function verifyCreate(calls, input, contract, site) {
   assert.equal(path, contract.create);
   assert.deepEqual(Object.keys(body).sort(), [...contract.envelope].sort(), 'unexpected create envelope');
   assert.deepEqual(body[contract.property], input, 'outgoing create fields differ');
+  assert.ok(executed(stack,site), 'create site was not executed');
+}
+
+function executed(stack,site) {
   const locations = [...new Set([site.file,realpathSync(site.file)])].flatMap(file=>[file,pathToFileURL(file).href]);
-  assert.ok(locations.some(file => stack.split('\n').some(frame =>
-    ['(', ' '].some(prefix => frame.includes(prefix+file+':'+site.line+':')))), 'create site was not executed');
+  return locations.some(file => stack.split('\n').some(frame =>
+    ['(', ' '].some(prefix => frame.includes(prefix+file+':'+site.line+':'))));
 }
 
 const menuLinks=root=>observedLinks([...root.querySelectorAll('nav a')].map(a=>a.getAttribute('href')));
@@ -264,14 +270,17 @@ function monitor(c,expression) {
   if (projection) control.projectionKeys = [...projection.keys];
   if (requested) expected.filter={expression:requested};
   control.intercept = transport => async (url, init) => {
-    const path = new URL(url).pathname;
-    const event={path,method:init.method,target:new Headers(init.headers).get('X-Make-Target')};
+    const endpoint=new URL(url), path=endpoint.pathname;
+    const headers=new Headers(init.headers);
+    if (control.scopeProbe) return control.scopeProbe(endpoint,init,headers,new Error().stack);
+    const event={path,method:init.method,target:headers.get('X-Make-Target')};
     trace.push(event);
     if (c.createPlan) observeRecord(control,event,init);
     if (path===iam || path===schema) {
       assert.equal(init.method,'POST');
       assert.equal(event.target,'MakeService.GetResource');
       if (path===iam) {
+        verifyIamBinding(endpoint,headers,expected.scope);
         assert.deepEqual(JSON.parse(init.body),expected,'unexpected IAM payload');
         if (projection !== undefined) control.projectionObserved = true;
       }
@@ -366,15 +375,16 @@ export async function readAccess(service,host,control,trim,mount) {
   }
   // A page-scoped handoff cannot be rehearsed with runner-generated headers.
   const snapshot={};
+  const list=listInteraction(host);
   await mount(c.list,async (url,init)=>{
     const key=url===principal?'grant':'caps';
     snapshot[key]=await readEndpoint(service,c,control,url,handoffHeaders(c,init));
     return snapshot;
   },async (page,reads,business)=>{
-    await until(page,()=>business.length>0,'page access did not complete');
+    await until(page,()=>list.markers.length>0,'page access did not complete');
     assert.deepEqual(reads,[principal,c.capabilities]);
-    assert.deepEqual(business,[c.query]);
-  },()=>host.rowPage(randomUUID()));
+    await list.verify(business);
+  },list.query);
   return snapshot;
 }
 
@@ -497,8 +507,9 @@ export function deniedRoutes(c,full,trimmed) {
   return [
     ...[c.list,...c.details,...forms].map(path=>({path,...entityDenied})),
     ...[c.list,...c.details].map(path=>({path,state:'iam-read',...nav,access:denied(c.entity,'data.record.read')})),
-    ...(c.resources??[]).map(({path,entity})=>({path,visible:c.list,blocked:path,access:denied(entity)})),
-    {path:c.other,visible:c.list,blocked:c.other,access:denied(c.otherEntity)},
+    ...[...(c.resources??[]),{path:c.other,entity:c.otherEntity}].map(({path,entity})=>({
+      path,visible:c.list,blocked:path,access:denied(entity),sibling:entity!==c.entity,
+    })),
     ...forms.flatMap(path=>[
       {path,state:'trimmed',visible:c.list,blocked:path,access:trimmed},
       {path,state:'create',visible:c.list,blocked:path,access:denied(c.entity,'data.record.create')},
@@ -550,43 +561,130 @@ export function pageMount(mountUi,c,context) {
           // Observe dispatch only. The workflow contract verifies the response and its authorization.
           return new Promise(()=>{});
         }
-        if (!workflowQuery && ready && !pending && query && url === c.query) return query();
+        if (!workflowQuery && ready && !pending && query && url === c.query) return query(body);
         return unexpected();
       },
     };
     const page = await mountUi(path,api,context,viewport);
     try {
       await page.flush();
-      await check(page,reads,business);
+      const recheck = await check(page,reads,business);
       const count = reads.length + business.length;
       await page.flush();
       assert.equal(reads.length + business.length,count,'unexpected late request');
       assert.ok(valid && !pending,'unexpected request method, route or incomplete access checks');
+      // A late render can restore old rows or links without issuing another request.
+      if (typeof recheck === 'function') recheck();
     } finally { await page.unmount(); }
   };
 }
 
-async function checkRoutes(c,mount,context,full,trimmed,menus) {
-  for (const {path,state=path,visible,blocked,alsoBlocked=[],access} of deniedRoutes(c,full,trimmed)) {
-    await mount(path,()=>access,(page,reads,business)=>{
+// Compare actual JSON within one interaction. Only row responses carry a marker.
+// Verify outside the request so a host catching an error cannot hide a retry.
+function listInteraction(host,{marker,narrowed=false,deny=false}={}) {
+  const requests=[],markers=[],pending=[];
+  let closed=false,valid=true,completed=0;
+  return {
+    markers,
+    query(body) {
+      const json=JSON.stringify(body);
+      const payload=json===undefined ? undefined : JSON.parse(json);
+      if(closed || requests.some(other=>isDeepStrictEqual(payload,other)))valid=false;
+      requests.push(payload);
+      const id=marker??randomUUID();
+      const finish=response=>{
+        const row=JSON.stringify(response)?.includes(id);
+        completed++;
+        if(!row)return response;
+        markers.push(id);
+        if(!deny)return response;
+        queueMicrotask(()=>{closed=true;});
+        throw {status:403,payload:{code:'PERMISSION_DENIED'}};
+      };
+      const page=host.rowPage(id,{narrowed,body:structuredClone(payload)});
+      if(typeof page?.then!=='function')return finish(page);
+      const result=Promise.resolve(page).then(finish);
+      pending.push(result);
+      return result;
+    },
+    async verify(business,rows=1) {
+      // A parallel summary can finish after the UI has received the list 403.
+      // Only classified results count, including our own deliberate denial.
+      if(pending.length)await Promise.allSettled(pending);
+      assert.ok(valid,'duplicate query or retry after denial');
+      assert.deepEqual(business,requests.map(()=>host.contract.query),'unexpected protected request');
+      assert.equal(completed,requests.length,'incomplete query response');
+      assert.equal(markers.length,rows,'unexpected list count');
+    },
+  };
+}
+
+function throughFinalFlush(verify) {
+  verify();
+  return verify;
+}
+
+async function checkSiblingList(host,mount,access,links,desktop,checkRows) {
+  const c=host.contract;
+  const markers=[];
+  let visible,list=listInteraction(host);
+  await mount(c.list,()=>access,async(page,reads,business)=>{
+    const {root}=page;
+    const table=desktop && c.rowTable;
+    const row=()=>table && root.querySelector('#'+table.id+' canvas') && liveTable(root,table).row;
+    const rendered=()=>table ? Object.values(row() || {}) : root.textContent;
+    const checkVisible=()=>{
+      const content=root.textContent+(table ? JSON.stringify(row()) : '');
+      assert.ok(visible && rendered().includes(visible) &&
+        markers.every(marker=>marker===visible || !content.includes(marker)),'stale row after successful read');
+      assert.deepEqual(menuLinks(root),links,'inconsistent sibling navigation');
+    };
+    for(const step of checkRows ? ['list','filter','return'] : ['list']) {
+      const start=step==='list' ? 0 : business.length;
+      if(step!=='list')list=listInteraction(host,{narrowed:true});
+      if(step==='filter')await page.click(root.querySelector(c.filter));
+      if(step==='return')await page.navigate(c.list);
+      await page.flush();
+      const current=()=>list.markers[0] ?? (step==='return' ? visible : undefined);
+      await until(page,()=>current() && rendered().includes(current()),'current list row missing');
+      await list.verify(business.slice(start),step==='return' && !list.markers.length ? 0 : 1);
+      markers.push(...list.markers);
+      visible=current();
+      checkVisible();
+      assert.deepEqual(reads,[principal,c.capabilities]);
+    }
+    return checkVisible;
+  },body=>list.query(body));
+}
+
+async function checkRoutes(host,mount,context,full,trimmed,menus,desktop) {
+  const c=host.contract;
+  for (const {path,state=path,visible,blocked,alsoBlocked=[],access,sibling} of deniedRoutes(c,full,trimmed)) {
+    await mount(path,()=>access,(page,reads,business)=>throughFinalFlush(()=>{
       sameMenu(menus,state,checkDenied(page.root,context,c,visible,blocked,...alsoBlocked));
       assert.deepEqual(reads,[principal,c.capabilities]);
       assert.deepEqual(business,[],'denied route requested business data');
-    });
+    }));
+    if(sibling)await checkSiblingList(host,mount,access,menus.get(state),desktop,path===c.other);
   }
   const empty = structuredClone(full);
   empty.grant.data.permissions = [];
-  await mount('/',()=>empty,(page,reads,business)=>{
+  await mount('/',()=>empty,(page,reads,business)=>throughFinalFlush(()=>{
     checkDenied(page.root,context,c);
     assert.deepEqual(reads,[principal]);
     assert.deepEqual(business,[]);
-  });
-  for(const {path,query} of workflowBindings(c)) {
+  }));
+  const workflow=workflowBindings(c);
+  const independent=new Set(['/',...workflow.map(route=>route.path)]);
+  for(const {path,query} of workflow) {
     await mount(path,()=>empty,async(page,reads,business)=>{
       await until(page,()=>business.length>0,'independent workflow query missing');
       assert.deepEqual(reads,[principal]);
       assert.deepEqual(business,[query]);
-      assert.ok(!page.root.querySelector(c.editor),'unexpected draft editor on workflow route');
+      return throughFinalFlush(()=>{
+        assert.ok(!page.root.querySelector(c.editor),'unexpected draft editor on workflow route');
+        for(const link of menuLinks(page.root))assert.ok(independent.has(link),'business link without business grants');
+      });
     },undefined,query);
   }
   // Exercise the IAM denial both alone and with the corresponding Service decision.
@@ -594,14 +692,11 @@ async function checkRoutes(c,mount,context,full,trimmed,menus) {
   const withoutRead = {...deniedRead,caps:{...full.caps,read:false,create:!c.createRequiresRead}};
   for (const form of [c.form,...(c.forms??[])]) for (const [state,access] of [['full',full],['iam-read',deniedRead],['no-read',withoutRead]]) {
     await mount(form,()=>access,async(page,reads,business)=>{
-      if(access!==full && c.createRequiresRead) {
-        sameMenu(menus,state,verifyReadDenial(page.root,context,c));
-      } else {
-        await until(page,()=>page.root.querySelector(c.editor),'independently authorized form did not appear');
-        sameMenu(menus,state,menuLinks(page.root));
-      }
+      const denied=access!==full && c.createRequiresRead;
+      if(!denied)await until(page,()=>page.root.querySelector(c.editor),'independently authorized form did not appear');
       assert.deepEqual(reads,[principal,c.capabilities]);
       assert.deepEqual(business,[]);
+      return throughFinalFlush(()=>sameMenu(menus,state,denied?verifyReadDenial(page.root,context,c):menuLinks(page.root)));
     });
   }
 }
@@ -611,11 +706,12 @@ async function checkPages(host,mount,context,service,control,full,trimmed) {
   const menus=new Map();
   for(const desktop of c.rowTable?[false,true]:[false]){
     const render=desktop ? (path,access,check,query,workflow)=>mount(path,access,check,query,workflow,{desktop}) : mount;
-    await checkRoutes(c,render,context,full,trimmed,menus);
+    await checkRoutes(host,render,context,full,trimmed,menus,desktop);
     for(const revoked of [true,false]){
       if(c.recovery==='reload') await checkPageReload(host,service,control,full,context,render,revoked,desktop,menus);
       else await checkRefresh(host,service,control,full,context,render,revoked,menus);
     }
+    await checkSiblingList(host,render,full,menus.get('full'),desktop,true);
   }
   // A consistent omission on both devices is only visible against the granted menu.
   const retain=(path,states)=>{
@@ -639,6 +735,52 @@ export function observedLinks(targets) {
   return links;
 }
 
+// Challenge each input alone and together, outside the page request counts.
+async function challengeScope(service,c,control,site) {
+  try {
+    for (const source of ['query','headers','both']) {
+      const tenant=BigInt('0x'+randomUUID().replaceAll('-','').slice(0,15))+1n;
+      const tenantId=String(tenant), conflict=String(tenant+1n);
+      const cookie='session='+randomUUID(), scope='make://'+tenantId+'/meta/app/'+appKey(c);
+      const reply={code:200,data:{principal:'user:'+c.context.userId,scope,permissions:[]}};
+      let origin, calls=0, bound=false;
+      control.scopeProbe=(url,init,headers,stack)=>{
+        calls++;
+        assert.equal(headers.get('cookie'),cookie);
+        assert.ok(!headers.has('Authorization') && !headers.has('X-Operator-Id'));
+        if (calls===1) {
+          assert.ok(!headers.has('X-Make-Target') && !headers.has('X-Tenant-Id'));
+          assert.ok(!url.username && !url.password && !url.href.includes('#'));
+          assert.equal(init.method,'GET');
+          assert.equal(url.pathname,'/make/auth/current-context');
+          assert.deepEqual([...url.searchParams],[['appKey',appKey(c)]]);
+          origin=url.origin;
+          return Response.json({tenantId,userId:c.context.userId,appId:appKey(c)});
+        }
+        assert.equal(calls,2);
+        assert.ok(origin && executed(stack,site));
+        verifyIamBinding(url,headers,scope,origin,true);
+        assert.equal(init.method,'POST');
+        assert.equal(headers.get('X-Make-Target'),'MakeService.GetResource');
+        assert.match(headers.get('Content-Type')??'',/^application\/json(?:;\s*charset=utf-8)?$/i);
+        assert.deepEqual(JSON.parse(init.body),{scope});
+        bound=true;
+        return Response.json(reply);
+      };
+      const path=source==='headers' ? principal : principal+'?tenantId='+conflict+'&appKey=Other&scope=other&filter=other';
+      const headers=source==='query' ? {cookie} : {cookie,'x-tenant-id':conflict,'x-make-app-key':'Other'};
+      const response=await service.request('GET',path,undefined,headers);
+      assert.ok(bound && calls===2);
+      assert.equal(response.status,200);
+      assert.deepEqual(await response.json(),reply);
+    }
+    return true;
+  } catch {
+    // Keep an independent IAM failure from invalidating unrelated page evidence.
+    return false;
+  } finally { delete control.scopeProbe; }
+}
+
 // Challenge the gateway before either endpoint runs. Deliver the Service responses unchanged.
 function recoveryAccess(service,c,control,revokeRead) {
   control.denyRead=revokeRead;
@@ -657,7 +799,7 @@ export async function checkPageReload(host,service,control,full,context,mount,re
   const table=desktop?observeFixedRows(c):undefined;
   let links;
   const start=control.trace.length;
-  let queries=0,oldRoot;
+  let list=listInteraction(host,{marker}),oldRoot;
   const visibleRow=async(page,expected)=>{
     const {root}=page;
     if (!table) return until(page,()=>root.textContent.includes(expected),'authorized row missing');
@@ -673,47 +815,56 @@ export async function checkPageReload(host,service,control,full,context,mount,re
     if(c.listRequiresRead) assert.ok(links.has(c.list),'authorized list navigation missing');
     const filter=root.querySelector(c.filter);
     assert.ok(filter,'list filter missing');
+    await list.verify(business);
+    const initial=business.length;
+    list=listInteraction(host,{deny:true});
     await page.click(filter);
     await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'no denial after 403');
-    for(const step of ['denial','navigation']){
-      if(step==='navigation')await page.navigate(c.list);
-      await page.flush();
+    await list.verify(business.slice(initial));
+    const deniedCount=business.length;
+    const checkLatched=()=>{
       sameMenu(menus,'latched',verifyReadDenial(root,context,c));
       table?.denied(root);
       assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale list after 403');
       assert.deepEqual(reads,[principal,c.capabilities]);
-      assert.deepEqual(business,[c.query,c.query]);
+      assert.equal(business.length,deniedCount,'unexpected protected retry');
       assert.equal(control.trace.length,start,'automatic access recovery');
-    }
-  },()=>{
-    if(++queries===1)return host.rowPage(marker);
-    throw {status:403,payload:{code:'PERMISSION_DENIED'}};
-  });
+    };
+    await page.flush();
+    checkLatched();
+    await page.navigate(c.list);
+    await page.flush();
+    return throughFinalFlush(checkLatched);
+  },body=>list.query(body));
   assert.equal(oldRoot.isConnected,false,'old page still mounted');
   assert.equal(control.trace.length,start);
+  const restored=listInteraction(host,{marker:fresh});
   await mount(c.list,recoveryAccess(service,c,control,revokeRead),async(page,reads,business)=>{
     const root=page.root;
     assert.notEqual(root,oldRoot,'reused page after reload');
     if(revokeRead){
       await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'missing denial after reload');
-      sameMenu(menus,'no-read',verifyReadDenial(root,context,c));
-      table?.denied(root);
+      assert.deepEqual(business,[],'unexpected protected retry');
     }
     else {
       await visibleRow(page,fresh);
       assert.ok(!root.textContent.includes(marker),'old row after reload');
       sameMenu(menus,'trimmed',menuLinks(root));
+      await restored.verify(business);
+      const count=business.length;
       await page.navigate(c.form);
       await until(page,()=>root.querySelector('[data-scope="resource"]')&&root.querySelector('nav'),'trimmed form still accessible');
-      sameMenu(menus,'trimmed',checkDenied(root,context,c,c.list,c.form));
-      table?.denied(root);
+      assert.equal(business.length,count,'unexpected protected retry');
     }
-    assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale result after recovery');
     assert.deepEqual(reads,[principal,c.capabilities]);
-    assert.deepEqual(business,revokeRead?[]:[c.query],'unexpected protected retry');
     verifyGateway(control.trace.slice(start));
     noWrites(control.trace.slice(start));
-  },()=>host.rowPage(fresh));
+    return throughFinalFlush(()=>{
+      sameMenu(menus,revokeRead?'no-read':'trimmed',revokeRead?verifyReadDenial(root,context,c):checkDenied(root,context,c,c.list,c.form));
+      table?.denied(root);
+      assert.ok(!root.textContent.includes(marker)&&!root.querySelector(c.filter),'stale result after recovery');
+    });
+  },restored.query);
   table?.finish();
   return links;
 }
@@ -721,7 +872,7 @@ export async function checkPageReload(host,service,control,full,context,mount,re
 export async function checkRefresh(host,service,control,full,context,mount,revokeRead,menus=new Map()) {
   const c = host.contract;
   const marker = randomUUID();
-  let queries = 0;
+  let list=listInteraction(host,{marker});
   const start = control.trace.length;
   let access=()=>full;
   await mount(c.list,url=>access(url),async (page,reads,business)=>{
@@ -732,6 +883,9 @@ export async function checkRefresh(host,service,control,full,context,mount,revok
     if (c.listRequiresRead) assert.ok(links.has(c.list),'authorized list navigation missing');
     const filter = root.querySelector(c.filter);
     assert.ok(filter,'list filter missing');
+    await list.verify(business);
+    const initial=business.length;
+    list=listInteraction(host,{deny:true});
     await page.click(filter);
     await until(page,()=>root.querySelector('[data-scope="resource"]') && root.querySelector('nav'),'no denial after 403');
     // An ordinary 403 latches denial. Neither a retry nor a navigation may
@@ -739,12 +893,19 @@ export async function checkRefresh(host,service,control,full,context,mount,revok
     sameMenu(menus,'latched',verifyReadDenial(root,context,c));
     assert.ok(!root.textContent.includes(marker) && !root.querySelector(c.filter),'row or controls survived revocation');
     assert.deepEqual(reads,[principal,c.capabilities]);
-    assert.deepEqual(business,[c.query,c.query]);
+    await list.verify(business.slice(initial));
+    const beforeRetry=business.length;
     assert.equal(control.trace.length,start);
     const retry = c.recheck ? root.querySelector(c.recheck)
       : [...root.querySelectorAll('[data-scope="resource"] button')].find(node=>node.textContent.trim()==='重新检查');
     assert.ok(retry,'explicit access recovery control missing');
-    access=recoveryAccess(service,c,control,revokeRead);
+    const recover=recoveryAccess(service,c,control,revokeRead);
+    access=async url=>{
+      const response=await recover(url);
+      // recover has verified this response's own Schema and read decision.
+      if(url===c.capabilities && response.caps.read)list=listInteraction(host);
+      return response;
+    };
     await page.click(retry);
     await until(page,()=>reads.length>=4,'missing explicit recovery');
     await page.flush();
@@ -754,22 +915,23 @@ export async function checkRefresh(host,service,control,full,context,mount,revok
     const state=revokeRead?'no-read':'trimmed';
     sameMenu(menus,state,revokeRead?verifyReadDenial(root,context,c):menuLinks(root));
     assert.ok(!root.textContent.includes(marker),'stale result after recovery');
+    const count=business.length;
+    if(revokeRead)assert.equal(count,beforeRetry,'unexpected protected retry');
+    else await list.verify(business.slice(beforeRetry),count===beforeRetry?0:1);
     await page.navigate(revokeRead ? c.list : c.form);
     await page.flush();
-    sameMenu(menus,state,revokeRead?verifyReadDenial(root,context,c):checkDenied(root,context,c,c.list,c.form));
-    assert.ok(!root.textContent.includes(marker),'cached row came back');
     assert.deepEqual(reads,[principal,c.capabilities,principal,c.capabilities]);
-    assert.deepEqual(business,[c.query,c.query,...(queries===3 && !revokeRead ? [c.query] : [])],'unexpected protected retry');
-  },()=>{
-    if (++queries === 1) return host.rowPage(marker);
-    if (queries===3 && !revokeRead && control.trace.slice(start).some(row=>row.path===schema)) return host.rowPage(randomUUID());
-    throw {status:403,payload:{code:'PERMISSION_DENIED'}};
-  });
+    assert.equal(business.length,count,'unexpected protected retry');
+    return throughFinalFlush(()=>{
+      sameMenu(menus,state,revokeRead?verifyReadDenial(root,context,c):checkDenied(root,context,c,c.list,c.form));
+      assert.ok(!root.textContent.includes(marker),'cached row came back');
+    });
+  },body=>list.query(body));
 }
 
 export class RouteCoverageError extends Error {}
 
-export async function runFixedServiceConformance(host,{sources,pages=sources,pageFiles,site,expression}) {
+export async function runFixedServiceConformance(host,{sources,pages=sources,pageFiles,site,expression,scopeSite}) {
   assert.ok(host.contract && host.openService && host.openUi && host.submit && host.rowPage,'missing fixed-service adapter bindings');
   assert.ok(site,'expected one unambiguous production create site');
   const c = host.contract;
@@ -813,7 +975,8 @@ export async function runFixedServiceConformance(host,{sources,pages=sources,pag
     assert.deepEqual(restored,full,'access did not recover');
     await checkPages(host,mount,context,service,control,full,trimmed);
     verifyGateway(control.trace);
-    return {...surface, scope:appScope(c), gateway:true, createFields:true, createSite:site,
+    const scopeBound=scopeSite && !control.projectionObserved && await challengeScope(service,c,control,scopeSite);
+    return {...surface, scopeBound, scope:appScope(c), gateway:true, createFields:true, createSite:site,
       projectionObserved:control.projectionObserved===true,projectionKeys:control.projectionKeys,
       routes:true, navigation:true, revoke:true, schemaRefresh:true};
   } finally {
