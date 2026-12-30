@@ -382,6 +382,37 @@ for(const [name,after,code] of [
     'path=next;await resolve();if(queries===3&&!denied){'+after+'}');
   expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
 });
+
+// A summary issued alongside the list may settle after the list's 403.
+// The old row must already be gone, and must stay gone until user recovery.
+for(const [mode,source] of [['原页',harness],['整页',desktopHost]]) {
+  for (const [name,clear,late,code] of [
+    ['拒绝后丢弃旧结果',"row='';",'',0],
+    ['等到旧请求完成才清行','',"row='';",1],
+    ['旧请求回填已拒绝的行',"row='';",'row=previous;',1],
+  ]) test('固定列表在途请求 '+mode+name,t=>{
+    const host=projectedHost(source,true)
+      .replace('let path=initial','let pending;let path=initial')
+      .replace('row=(await api.post(c.query)).marker;',`
+        const previous=row;
+        if(queries===2)pending=api.post(c.query,{view:'summary'}).then(()=>{
+          if(denied){console.log('late summary delivered');${late}}
+        });
+        row=(await api.post(c.query,{view:'list'})).marker;`)
+      .replace("if(fault!=='stale') row='';",clear)
+      .replace('flush(){}','async flush(){await pending;}')
+      .replace('if(node===c.recheck) await access();',"if(node===c.recheck){row='';await access();}");
+    const result=fixed(t,{host})(...cli);
+    expect(result,code,code?/fixed_service_conformance_failed/:/fixed-service conformance: .*passed/);
+    if(clear)assert.match(result.text,/late summary delivered/);
+  });
+}
+test('固定列表在途请求 桌面拒绝时必须先销毁旧表',t=>{
+  const host=desktopHost.replace("row='',form=false","row='',disposed=false,form=false")
+    .replace('path===c.list && !denied;', 'path===c.list && (!denied || desktop && queries===2 && !disposed);')
+    .replace('flush(){}','flush(){if(denied)disposed=true;}');
+  expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+});
 for(const [name,second,code] of [
   ['省略 undefined 后重复','{view:"list",filter:{status:"open",type:undefined}}',1],
   ['仅对象属性顺序不同仍重复','{filter:{status:"open"},view:"list"}',1],
@@ -413,6 +444,20 @@ for(const [name,condition] of [
 
 // Keep the record id and a visible field. A later successful response may
 // remove or mask a value without returning 403. Neither view may restore it.
+for(const desktop of [false,true])test('固定列表成功收窄 汇总完成前不得保留旧字段 '+(desktop?'桌面':'手机'),t=>{
+  const host=projectedHost(desktopHost,true)
+    .replace("row='',form=false","row='',note,form=false")
+    .replace('row=(await api.post(c.query)).marker;',`
+      if(queries===2 && desktop===${desktop}){
+        note=row;
+        void api.post(c.query,{view:'summary'}).then(()=>{note=undefined;});
+      }
+      row=(await api.post(c.query,{view:'list'})).marker;`)
+    .replace('denied=true;', 'denied=true;note=undefined;')
+    .replace('return row;', "return row+(!desktop && note || '');")
+    .replace('[{title:row}]','[{title:row,note}]');
+  expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+});
 for(const [name,update,code,navigate=''] of [
   ['字段移除后使用新行','current=result',0],
   ['手机端合并旧字段','current=desktop ? result : {...current,...result}',1],
@@ -422,6 +467,14 @@ for(const [name,update,code,navigate=''] of [
   ['重新导航恢复旧行','current=queries===3 ? first : result',1],
   ['重新查询却仍显示第二次结果','if(queries!==3)current=result',1],
   ['重用已更新的结果','current=result',0,'if(path===next && queries===2 && !denied)return;'],
+  ...[false,true].map(desktop=>['返回复用后末帧恢复旧字段 '+(desktop?'桌面':'手机'),'current=result',1,
+    `if(path===next && queries===2 && !denied){
+      let frames=0;
+      this.flush=()=>{if(++frames===2 && desktop===${desktop}){
+        if(desktop) current.note=first.note; else row+=first.note;
+      }};
+      return;
+    }`]),
   ['返回只补汇总并复用已更新行','current=result',0,'if(path===next && queries===2 && !denied){await api.post(c.query,{view:"summary"});return;}'],
   ['汇总范围变化时独立补查','current=result',0,'if(path===next && queries===2 && !denied)await api.post(c.query,{view:"summary"});'],
   ['重复查同一列表只显示最后一次','current=result',1,'if(path===next && queries===2 && !denied)await query();'],
