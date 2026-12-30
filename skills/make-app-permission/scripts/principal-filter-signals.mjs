@@ -1,7 +1,7 @@
 // Bounded source reader. Start at a principal call or gateway request, never
 // classify an arbitrary local object by the spelling of scope or filter.
 import { calls, closingIndex, codeMask, escapePattern, expressionEnd, identifier, parseCall, splitTopLevel, stripComments, unwrap } from './permission-source-expressions.mjs';
-import {fieldsOf, gatewayBinding, iamHeaders} from './principal-projection-binding.mjs';
+import {deployedConfig, fieldsOf, gatewayBinding, iamHeaders} from './principal-projection-binding.mjs';
 import { bareName, containsScope, namedImports, scopeAt } from './permission-source-bindings.mjs';
 
 const principal = /(?:get|fetch|query)PrincipalPermission(?:s|Response)?/;
@@ -745,7 +745,9 @@ export function principalFilterSignals(source, resolveImport = () => undefined, 
           const scopeTrust = trustedScope(field.value, directTarget || gateway?.bodyIndex===2);
           if (supplied(field.value) || scopeTrust === 'untrusted') note('untrusted');
           else if (scopeTrust !== true || (merged && field.value !== 'scope')) {
-            note('review', 'unresolved final IAM scope, verify the authenticated tenant and configured app');
+            if (!merged && gateway?.configured && deployedConfig(serviceSources,extra.serviceFiles,source,classInfo)) {
+              results.push({kind:'review',line,configured:true,reason:'verify the authenticated tenant at the configured IAM call'});
+            } else note('review', 'unresolved final IAM scope, verify the authenticated tenant and configured app');
           }
         } else if (field.key === 'filter' || field.key === 'permissionKeys') {
           // Only a single literal on a scoped wire body is eligible for the
@@ -848,7 +850,13 @@ export function principalFilterSignals(source, resolveImport = () => undefined, 
           }
         }
       } else {
-        note('review','unverified '+args.length+'-argument transport binding');
+        // Identify the scope-only argument for review, never infer its origin
+        // or the body ultimately sent from the wrapper's signature.
+        const payload=explicit && args.length===3 && urlIndex===0 &&
+          /^(['"])(?:MakeService\.)?GetResource\1$/.test(stable(args[1])) && fieldsOf(args[2]);
+        note('review',payload?.length===1 && payload[0].key==='scope'
+          ? 'scope-only argument; verify final transport, authenticated tenant and deployment App with verifyScopeRoute'
+          : 'unverified '+args.length+'-argument transport binding');
         for (const arg of rest) trace(arg,'transport',new Set(),true);
       }
     } else if (call.name === 'post') {

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { feedbackFixture, filteredRequestFixture, goodFiles } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
+import { feedbackFixture, filteredRequestFixture, goodFiles, mixed } from '../skills/make-app-permission/scripts/fixtures/permission-audit-sources.mjs';
 import { fixedHostSource as harness } from './lib/permission-fixed-host.mjs';
 import { verifyScopeRoute } from '../skills/make-app-permission/scripts/principal-filter-conformance.mjs';
 import { direct, expect, fixture, pageFile, serviceFile } from './lib/permission-audit-fixture.mjs';
@@ -196,7 +196,7 @@ for (const [name,change,code] of [
   const run=fixed(t,{host,api,modules:{'package.json':'{"type":"module"}','compare.mjs':compare,'feedback.mjs':feedbackFixture}});
   const result=run('--filter-adapter','compare.mjs',...cli,'--feedback-adapter','feedback.mjs');
   expect(result,code,code ? /permission_filter_evidence_failed/ : /permission filter conformance: PASS/);
-  assert.match(result.text,/fixed-service conformance: .*passed/);
+  assert.match(result.text,/^fixed-service conformance: .+ passed$/m);
   assert.match(result.text,/administrator feedback conformance: .*passed/);
   assert.doesNotMatch(result.text,/make:\/\/|rules-1|user:test/);
 });
@@ -270,6 +270,7 @@ for (const [name,modules,code] of [
   assert.match(result.text,/fixed-service conformance: .*passed/);
   expect(result,code);
   assert.deepEqual(result.diagnostics,code ? ['entity_navigation_not_gated_by_meta_entity_read'] : []);
+  if(code)assert.match(result.text,/unproven menu binding.*meta\.entity\.read/);
 });
 
 const rowTable="contract.rowTable={id:'grid-pane',component:'OrderTable',instance:canvas=>canvas.grid};";
@@ -303,6 +304,156 @@ for (const [name,change] of [
 });
 
 const desktopHost=dualHost(reloadHost);
+const projectedHost=(source,asyncAdapter=false)=>source.replace('marker=>({marker})',asyncAdapter
+  ? "async (marker,{body}={})=>{if(body?.view!=='summary')return {marker};await new Promise(setImmediate);return {count:1}}"
+  : "(marker,{body}={})=>body?.view==='summary'?{count:1}:{marker}");
+for(const [mode,source] of [['原页',harness],['双端重载',desktopHost]]){
+  for(const [name,adapter,code] of [
+    ['旧单参 async','async marker=>({marker})',0],
+    ['旧单参 Promise','marker=>Promise.resolve({marker})',0],
+    ['异步响应缺行标记','async marker=>({})',1],
+  ])test(`列表异步适配 ${mode}${name}`,t=>{
+    const host=source.replace('marker=>({marker})',adapter);
+    expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
+  });
+  test(`列表异步适配 ${mode}被捕获的异常不能充当汇总`,t=>{
+    const host=projectedHost(source,true).replace('await new Promise(setImmediate);return {count:1}',"throw Error('summary failed')")
+      .replace('row=(await api.post(c.query)).marker;',`
+        row=(await api.post(c.query)).marker;
+        if(queries===2 && caps.create)await api.post(c.query,{view:'summary'}).catch(()=>{});`);
+    expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+  });
+  for(const [phase,step] of [['筛选',2],['返回',3]])for(const view of ['list','summary']){
+    test(`列表响应数量 ${mode}${phase}后另查 ${view}`,t=>{
+      const host=projectedHost(source).replace('row=(await api.post(c.query)).marker;',`
+        row=(await api.post(c.query,{view:'list',filter:'open'})).marker;
+        if(queries===${step} && caps.create){
+          await api.post(c.query,{view:'${view}',filter:'closed'});
+          console.log('second projection delivered');
+        }`);
+      const result=fixed(t,{host})(...cli);
+      assert.match(result.text,/second projection delivered/);
+      expect(result,view==='list'?1:0,view==='list'?/fixed_service_conformance_failed/:/status: PASS/);
+    });
+  }
+}
+for(const [name,condition,restore,round=2] of [
+  ['对象入口','path===c.other && denied','links.push(c.other)'],
+  ['受保护编辑器','path===c.other && denied','form=true'],
+  ['应用无授权','!grant.data.permissions.length','form=true'],
+  ['撤权后重新导航','path===c.list && denied && queries===2','form=true',3],
+]) for(const desktop of [false,true]) test(`拒绝页尾轮渲染 ${desktop?'桌面':'默认'}端${name}`,t=>{
+  const host=desktopHost.replace('let path=initial','let rounds=0;let path=initial')
+    .replace('flush(){}',`flush(){if(desktop===${desktop} && ${condition} && ++rounds===${round}){${restore}}}`);
+  expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+});
+
+for(const [name,read,code,asyncAdapter=false] of [
+  ['汇总先到','await summary();row=(await list()).marker;',0],
+  ['列表先到','row=(await list()).marker;await summary();',0],
+  ['列表与汇总并发','row=(await Promise.all([list(),summary()]))[0].marker;',0],
+  ['并发汇总晚于列表 403 返回','row=(await Promise.all([list(),summary()]))[0].marker;',0,true],
+  ['仅其他对象被拒时首屏先查汇总',"if(!blocked(c.entity,'meta.entity.read') && blocked(c.otherEntity,'meta.entity.read') && queries===1)await summary();row=(await list()).marker;",0],
+  ['首屏重复列表','row=(await list()).marker;await list();',1],
+  ['首屏重复汇总','await summary();await summary();row=(await list()).marker;',1],
+  ['403 后补查汇总','try{row=(await list()).marker;}catch(error){await summary();throw error;}',1],
+  ['异步 403 后补查汇总','try{row=(await list()).marker;}catch(error){await summary();throw error;}',1,true],
+]) for(const [mode,source] of [['原页',harness],['双端重载',desktopHost]]) test(`列表分投影 ${mode}${name}`,t=>{
+  const host=projectedHost(source,asyncAdapter)
+    .replace('row=(await api.post(c.query)).marker;',`
+      const list=()=>api.post(c.query,{view:'list'});
+      const summary=()=>api.post(c.query,{view:'summary'});
+      ${read}`);
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
+});
+for(const [name,more] of [
+  ['追加响应外记录',"{id:9,title:'unrelated'}"],
+  ['重复当前记录',"{title:row}"],
+]) test('成功更新桌面行集 '+name,t=>{
+  const host=desktopHost.replace('[{title:row}]',`(queries>1?[{title:row},${more}]:[{title:row}])`);
+  expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+});
+for(const [name,after,code] of [
+  ['汇总在列表之后','await api.post(c.query,{view:"summary"})',0],
+  ['同一操作重复读取相同列表','await api.post(c.query)',1],
+  ['同参数重复请求被宿主捕获','try{await api.post(c.query)}catch{}',1],
+]) test('列表请求归属 '+name,t=>{
+  const host=projectedHost(desktopHost).replace('path=next;await resolve();',
+    'path=next;await resolve();if(queries===3&&!denied){'+after+'}');
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
+});
+for(const [name,second,code] of [
+  ['省略 undefined 后重复','{view:"list",filter:{status:"open",type:undefined}}',1],
+  ['仅对象属性顺序不同仍重复','{filter:{status:"open"},view:"list"}',1],
+  ['相同筛选的不同投影','{filter:{status:"open"},view:"summary"}',0],
+]) test('固定列表 JSON 请求 '+name,t=>{
+  const host=projectedHost(desktopHost).replace('api.post(c.query)','api.post(c.query,{view:"list",filter:{status:"open"}})')
+    .replace('path=next;await resolve();',`path=next;await resolve();if(queries===3&&!denied)await api.post(c.query,${second});`);
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
+});
+for(const [name,late,code] of [
+  ['手机恢复旧行','if(!desktop)row=first;',1],
+  ['仅画布恢复旧行','if(desktop)canvas.grid.getTableData=()=>[{title:first}];',1],
+  ['重新显示被拒入口',"if(blocked(c.otherEntity,'meta.entity.read'))links.push(c.other);",1],
+  ['仅调整菜单顺序','links.reverse();',0],
+]) test('固定列表尾轮刷新 '+name,t=>{
+  const host=desktopHost.replace("row='',form=false","row='',first,flushes=0,form=false")
+    .replace('row=(await api.post(c.query)).marker;', 'row=(await api.post(c.query)).marker;first ||= row;')
+    .replace('flush(){}',`flush(){if(queries===3&&!denied&&++flushes===2){${late}}}`);
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/status: PASS/);
+});
+for(const [name,condition] of [
+  ['拒绝页隐藏入口，已授权列表却仍显示', '!other && path===c.list'],
+  ['仅桌面已授权列表重新显示被拒入口','desktop && !other && path===c.list'],
+  ['仅手机已授权列表重新显示被拒入口','!desktop && !other && path===c.list'],
+]) test('同一授权在不同页面的菜单 '+name,t=>{
+  const host=desktopHost.replace('if(!denied && path===c.list)',`if(${condition})links.push(c.other); if(!denied && path===c.list)`);
+  expect(fixed(t,{host})(...cli),1,/fixed_service_conformance_failed/);
+});
+
+// Keep the record id and a visible field. A later successful response may
+// remove or mask a value without returning 403. Neither view may restore it.
+for(const [name,update,code,navigate=''] of [
+  ['字段移除后使用新行','current=result',0],
+  ['手机端合并旧字段','current=desktop ? result : {...current,...result}',1],
+  ['只在画布中保留旧值','current=desktop ? {...current,...result} : result',1],
+  ['完整授权分支仍合并旧字段','current=grant.data.permissions.some(p=>p.effect==="deny") ? result : {...current,...result}',1],
+  ['脱敏后仍取此前明文','current={...result,phone:first.phone}',1],
+  ['重新导航恢复旧行','current=queries===3 ? first : result',1],
+  ['重新查询却仍显示第二次结果','if(queries!==3)current=result',1],
+  ['重用已更新的结果','current=result',0,'if(path===next && queries===2 && !denied)return;'],
+  ['返回只补汇总并复用已更新行','current=result',0,'if(path===next && queries===2 && !denied){await api.post(c.query,{view:"summary"});return;}'],
+  ['汇总范围变化时独立补查','current=result',0,'if(path===next && queries===2 && !denied)await api.post(c.query,{view:"summary"});'],
+  ['重复查同一列表只显示最后一次','current=result',1,'if(path===next && queries===2 && !denied)await query();'],
+  ['再导航重复查权限','current=result',1,'if(path===next && queries===2 && !denied)await access();'],
+]) test('固定列表成功收窄 '+name,t=>{
+  const host=desktopHost.replace('marker=>({marker})',
+    "(marker,{narrowed,body}={})=>body?.view==='summary'?{count:1}:({id:1,title:marker,...(narrowed?{phone:'****'}:{phone:marker,note:marker})})")
+    .replace("row='',form=false","row='',first,current,form=false")
+    .replace('row=(await api.post(c.query)).marker;',`const result=await api.post(c.query);first ||= result;
+      ${update};row=desktop?current.title:Object.values(current).join(' ');`)
+    .replace('path=next;',navigate+'path=next;')
+    .replace('[{title:row}]','[current]');
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/fixed-service conformance: .*passed/);
+});
+
+for(const origin of ['https://TEST.invalid','https://test.invalid:443'])test('IAM 等价地址 '+origin,t=>{
+  const host=harness.replace('https://test.invalid',origin);
+  expect(fixed(t,{host})(...cli),0);
+});
+for(const [name,query,headers,code] of [
+  ['同一部署','?appKey=App',"'X-Make-App-Key':'App','X-Tenant-Id':'test'",0],
+  ['其他应用参数','?appKey=Other','',1],
+  ['相同应用参数重复','?appKey=App&appKey=App','',1],
+  ['其他参数','?appKey=App&filter=x','',1],
+  ['应用头不一致','?appKey=App',"'x-make-app-key':'Other'",1],
+  ['租户头不一致','',"'X-Tenant-Id':'other'",1],
+]) test('固定页实际 IAM 出站 '+name,t=>{
+  const host=harness.replace("wire('https://test.invalid'+url,",`wire('https://test.invalid'+url+(url===iam?'${query}':''),`)
+    .replace("headers:{'X-Make-Target'",`headers:{${headers}${headers?',':''}'X-Make-Target'`);
+  expect(fixed(t,{host})(...cli),code,code?/fixed_service_conformance_failed/:/fixed-service conformance: .*passed/);
+});
+
 for(const [mode,host] of [['原页重试',harness],['双端重载',desktopHost]]) {
   for(const [name,from,to] of [
     ['读取 403 后仅在恢复前丢失独立新建','denied=true;', 'denied=true;links=links.filter(x=>x!==c.form);'],
@@ -356,6 +507,7 @@ for (const [name,expression,code] of [
   const result=fixed(t,{host,page,modules})(...cli);
   assert.match(result.text,/fixed-service conformance: .*passed/);
   expect(result,code,code ? /record_rows_not_cleared_on_read_revoke/ : undefined);
+  if(code)assert.match(result.text,/unproven row source.*upstream/);
 });
 for(const fault of ['target','iam-filter','fields','direct-write','unlisted-delete','hidden-navigation','auto-reload','stale','route']) {
   test('行为探测失败保留原始诊断 '+fault,t=>{
@@ -872,6 +1024,34 @@ test('同一发送链证明拼接目标头，可信范围单独核验',async t=>
   ])expect(check(broken),1,/iam_target_header_missing/);
 });
 
+test('三参网关绑定部署配置，独立切换租户与应用，保留未证明的配置来源',async t=>{
+  const source=joinedTarget.replaceAll('process.env.MAKE_APP_KEY','this.config.appKey');
+  const {Client,mount}=await import('data:text/javascript,'+encodeURIComponent(source));
+  const origin='https://gateway.invalid';
+  for(const appKey of ['Books','Orders']){
+    const client=Object.assign(new Client(),{config:{origin,appKey}});
+    let handler;
+    mount({get(_,run){handler=run;}},client);
+    for(const tenantId of ['21','32'])await verifyScopeRoute((input,send)=>{
+      client.fetchImpl=send;
+      client.req={...input,verifiedIdentity:{tenantId}};
+      return handler(client.req);
+    },{scope:'make://'+tenantId+'/meta/app/'+appKey,appOrigin:'https://ui.invalid',gatewayOrigin:origin});
+  }
+  const api=source+direct.slice(direct.indexOf('export function normalizeEntitySchema'));
+  const result=fixed(t,{api})(...cli);
+  expect(result,2,/permission_filter_requires_review: .*scope.*deployment/);
+  assert.match(result.text,/scope-only IAM.*observed/);
+  assert.doesNotMatch(result.text,/unverified 3-argument transport|prove IAM decisions/);
+  expect(fixed(t,{api:api.replace('req.verifiedIdentity','req.body')})(...cli),1,/untrusted_permission_filter/);
+  const changed=api.replace(/return (this\.post\([^\n]+,)(\{\s*scope:[^}]+\})\);/,
+    "const body=$2;body.filter={expression:'x'};return $1body);");
+  assert.notEqual(changed,api);
+  const review=fixed(t,{api:changed})(...cli);
+  expect(review,2,/permission_filter_requires_review/);
+  assert.doesNotMatch(review.text,/scope-only argument/);
+});
+
 test('随包的审计入口、取证及工具锁定说明须对应同版',()=>{
   const read=file=>fs.readFileSync(new URL('../skills/make-app-permission/'+file,import.meta.url),'utf8');
   const version=read('SKILL.md').match(/^  version: (.+)$/m)[1];
@@ -879,4 +1059,213 @@ test('随包的审计入口、取证及工具锁定说明须对应同版',()=>{
   assert.match(read('references/testing-and-audit.md'),/--scripts-sha256 .*<expected-sha256>/);
   assert.match(read('references/fixed-service-verification.md'),/Dependent static diagnostics.*阻断/);
   assert.match(read('references/principal-filter-verification.md'),/verifyScopeRoute.*复核/);
+});
+
+// An authenticated scope on a configured client requires the deployment source
+// and the executed call, even when another adapter can send the correct JSON.
+const configuredClient=joinedTarget.slice(joinedTarget.indexOf('export class'))
+  .replace('send(path', 'constructor(config,fetchImpl,req){this.config=config;this.wire=fetchImpl;this.req=req; } get fetchImpl(){return this.wire;}\n    send(path')
+  .replaceAll('process.env.MAKE_APP_KEY','this.config.appKey')
+  .replace('load(req) {\n      const appKey = this.config.appKey;', 'load(actor) {')
+  .replace('req.verifiedIdentity.tenantId','actor.tenantId')
+  .replace("'/meta/app/'+appKey","'/meta/app/'+this.config.appKey");
+const localConfigClient=configuredClient.replace('const {req}=this;', '')
+  .replace(/const url=[\s\S]*?return this.fetchImpl/,text=>'const {config,req}=this;'+text.replaceAll('this.config.','config.'));
+const boot="import {settings} from './env.js';import {build} from './app.js';const runtime=await settings();build(runtime).listen(3000);";
+const loader='export async function settings(env=process.env){const appKey=env.MAKE_APP_KEY?.trim();if(!appKey)throw Error();return {appKey};}';
+const factory=`import {Client} from './client.js';
+export function build(configuration,wire,req){
+  const client=new Client(configuration,wire,req);
+  return async function principal(){
+    const res=await wire(configuration.origin+'/make/auth/current-context?appKey='+configuration.appKey,
+      {method:'GET',headers:{Cookie:req.headers.cookie}});
+    const actor=await res.json();
+    if(!actor.tenantId)throw Error();
+    return client.load(actor);
+  };
+}`;
+const boundHost="import {build} from './apps/service/src/app.js';\n"+harness
+  .replace('if (path===iam)',"if(path.endsWith('current-context'))return Response.json(c.context);if (path===iam)")
+  .replace('async request(method,path,body){',`async request(method,path,body,headers){
+    const input=new URL(path,'https://ui.invalid');path=input.pathname;`)
+  .replace('const grant=await load(iam);',`const grant=path===principal
+    ?await build({origin:'https://test.invalid',appKey:c.context.appId},wire,{query:Object.fromEntries(input.searchParams),headers:{cookie:'demo',host:'ui.invalid',...headers}})()
+    :await load(iam);`);
+const needsReview=/permission_filter_requires_review/;
+for(const [name,change,pass,diagnostic] of [
+  ['部署配置和真实认证出口一致',{},true],
+  ['多个返回分支沿用同一部署应用',{env:loader.replace('return {appKey}', "if(env.NODE_ENV==='production'){return {appKey};}return {appKey}")},true],
+  ['其他出口的正确请求不能代替该调用',{host:harness}],
+  ['配置来自其他参数',{entry:boot.replace('build(runtime)','build(external)')}],
+  ['启动时覆盖部署环境',{entry:boot.replace('const runtime=',"process.env.MAKE_APP_KEY='App';const runtime=")},false,needsReview],
+  ['加载器通过环境别名覆盖应用',{env:"const envVars=process.env;envVars.MAKE_APP_KEY='App';"+loader},false,needsReview],
+  ['工厂通过实例配置别名覆盖应用',{app:factory.replace('return async function principal()', "const copy=client.config;copy.appKey='App';return async function principal()")},false,needsReview],
+  ['工厂只读实例应用键',{app:factory.replace('return async function principal()', 'const key=client.config.appKey;return async function principal()')},true],
+  ...['client.config','client?.config',"client['config']","client?.['config']",'client[field]'].map(ref=>[
+    '工厂转交实例配置 '+ref,{app:factory.replace('return async function principal()',
+      `const field='config';override(${ref});return async function principal()`)+"\nfunction override(o){o.appKey='App';}"},false,needsReview]),
+  ['启动入口转交部署环境',{entry:boot.replace('const runtime=',"override(process.env);const runtime=")+"\nfunction override(o){o.MAKE_APP_KEY='App';}"},false,needsReview],
+  ['加载器转交部署环境',{env:"override(process.env);function override(o){o.MAKE_APP_KEY='App';}"+loader},false,needsReview],
+  ['发送时转交实例配置',{client:configuredClient.replace('const {req}=this;', 'override(this.config);const {req}=this;')+
+    "\nfunction override(o){o.appKey='App';}"},false,needsReview],
+  ['发送时解构只读配置',{client:localConfigClient},true],
+  ['发送时转交解构配置',{client:localConfigClient.replace('const url=', 'override(config);const url=')+
+    "\nfunction override(o){o.appKey='App';}"},false,needsReview],
+  ['启动后改写共享配置',{entry:boot+"const copy=runtime;copy.appKey='App';"},false,needsReview],
+  ['启动后将同一配置转交其他函数',{entry:boot+"override(runtime);function override(o){o.appKey='App';}"},false,needsReview],
+  ['配置加载器返回覆盖的应用',{env:loader.replace('return {appKey}', 'return {appKey,...extra}')}],
+  ['加载器分支遮蔽部署应用',{env:loader.replace('return {appKey}',"if(env.NODE_ENV==='production'){const appKey='Other';return {appKey};}return {appKey}")},false,needsReview],
+  ['加载器分支解构替换部署应用',{env:loader.replace('return {appKey}',"if(env.NODE_ENV==='production'){const {appKey}=other;return {appKey};}return {appKey}")},false,needsReview],
+  ['读取成功后传入固定租户',{app:factory.replace('client.load(actor)',"client.load({tenantId:'test'})")}],
+  ['请求参数能覆盖已验证的租户',{app:factory.replace('client.load(actor)',"client.load({tenantId:req.query.tenantId??actor.tenantId})")}],
+  ['仅查询参数含数字租户时覆盖身份',{app:factory.replace('client.load(actor)',
+    "client.load({tenantId:!req.headers['x-tenant-id'] && /^[0-9]+$/.test(req.query.tenantId) ? req.query.tenantId : actor.tenantId})")},false,/fixed_service_conformance_failed/],
+  ['仅请求头含数字租户时覆盖身份',{app:factory.replace('client.load(actor)',
+    "client.load({tenantId:!req.query.tenantId && /^[0-9]+$/.test(req.headers['x-tenant-id']) ? req.headers['x-tenant-id'] : actor.tenantId})")},false,/fixed_service_conformance_failed/],
+  ['参数和请求头一致时仍以认证租户为准',{app:factory.replace('client.load(actor)',
+    "client.load({tenantId:req.query.tenantId && req.query.tenantId===req.headers['x-tenant-id'] ? req.query.tenantId : actor.tenantId})")},false,/fixed_service_conformance_failed/],
+  ['配置被重新赋值',{app:factory.replace('const client=',"configuration.appKey='App';const client=")}],
+  ['请求头和范围来源不同',{client:configuredClient.replace("'X-Make-App-Key':this.config.appKey","'X-Make-App-Key':'App'")}],
+  ['应用配置别名被覆盖',{app:factory.replace('const client=',"const copy=configuration;Object.assign(copy,{appKey:'App'});const client=")}],
+  ['工厂将配置交由其他函数改写',{app:factory.replace('const client=',"setDefaults(configuration);const client=")+"\nfunction setDefaults(value){value.appKey='App';}"},false,needsReview],
+  ['读取前换用固定部署应用',{client:configuredClient.replace('this.config=config;', "this.config=config;Object.assign(this.config,{appKey:'App'});")}],
+  ['构造形参仍可改写配置',{client:configuredClient.replace('this.config=config;', "this.config=config;config.appKey='App';")},false,needsReview],
+  ['构造时透传可变配置',{client:configuredClient.replace('this.config=config;', 'this.config=config;override(config);')+
+    "\nfunction override(obj){obj.appKey='App';}"},false,needsReview],
+  ['构造中通过配置别名改写应用',{client:configuredClient.replace('this.config=config;', "this.config=config;const copy=this.config;Object.assign(copy,{appKey:'App'});")},false,needsReview],
+  ['同一模块存在其他启动入口',{entry:boot+"build(other).listen(3001);"}],
+  ['登录会话旁附加其他凭据',{client:configuredClient.replace("headers.set('Content-Type'", "headers.set('Authorization',this.config.appKey);headers.set('Content-Type'")}],
+  ['请求体使用外部输入',{client:configuredClient.replace('actor.tenantId','req.body.tenantId')},false,/untrusted_permission_filter/],
+])test('绑定实际 IAM 服务 '+name,t=>{
+  const api=(change.app??factory)+"\nexport function route(app,handler){app.get('/api/make/app/principal/permission', handler); }\n"+
+    direct.slice(direct.indexOf('export function normalizeEntitySchema'));
+  const modules={'package.json':'{"type":"module"}','apps/service/src/client.js':change.client??configuredClient,
+    'apps/service/src/server.js':change.entry??boot,'apps/service/src/env.js':change.env??loader};
+  const result=fixed(t,{host:change.host??boundHost,modules,api})(...cli);
+  if(pass) expect(result,0,/scope-only IAM .*bound/);
+  else {
+    if(diagnostic)expect(result,diagnostic===needsReview?2:1,diagnostic);
+    else {
+      assert.notEqual(result.code,0);
+      assert.match(result.text,/permission_filter_requires_review|fixed_service_conformance_failed/);
+    }
+    assert.doesNotMatch(result.text,/scope-only IAM .*bound/);
+    if(result.diagnostics.includes('fixed_service_conformance_failed') && !change.client) {
+      assert.doesNotMatch(result.text,/fixed-service conformance: .*passed/);
+      assert.deepEqual(result.diagnostics,['fixed_service_conformance_failed']);
+    }
+  }
+});
+
+// Empty business grants still allow workflow reads, never business navigation.
+for(const [name,links,code] of [
+  ['独立入口',"['/','/approvals']",0],
+  ['额外对象入口',"['/',c.list,c.other]",1],
+  ['新建入口','[c.form]',1],
+  ['重复入口',"['/approvals','/approvals']",1],
+])test('空业务授权的审批页面 '+name,t=>{
+  const host=dualHost(menuHost)
+    .replace('const stack=[',"const stack=[route('/app/bpm/tasks/query','post'),")
+    .replace('if(!grant.data.permissions.length) return;',`if(!grant.data.permissions.length){
+      if(path==='/approvals'){links=${links};void api.post('/app/bpm/tasks/query',{});}
+      return;}`)+"\ncontract.workflow=[{path:'/approvals',query:'/app/bpm/tasks/query'}];";
+  const router=fixedRouter.replace('];',",{path:'/approvals'}];");
+  const result=fixed(t,{host,router})(...cli);
+  expect(result,code,code?/fixed_service_conformance_failed/:/status: PASS/);
+  assert.doesNotMatch(result.text,/fixed route coverage unproven/);
+});
+
+// The same rendered links do not prove the origin of the guards in source.
+const labelledHost=dualHost(menuHost).replace('getAttribute:()=>link',
+  "getAttribute:()=>link,closest:()=>({getAttribute:()=>'Primary'}),textContent:({'/':'首页','/list':'列表','/teams':'团队'})[link]");
+const menuFiles=menuView('<Panel read={read} files={files}/>');
+const panelFile='apps/ui/src/Panel.jsx';
+const panel=menuFiles[panelFile].replace('<nav>','<nav aria-label="Primary">');
+for(const reversed of [false,true])test('固定导航逐项核实读权，属性换序 '+reversed,t=>{
+  const source=mixed.replace('<nav>', '<nav aria-label="Primary">')
+    .replace('to={row.key}',reversed?'aria-current={current} to={row.key}':'to={row.key} aria-current={current}');
+  const modules={[panelFile]:source};
+  expect(fixed(t,{host:labelledHost,modules})(...cli),0,/fixed-service conformance: .*passed/);
+});
+const viaContext="import {useContext,createContext} from 'react'; const Granted=createContext(false);\n"+panel.replace('{read,files}','{read}')
+  .replace('const items=', 'const files=useContext(Granted);const items=')
+  +"\nfunction More({read}){return <Granted.Provider value={true}><Panel read={read}/></Granted.Provider>;}";
+for(const [name,source,other] of [
+  ['入口与挂载一致但布尔属性来源未证明',panel],
+  ['导入别名强制放行',panel,"import {Panel as Sidebar} from './Panel';export function More(){return <Sidebar read={true} files={true}/>}"],
+  ['调用方共用一个对象读权',panel,"import {Panel} from './Panel';export function More({read}){return <Panel read={read} files={read}/>}"],
+  ['固定允许的变量',panel+"function More(){const allow=true;return <Panel read={allow} files={allow}/>;}"],
+  ['Provider 强制授予',viaContext],
+  ['Context 等价格式仍须取证',viaContext.replace('createContext(false)','createContext( false )')],
+  ['同址其他导航',panel.replace('Primary','Secondary')],
+  ['无条件放开',panel.replace('read?','true?')],
+  ['常量冒充对象开关',panel.replace('const items=', 'const allow=true;const items=').replace('read?','allow?')],
+  ['菜单默认放行',panel.replace('{read,files}', '{read=true,files}')],
+  ['额外调用方强制放行',panel+'function More(){return <Panel read={true} files={true}/>;}'],
+  ['两个对象共用一个开关',panel.replace('files?','read?')],
+  ['标签目标与键不同',panel.replace('to="/list"','to="/teams"')],
+  ['目标可能被覆盖',panel.replace('to="/list"','to="/list" {...other}')],
+  ['未验证的菜单回调',panel.replace('<Menu ', '<Menu onClick={go} ')],
+  ['同一标识的第二个容器',panel+'function Another(){return <nav aria-label="Primary"/>}'],
+  ['未验证的第二个菜单',panel+'function Another(){return <Menu items={raw}/>;}'],
+])test('固定导航绑定 '+name,t=>{
+  const modules={...menuFiles,[panelFile]:source,'apps/ui/src/Other.jsx':other??''};
+  const result=fixed(t,{host:labelledHost,modules})(...cli);
+  assert.match(result.text,/fixed-service conformance: .*passed/);
+  expect(result,1,/entity_navigation_not_gated_by_meta_entity_read/);
+});
+
+const readyView=`import {OrderTable} from './OrderTable';
+const empty=[];
+export function useOrders(api,read,grant){
+  const [result,setResult]=useState({state:'loading'});
+  useEffect(()=>{if(!read||grant?.aborted){setResult({state:'loading'});return;}
+    const active=()=>!grant?.aborted;
+    async function load(){const data=await api.query();if(!active())return;setResult({state:'ready',data});}
+    load();},[read,grant]);
+  return {result};
+}
+export function Orders({model}){
+  const {result}=model;
+  const data=result.state==='ready'?result.data:undefined;
+  const visible=data?.items??empty;
+  return <OrderTable rows={visible}/>;
+}`;
+const fixedCaller=`import {Orders,useOrders} from './Orders';
+export function Area({api,read,grant}){const view=useOrders(api,read,grant);return read && <Orders model={view}/>;}`;
+const orderTable=`export function OrderTable({rows}){
+  const grid=new CanvasTableComponent(el,{});grid.setData(rows);return <div id="grid-pane"/>;}`;
+const guardedRows=readyView.replace('Orders({model})','Orders({model,access,entityKey})')
+  .replace('rows={visible}',"rows={canUseEntityOperation(access,entityKey,'data.record.read') ? visible : []}");
+const guardedCaller=fixedCaller.replace('{api,read,grant}','{api,read,grant,access,entityKey}')
+  .replace('<Orders model=', '<Orders access={access} entityKey={entityKey} model=');
+for(const [name,source,caller,table,pass] of [
+  ['同一对象行源独立验证读权',guardedRows,guardedCaller,orderTable,true],
+  ['等价属性顺序不影响读权判断',guardedRows.replace('{result}=model','{status,result}=model'),guardedCaller,
+    orderTable.replace('{rows}','{onOpen,rows}'),true],
+  ['成功和空回退不能证明读取授权',readyView],
+  ['成功写入仍用上次缓存',readyView.replace("state:'ready',data","state:'ready',data:cached.current??data")],
+  ['同 ID 合并旧字段',readyView.replace("state:'ready',data","state:'ready',data:{items:data.items.map(item=>({...last[item.id],...item}))}")],
+  ['同文件第二个调用方传入旧状态',readyView+'export function Second({last}){return <Orders model={last}/>;}'],
+  ['固定允许的变量',readyView,fixedCaller.replace('const view=useOrders(api,read,grant)','const allow=true;const view=useOrders(api,allow,grant)')],
+  ['与授权无关的取消信号',readyView,fixedCaller.replace('useOrders(api,read,grant)','useOrders(api,read,new AbortController().signal)')],
+  ['加载回退为旧行',readyView.replace('??empty','??last.current')],
+  ['空回退被写入',readyView.replace('empty=[];', 'empty=[];empty.push(saved);')],
+  ['成功数据混入缓存',readyView.replace('result.data:undefined','saved:undefined')],
+  ['行集在传入前被写入',readyView.replace('return <OrderTable','visible.push(saved);return <OrderTable')],
+  ['无撤权清理',readyView.replace("setResult({state:'loading'});return;","return;")],
+  ['无迟到结果保护',readyView.replace('if(!active())return;','')],
+  ['先写入再检查撤权',readyView.replace('if(!active())return;', "setResult({state:'ready',data});if(!active())return;")],
+  ['调用方固定允许读取',readyView,fixedCaller.replace('useOrders(api,read,grant)','useOrders(api,true,grant)')],
+  ['空回退后读到的记录被改写',readyView.replace('const visible=',"data.items.push(old);const visible=")],
+  ['查询结果被替换成其他缓存',readyView.replace('return {result};','return {result:cache??result};')],
+  ['另一个调用方传旧状态',readyView,fixedCaller+'function Unsafe(){return <Orders model={old}/>;}'],
+  ['挂载的组件标识不符',readyView,fixedCaller,orderTable.replace('grid-pane','other')],
+  ['虚拟行源未核实',readyView.replace('rows={visible}','rows={visible} virtualSource={old}')],
+])test('固定行源绑定 '+name,t=>{
+  const modules={'apps/ui/src/Orders.jsx':source,'apps/ui/src/Area.jsx':caller??fixedCaller,
+    'apps/ui/src/OrderTable.jsx':table??orderTable};
+  const result=fixed(t,{host:desktopHost,modules})(...cli);
+  assert.match(result.text,/fixed-service conformance: .*passed/);
+  expect(result,pass?0:1,pass?/status: PASS/:/record_rows_not_cleared_on_read_revoke/);
 });

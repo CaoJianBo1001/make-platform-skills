@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// make-app-permission contract version: 0.4.22
+// make-app-permission contract version: 0.4.24
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -99,7 +99,7 @@ const findings = serviceSources.flatMap((source,index) => principalFilterSignals
   {
     resolveTypeImport: name => importedTypeSource(serviceSources, serviceFiles, source, name),
     observeTarget: bound => boundTargets.push(bound),
-    serviceSources,
+    serviceSources,serviceFiles,
   })
   .map(signal => ({ ...signal, sourceIndex:index, file: path.relative(root, serviceFiles[index])+':'+signal.line })));
 const candidate = findings.length === 1 && findings[0].kind === 'literal' ? findings[0] : null;
@@ -258,10 +258,16 @@ async function checkFixedService() {
       line:uiSources[call.fileIndex].slice(0,call.index).split('\n').length};
     const adapter = await import(pathToFileURL(path.resolve(root,fixedAdapter)).href);
     const pages = uiEntries.map(entry => entry.source);
+    const scope=findings.length===1 && findings[0].configured && !filterAdapter ? findings[0] : undefined;
     const result = await runFixedServiceConformance(adapter, {
+      scopeSite:scope && {file:serviceFiles[scope.sourceIndex],line:scope.line},
       sources: [...pages, ...rawService], pages, pageFiles:uiRuntimeFiles, site, expression: candidate?.expression,
     });
-    console.log('fixed-service conformance: gateway, createFields, create, routes, navigation, read revoke and schema refresh passed');
+    const iam=result.projectionObserved || candidate ? 'filtered IAM' : 'scope-only IAM';
+    console.log('mounted scenarios only: '+iam+' observed, cross-page navigation and row replacement checked');
+    if(result.scopeBound!==false) {
+      console.log('fixed-service conformance: gateway, createFields, create, routes, navigation, read revoke and schema refresh passed');
+    }
     console.log('record deletion: '+(result.noDelete ? 'absent in source and mounted routes, DELETE rejected' : 'static checks required'));
     return result;
   } catch (error) {
@@ -414,6 +420,12 @@ async function checkPrincipalFilters() {
   }
   if (filterAdapter && !findings.length) {
     failures.push('permission_filter_not_bound: no matching production IAM request');
+  }
+  if (proof.scopeBound!==undefined) {
+    const where=findings[0].file;
+    if (proof.scopeBound) console.log('scope-only IAM deployment and authenticated tenant bound at '+where);
+    else failures.push('fixed_service_conformance_failed: '+where+': verify the principal route, authenticated tenant, deployment App and source map');
+    return;
   }
   for (const finding of findings) {
     if (finding.kind === 'untrusted') {
@@ -594,6 +606,7 @@ function checkUiContract() {
     && (navigation.hasEntries || (!proof.navigation && !signals.navigation)))) {
     const sites=navigation.missingGates.map(location);
     failures.push('entity_navigation_not_gated_by_meta_entity_read: '+(sites.length ? sites.join(', ')+': ' : '')
+      +(proof.navigation ? 'unproven menu binding at this source site — ' : '')
       +'verify meta.entity.read at the rendered entity navigation, including its final targets');
   }
   if (!hasReadGateSignal(uiRuntimeText)) {
@@ -1427,6 +1440,7 @@ function checkRowSites() {
         reviews.push('record_row_owner_requires_review: '+site(tag)+': verify read authorization, field projection, virtual source disposal and late responses at every caller: '+locations(owners));
       } else {
         failures.push('record_rows_not_cleared_on_read_revoke: '+site(tag)+': unproven row source for '+tag.name+' — verify read authorization, current fields, cached rows and late responses at this render site'
+          + (proof.revoke ? ' and its upstream owners' : '')
           + (unresolved.length ? ' — unverified callers: '+locations(unresolved) : ''));
       }
     }
